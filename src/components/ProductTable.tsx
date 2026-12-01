@@ -1,6 +1,7 @@
 import { type PropFunction, type Signal, $, component$, useSignal, useComputed$, Slot, useTask$ } from "@builder.io/qwik";
 import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp, LuEye } from "@qwikest/icons/lucide";
 import { SingleProductAnalytics } from "~/components/SingleProductAnalytics";
+import { beginRowPointerDrag, getRowDropClass, DRAG_REORDER_STYLES } from "~/lib/drag-reorder";
 
 export type ProductItem = {
   id: string;
@@ -45,6 +46,9 @@ type ProductTableProps = {
   searchPlaceholder?: string;
   hideToolbar?: boolean;
   externalSearchQuery?: Signal<string>;
+  onReorder$?: PropFunction<(updates: { id: string; order_index: number }[], reordered: ProductItem[]) => Promise<void> | void>;
+  reorderDisabled?: boolean;
+  reorderDisabledTitle?: string;
 };
 
 
@@ -72,6 +76,9 @@ export const ProductTable = component$<ProductTableProps>(({
   searchPlaceholder = "Search products...",
   hideToolbar = false,
   externalSearchQuery,
+  onReorder$,
+  reorderDisabled = false,
+  reorderDisabledTitle,
 }) => {
   const handleDelete$ = $(async (id: string) => {
     if (onDelete$) {
@@ -90,6 +97,35 @@ export const ProductTable = component$<ProductTableProps>(({
   const searchQuery = useSignal("");
   const currentPage = useSignal(1);
   const itemsPerPage = 25;
+  const draggedId = useSignal<string | null>(null);
+  const dragOverId = useSignal<string | null>(null);
+  const dragPos = useSignal<{ x: number; y: number } | null>(null);
+
+  const performReorder$ = $(async (fromId: string, targetId: string) => {
+    if (!onReorder$ || !fromId || !targetId || fromId === targetId) return;
+    const arr = [...products.value];
+    const fi = arr.findIndex((p) => p.id === fromId);
+    const ti = arr.findIndex((p) => p.id === targetId);
+    if (fi < 0 || ti < 0) return;
+    const [moved] = arr.splice(fi, 1);
+    arr.splice(ti, 0, moved);
+    const updates = arr.map((p, i) => ({ id: p.id, order_index: i }));
+    await onReorder$(updates, arr);
+  });
+
+  const activeSearch = (externalSearchQuery ? externalSearchQuery.value : searchQuery.value).trim();
+  const dragDisabled = reorderDisabled || activeSearch.length > 0;
+
+  const startDrag$ = $((e: PointerEvent, itemId: string) => {
+    const q = (externalSearchQuery ? externalSearchQuery.value : searchQuery.value).trim();
+    if (!onReorder$ || reorderDisabled || q.length > 0) return;
+    beginRowPointerDrag(
+      e,
+      itemId,
+      { draggedId, dragOverId, dragPos },
+      (from, to) => { performReorder$(from, to); }
+    );
+  });
 
   const filteredProducts = useComputed$(() => {
     const q = (externalSearchQuery ? externalSearchQuery.value : searchQuery.value).trim().toLowerCase();
@@ -104,11 +140,18 @@ export const ProductTable = component$<ProductTableProps>(({
     return filteredProducts.value.slice(start, start + itemsPerPage);
   });
 
-  // Reset page to 1 when search or products change
+  // Reset page to 1 when search changes, or clamp if list shrinks
   useTask$(({ track }) => {
     track(() => (externalSearchQuery ? externalSearchQuery.value : searchQuery.value));
-    track(() => products.value);
     currentPage.value = 1;
+  });
+  useTask$(({ track }) => {
+    const total = track(() => totalPages.value);
+    if (total > 0 && currentPage.value > total) {
+      currentPage.value = total;
+    } else if (total === 0) {
+      currentPage.value = 1;
+    }
   });
 
   return (
@@ -135,7 +178,8 @@ export const ProductTable = component$<ProductTableProps>(({
         <table style="width: 100%; border-collapse: collapse; font-size: 0.875rem;">
           <thead>
             <tr style="background: var(--surface-3); border-bottom: 1px solid var(--divider, rgba(255, 255, 255, 0.1));">
-              <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; padding-left: 1rem; color: var(--text-secondary);">Title</th>
+              {onReorder$ && <th style="width: 2rem; padding: 0.75rem 0 0.75rem 1rem;" />}
+              <th style={`padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; ${onReorder$ ? "" : "padding-left: 1rem; "}color: var(--text-secondary);`}>Title</th>
               {showPrice && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Price</th>}
               {showSales && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">{salesLabel}</th>}
               {showStatus && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">{statusLabel}</th>}
@@ -145,22 +189,49 @@ export const ProductTable = component$<ProductTableProps>(({
           <tbody>
             {paginatedProducts.value.length === 0 ? (
               <tr>
-                <td colSpan={5} style="padding: 2rem; text-align: center; color: var(--text-secondary);">
+                <td colSpan={onReorder$ ? 6 : 5} style="padding: 2rem; text-align: center; color: var(--text-secondary);">
                   No products found.
                 </td>
               </tr>
             ) : (
-              paginatedProducts.value.map((product) => (
+              paginatedProducts.value.map((product) => {
+                const isDragged = draggedId.value === product.id;
+                const dropClass = onReorder$
+                  ? getRowDropClass(
+                      product.id,
+                      products.value.map((p) => p.id),
+                      draggedId.value,
+                      dragOverId.value
+                    )
+                  : "";
+                return (
                 <tr
                   key={product.id}
-                  class="product-table-row"
+                  data-reorder-id={onReorder$ ? product.id : undefined}
+                  class={`product-table-row${isDragged ? " is-dragging" : ""}${dropClass}`}
                   onClick$={(e) => {
                     const target = e.target as HTMLElement;
-                    if (target.closest('button') || target.closest('a')) return;
+                    if (target.closest('button') || target.closest('a') || target.closest('.drag-handle')) return;
                     if (onRowClick$) onRowClick$(product);
                   }}
                 >
-                  <td style="padding: 0.75rem 0.5rem; padding-left: 1rem;">
+                  {onReorder$ && (
+                    <td style="padding: 0.75rem 0 0.75rem 1rem; width: 2rem;">
+                      <span
+                        class={`drag-handle${dragDisabled ? " is-disabled" : ""}`}
+                        title={dragDisabled ? (reorderDisabledTitle || "Clear search to reorder") : "Drag to reorder"}
+                        preventdefault:pointerdown
+                        onPointerDown$={(e) => startDrag$(e, product.id)}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                          <circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" />
+                          <circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" />
+                          <circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" />
+                        </svg>
+                      </span>
+                    </td>
+                  )}
+                  <td style={`padding: 0.75rem 0.5rem;${onReorder$ ? "" : " padding-left: 1rem;"}`}>
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
                       {product.hero_image_url || product.seo_og_image ? (
                         <img src={(product.hero_image_url || product.seo_og_image)!} alt="" width={32} height={32} style="border-radius: 0.25rem; object-fit: cover;" />
@@ -250,7 +321,8 @@ export const ProductTable = component$<ProductTableProps>(({
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -289,6 +361,23 @@ export const ProductTable = component$<ProductTableProps>(({
           onClose$={() => analyticsProductId.value = null}
         />
       )}
+
+      {onReorder$ && draggedId.value && dragPos.value && (() => {
+        const draggedItem = products.value.find((p) => p.id === draggedId.value);
+        if (!draggedItem) return null;
+        return (
+          <div
+            style={`position: fixed; left: ${dragPos.value.x + 14}px; top: ${dragPos.value.y - 18}px; z-index: 9999; pointer-events: none; display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.85rem; background: var(--surface-2); border: 1px solid var(--accent); border-radius: 0.5rem; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24); font-size: 0.875rem; font-weight: 600; color: var(--text-primary);`}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent); flex-shrink: 0;">
+              <circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" />
+              <circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" />
+              <circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" />
+            </svg>
+            <span>{draggedItem.title}</span>
+          </div>
+        );
+      })()}
     </div>
   );
 });
@@ -296,12 +385,13 @@ export const ProductTable = component$<ProductTableProps>(({
 export const PRODUCT_TABLE_STYLES = `
   .product-table-row {
     border-bottom: 1px solid var(--divider, rgba(255, 255, 255, 0.1));
-    transition: background-color 0.2s ease;
+    transition: background-color 0.2s ease, opacity 0.15s ease;
   }
   .product-table-row:hover {
     background: var(--surface-3);
     cursor: pointer;
   }
+  ${DRAG_REORDER_STYLES}
 `;
 
 export default ProductTable;

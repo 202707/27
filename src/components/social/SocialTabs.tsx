@@ -1,14 +1,16 @@
-import { component$, useStyles$ } from "@builder.io/qwik";
+import { component$, useSignal, useStyles$, useVisibleTask$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { 
-  LuLayoutDashboard, LuPenTool, LuCalendar, LuMessageSquare, 
-  LuBarChart3, LuTimer, LuLink
+  LuLayoutDashboard, LuPenTool, LuCalendar, LuClock, LuMessageSquare, 
+  LuBarChart3, LuTarget, LuGitBranch, LuLink
 } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
+import { socialGetToday } from "~/lib/ipc";
 
 const TAB_STYLES = `
   .tabs-container {
     display: flex;
+    max-width: 100%;
   }
   .tabs-desktop {
     display: flex;
@@ -19,6 +21,9 @@ const TAB_STYLES = `
     height: 32px;
     box-sizing: border-box;
     align-items: center;
+    overflow-x: auto;
+    max-width: 100%;
+    white-space: nowrap;
   }
 `;
 
@@ -26,15 +31,26 @@ export const SocialTabs = component$(() => {
   useStyles$(TAB_STYLES);
   const loc = useLocation();
   const path = loc.url.pathname;
+  const pendingReview = useSignal(0);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    const today = await socialGetToday();
+    if (today) {
+      pendingReview.value = today.total_pending_review || 0;
+    }
+  });
 
   const tabs = [
-    { label: "Overview",  href: "/dashboard/social/",          icon: LuLayoutDashboard },
-    { label: "Posts",     href: "/dashboard/social/posts/",    icon: LuPenTool },
-    { label: "Calendar",  href: "/dashboard/social/calendar/", icon: LuCalendar },
-    { label: "Inbox",     href: "/dashboard/social/inbox/",    icon: LuMessageSquare },
-    { label: "Analytics", href: "/dashboard/social/analytics/",icon: LuBarChart3 },
-    { label: "Queue",     href: "/dashboard/social/queue/",    icon: LuTimer },
-    { label: "Accounts",  href: "/dashboard/social/accounts/", icon: LuLink },
+    { label: "Overview",    href: "/dashboard/social/",            icon: LuLayoutDashboard, badge: pendingReview.value },
+    { label: "Posts",       href: "/dashboard/social/posts/",      icon: LuPenTool, badge: 0 },
+    { label: "Calendar",    href: "/dashboard/social/calendar/",   icon: LuCalendar, badge: 0 },
+    { label: "Queue",       href: "/dashboard/social/queue/",      icon: LuClock, badge: 0 },
+    { label: "Inbox",       href: "/dashboard/social/inbox/",      icon: LuMessageSquare, badge: 0 },
+    { label: "Analytics",   href: "/dashboard/social/analytics/",  icon: LuBarChart3, badge: 0 },
+    { label: "Competitors", href: "/dashboard/social/competitors/",icon: LuTarget, badge: 0 },
+    { label: "Sequences",   href: "/dashboard/social/sequences/",  icon: LuGitBranch, badge: 0 },
+    { label: "Accounts",    href: "/dashboard/social/accounts/",   icon: LuLink, badge: 0 },
   ];
 
   const getIsActive = (href: string) => {
@@ -64,8 +80,13 @@ export const SocialTabs = component$(() => {
               href={t.href}
               style={tabStyle(isActive)}
             >
-              <span style="display: flex; align-items: center; gap: 0.5rem;">
+              <span style="display: flex; align-items: center; gap: 0.45rem;">
                 <Icon style="width: 1rem; height: 1rem;" /> {t.label}
+                {t.badge > 0 && (
+                  <span style="background:var(--accent); color:var(--button-primary-text); font-size:0.65rem; font-weight:700; padding:0.05rem 0.4rem; border-radius:999px; line-height:1.4;">
+                    {t.badge}
+                  </span>
+                )}
               </span>
             </Link>
           );

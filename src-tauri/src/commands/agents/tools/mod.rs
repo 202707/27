@@ -11,7 +11,13 @@
 // Domain submodules:
 //   - shop: inventory_receive_purchase_invoice, inventory_add_stock, inventory_get_levels,
 //            invoice_create, invoice_send, shop_create_new_bill
-//   - crm: contact_create, contact_update
+//   - crm: contact_create, contact_update, crm_search_contacts, crm_get_contact,
+//          crm_list_deals, crm_get_deal, crm_list_tasks, crm_list_stale,
+//          crm_get_client_billing, crm_log_activity, crm_add_note, crm_create_task,
+//          crm_add_tag, crm_create_contact_from_mail, crm_propose_deal,
+//          crm_update_deal_stage, crm_merge_contacts, crm_create_proposal_draft,
+//          crm_draft_followup, crm_draft_payment_chase, crm_list_stages,
+//          crm_set_stages, crm_create_group, crm_add_to_group, crm_create_template
 //   - content: blog_post_create, content_list, content_get, content_update
 //   - helpers: common DB lookup, item/vendor resolution, warehouse resolution
 
@@ -22,6 +28,7 @@ pub mod helpers;
 pub mod inbox;
 pub mod pages;
 pub mod shop;
+pub mod social;
 
 use crate::db::turso::TursoConn;
 use serde_json::{json, Value};
@@ -260,6 +267,355 @@ pub fn registry() -> Vec<ToolSpec> {
                     "fields": { "type": "object", "description": "Partial fields to update, e.g. { \"email\": \"...\", \"phone\": \"...\", \"company\": \"...\" }" }
                 },
                 "required": ["contact_id", "fields"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_search_contacts",
+            domain: "crm",
+            description: "Search CRM contacts by name, email, company, tag, status, or last-contacted timestamp range.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Free-text search across name, email, or company" },
+                    "email": { "type": "string", "description": "Filter by email substring" },
+                    "company": { "type": "string", "description": "Filter by company substring" },
+                    "tag": { "type": "string", "description": "Filter by tag name" },
+                    "status": { "type": "string", "enum": ["lead", "prospect", "customer", "churned"], "description": "Lifecycle status filter" },
+                    "last_contacted_before": { "type": "string", "description": "Unix timestamp or YYYY-MM-DD" },
+                    "last_contacted_after": { "type": "string", "description": "Unix timestamp or YYYY-MM-DD" },
+                    "limit": { "type": "number", "description": "Max contacts to return (default 20, max 50)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "crm_get_contact",
+            domain: "crm",
+            description: "Get full contact context: profile, deals, recent activities, notes, open tasks, linked shop customer/vendor, recent Inbox threads, and open invoices.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID, email, or full name" },
+                    "email": { "type": "string", "description": "Alternative email lookup if contact_id is omitted" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "crm_list_deals",
+            domain: "crm",
+            description: "List CRM pipeline deals, optionally filtered by contact, stage, or open_only.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Optional contact ID filter" },
+                    "stage": { "type": "string", "description": "Optional pipeline stage filter" },
+                    "open_only": { "type": "boolean", "description": "Exclude won/lost deals when true" },
+                    "limit": { "type": "number", "description": "Max deals to return (default 25, max 50)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "crm_get_deal",
+            domain: "crm",
+            description: "Get a single deal with its linked activities and proposals.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deal_id": { "type": "string", "description": "Deal ID" }
+                },
+                "required": ["deal_id"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_list_tasks",
+            domain: "crm",
+            description: "List CRM follow-up tasks (due, overdue, or by contact).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "enum": ["open", "done", "all"], "description": "Task status filter (default 'open')" },
+                    "contact_id": { "type": "string", "description": "Optional contact ID filter" },
+                    "overdue_only": { "type": "boolean", "description": "Only tasks past due_at" },
+                    "due_before": { "type": "string", "description": "Unix timestamp or YYYY-MM-DD" },
+                    "limit": { "type": "number", "description": "Max tasks to return (default 25)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "crm_list_stale",
+            domain: "crm",
+            description: "List contacts and open deals that have gone quiet (no activity for N days, default 14).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "days": { "type": "number", "description": "Silence threshold in days (defaults to crm.stale_days or 14)" },
+                    "include_deals": { "type": "boolean", "description": "Include stale open deals (default true)" },
+                    "limit": { "type": "number", "description": "Max rows per list (default 20)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "crm_get_client_billing",
+            domain: "crm",
+            description: "Read-only client billing summary across crm_invoices, crm_proposals, and linked shop_documents.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "email": { "type": "string", "description": "Alternative email lookup" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "crm_log_activity",
+            domain: "crm",
+            description: "Log an activity summary (email, call, meeting, note, dm) on a contact timeline attributed author='agent'. Never stores raw email bodies.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "deal_id": { "type": "string", "description": "Optional deal ID" },
+                    "activity_type": { "type": "string", "enum": ["email", "call", "meeting", "note", "dm", "task_done", "agent_action"], "description": "Activity type (default 'note')" },
+                    "direction": { "type": "string", "enum": ["inbound", "outbound"], "description": "Direction (default 'outbound')" },
+                    "subject": { "type": "string", "description": "Short subject or headline" },
+                    "summary": { "type": "string", "description": "Short summary (capped at 1000 chars)" },
+                    "outcome": { "type": "string", "description": "Optional outcome" },
+                    "source_thread_id": { "type": "string", "description": "Optional Inbox thread ID" },
+                    "idempotency_key": { "type": "string", "description": "Optional dedupe key" }
+                },
+                "required": ["contact_id"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_add_note",
+            domain: "crm",
+            description: "Add a CRM note on a contact (and optionally a deal).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "deal_id": { "type": "string", "description": "Optional deal ID" },
+                    "body": { "type": "string", "description": "Note content" },
+                    "pinned": { "type": "boolean", "description": "Pin note to top (default false)" },
+                    "idempotency_key": { "type": "string", "description": "Optional dedupe key" }
+                },
+                "required": ["contact_id", "body"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_create_task",
+            domain: "crm",
+            description: "Create a follow-up task in crm_tasks.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Task title" },
+                    "contact_id": { "type": "string", "description": "Optional contact ID or email" },
+                    "deal_id": { "type": "string", "description": "Optional deal ID" },
+                    "description": { "type": "string", "description": "Task details" },
+                    "due_at": { "type": "string", "description": "Due date (YYYY-MM-DD or Unix timestamp)" },
+                    "priority": { "type": "string", "enum": ["low", "medium", "high"], "description": "Priority (default 'medium')" },
+                    "idempotency_key": { "type": "string", "description": "Optional dedupe key" }
+                },
+                "required": ["title"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_add_tag",
+            domain: "crm",
+            description: "Append a tag to a CRM contact idempotently.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "tag": { "type": "string", "description": "Tag name to add" }
+                },
+                "required": ["contact_id", "tag"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_create_contact_from_mail",
+            domain: "crm",
+            description: "Propose creating a new CRM contact from an Inbox sender. Queues an approval item for the human instead of auto-creating.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "email": { "type": "string", "description": "Sender email address" },
+                    "name": { "type": "string", "description": "Display name" },
+                    "company": { "type": "string", "description": "Optional company name" },
+                    "thread_id": { "type": "string", "description": "Source Inbox thread ID" },
+                    "reason": { "type": "string", "description": "One-line context why this contact should be added" },
+                    "sources": { "type": "array", "items": { "type": "string" }, "description": "Source identifiers (e.g. thread:th_...)" }
+                },
+                "required": ["email"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_propose_deal",
+            domain: "crm",
+            description: "Propose a new pipeline deal for human approval (does not create the deal until approved).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "title": { "type": "string", "description": "Deal title" },
+                    "value_cents": { "type": "number", "description": "Deal value in minor units (cents)" },
+                    "currency": { "type": "string", "description": "Currency code (default 'usd')" },
+                    "stage": { "type": "string", "description": "Initial stage (default 'new')" },
+                    "expected_close_at": { "type": "string", "description": "Expected close date (YYYY-MM-DD or Unix timestamp)" },
+                    "notes": { "type": "string", "description": "Deal context" },
+                    "reason": { "type": "string", "description": "Why this deal is proposed" },
+                    "sources": { "type": "array", "items": { "type": "string" }, "description": "Source thread/message IDs" }
+                },
+                "required": ["contact_id", "title"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_update_deal_stage",
+            domain: "crm",
+            description: "Propose moving a deal to a new pipeline stage (queued for human approval).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deal_id": { "type": "string", "description": "Deal ID" },
+                    "stage": { "type": "string", "description": "Target stage (e.g. 'proposal', 'negotiation', 'won', 'lost')" },
+                    "lost_reason": { "type": "string", "description": "Required when stage is 'lost'" },
+                    "reason": { "type": "string", "description": "Why the stage change is proposed" },
+                    "sources": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["deal_id", "stage"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_merge_contacts",
+            domain: "crm",
+            description: "Propose merging a duplicate contact into a primary contact (queued for human approval).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "primary_contact_id": { "type": "string", "description": "Contact ID to keep" },
+                    "duplicate_contact_id": { "type": "string", "description": "Duplicate contact ID to archive and merge" },
+                    "reason": { "type": "string", "description": "Why these are duplicates" },
+                    "sources": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["primary_contact_id", "duplicate_contact_id"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_create_proposal_draft",
+            domain: "crm",
+            description: "Propose creating a client proposal draft in crm_proposals (queued for human approval).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "deal_id": { "type": "string", "description": "Optional deal ID" },
+                    "title": { "type": "string", "description": "Proposal title" },
+                    "body": { "type": "string", "description": "Proposal body text or HTML" },
+                    "excerpt": { "type": "string", "description": "Short summary" },
+                    "payment_amount_cents": { "type": "number", "description": "Optional payment amount in cents" },
+                    "currency": { "type": "string", "description": "Currency code (default 'usd')" },
+                    "expires_days": { "type": "number", "description": "Days until expiry (default 14)" },
+                    "reason": { "type": "string", "description": "Context for approval queue" },
+                    "sources": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["contact_id", "title", "body"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_draft_followup",
+            domain: "crm",
+            description: "Save an email follow-up draft for a contact in Inbox (author='agent', send_status='draft'). Never sends email.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "thread_id": { "type": "string", "description": "Optional existing Inbox thread ID" },
+                    "mailbox_id": { "type": "string", "description": "Optional Inbox mailbox ID" },
+                    "subject": { "type": "string", "description": "Email subject" },
+                    "body": { "type": "string", "description": "Draft email body" },
+                    "goal": { "type": "string", "description": "Goal/topic if body is generated" }
+                },
+                "required": ["contact_id"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_draft_payment_chase",
+            domain: "crm",
+            description: "Save an unpaid/overdue invoice payment reminder draft in Inbox (author='agent', send_status='draft'). Never sends email.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "invoice_id": { "type": "string", "description": "Optional invoice ID or number" },
+                    "thread_id": { "type": "string", "description": "Optional Inbox thread ID" },
+                    "mailbox_id": { "type": "string", "description": "Optional Inbox mailbox ID" },
+                    "subject": { "type": "string", "description": "Optional custom subject" },
+                    "body": { "type": "string", "description": "Optional custom body" }
+                },
+                "required": ["contact_id"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_list_stages",
+            domain: "crm",
+            description: "List configured CRM deal pipeline stages.",
+            input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        ToolSpec {
+            name: "crm_set_stages",
+            domain: "crm",
+            description: "Configure the CRM deal pipeline stages in settings.pipeline_stages.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "stages": { "type": "array", "items": { "type": "string" }, "description": "Ordered stage names" }
+                },
+                "required": ["stages"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_create_group",
+            domain: "crm",
+            description: "Create a named CRM contact group (e.g. Clients, VIP, Retainers).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Group name" },
+                    "icon": { "type": "string", "description": "Optional emoji/icon" },
+                    "color": { "type": "string", "description": "Optional hex color" }
+                },
+                "required": ["name"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_add_to_group",
+            domain: "crm",
+            description: "Add a CRM contact to a contact group.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "contact_id": { "type": "string", "description": "Contact ID or email" },
+                    "group_id": { "type": "string", "description": "Group ID or name" },
+                    "group_name": { "type": "string", "description": "Alternative group name" }
+                },
+                "required": ["contact_id"]
+            }),
+        },
+        ToolSpec {
+            name: "crm_create_template",
+            domain: "crm",
+            description: "Create a reusable outreach or follow-up template in crm_templates.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Template name" },
+                    "template_type": { "type": "string", "enum": ["email", "dm", "follow_up", "proposal"], "description": "Template type (default 'email')" },
+                    "subject": { "type": "string", "description": "Subject template" },
+                    "body": { "type": "string", "description": "Body template" },
+                    "platform": { "type": "string", "description": "Optional platform" },
+                    "tags": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["name", "body"]
             }),
         },
         ToolSpec {
@@ -580,12 +936,13 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_set_state",
             domain: "inbox",
-            description: "Transition an email thread state: open → snoozed, closed, or archived (Reply Zero state machine).",
+            description: "Transition an email thread Reply Zero state ('none', 'needs_reply', 'awaiting', 'done', or 'snoozed' with optional snoozed_until).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "thread_id": { "type": "string", "description": "Thread ID (e.g. 'th_...')" },
-                    "state": { "type": "string", "enum": ["open", "snoozed", "closed", "archived"], "description": "New thread state" }
+                    "state": { "type": "string", "enum": ["none", "needs_reply", "awaiting", "done", "snoozed"], "description": "New thread state" },
+                    "snoozed_until": { "type": "integer", "description": "Optional Unix timestamp (seconds) when state='snoozed'" }
                 },
                 "required": ["thread_id", "state"]
             }),
@@ -593,7 +950,7 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_add_label",
             domain: "inbox",
-            description: "Append a label tag to a thread's label list (non-destructive — existing labels are preserved).",
+            description: "Append a label tag to a thread's labels_json array (non-destructive — existing labels are preserved).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -606,13 +963,13 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_link_entity",
             domain: "inbox",
-            description: "Link an email thread to a CRM entity such as a contact, deal, or order.",
+            description: "Link an email thread to a CRM entity ('customer', 'vendor', or 'contact'). Also updates contact_id on unlinked thread messages when entity_type='contact'.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "thread_id": { "type": "string", "description": "Thread ID" },
-                    "entity_type": { "type": "string", "description": "Entity type (e.g. 'contact', 'deal', 'order', 'ticket')" },
-                    "entity_id": { "type": "string", "description": "Entity ID (e.g. 'ct_...', 'deal_...')" }
+                    "entity_type": { "type": "string", "enum": ["customer", "vendor", "contact"], "description": "Linked entity type" },
+                    "entity_id": { "type": "string", "description": "Entity ID (e.g. 'ct_...')" }
                 },
                 "required": ["thread_id", "entity_type", "entity_id"]
             }),
@@ -620,15 +977,16 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_draft_reply",
             domain: "inbox",
-            description: "Draft an outbound email reply on behalf of the agent. The draft is stored with author='agent' and must be reviewed before sending. Will refuse to act on threads containing suspicious/held messages.",
+            description: "Draft an outbound email reply on behalf of the agent. The draft is stored with author='agent' and send_status='draft', and refuses threads containing suspicious/blocked messages.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "thread_id": { "type": "string", "description": "Thread ID to reply to" },
-                    "mailbox_id": { "type": "string", "description": "Mailbox ID to send from" },
-                    "body": { "type": "string", "description": "Email body text (plain text or simple HTML)" },
-                    "subject": { "type": "string", "description": "Email subject line (default: 'Re:')" },
-                    "to_addrs": { "type": "string", "description": "Comma-separated recipient addresses" }
+                    "mailbox_id": { "type": "string", "description": "Mailbox ID to draft from" },
+                    "body": { "type": "string", "description": "Email body plain text" },
+                    "body_html": { "type": "string", "description": "Optional HTML body" },
+                    "subject": { "type": "string", "description": "Optional subject line (auto-defaults to Re: <thread subject>)" },
+                    "to_addrs": { "type": "string", "description": "Optional recipient address(es) (comma-separated or JSON array; defaults to latest inbound sender)" }
                 },
                 "required": ["thread_id", "mailbox_id", "body"]
             }),
@@ -636,7 +994,7 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_schedule_send",
             domain: "inbox",
-            description: "Schedule a draft message to be sent at a future Unix timestamp (send_after).",
+            description: "Schedule an outbound draft message at a future Unix timestamp (send_after). Queues human approval on general mailboxes for agent drafts.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -649,7 +1007,7 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_archive",
             domain: "inbox",
-            description: "Archive an email thread — sets state='archived'. Use after a conversation is fully resolved.",
+            description: "Archive an email thread — sets state='done' and strips 'INBOX' from labels_json.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -673,13 +1031,542 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_save_attachments",
             domain: "inbox",
-            description: "Flag all attachments on a message to be auto-filed into the media library (storage='media'). Call after reviewing a message with attachments you want to keep.",
+            description: "Inspect and record attachment metadata on a message (verifying storage='r2' or 'provider' and updating timestamps without violating schema checks).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "message_id": { "type": "string", "description": "Message ID whose attachments should be filed" }
+                    "message_id": { "type": "string", "description": "Message ID whose attachments should be recorded" }
                 },
                 "required": ["message_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_list_mailboxes",
+            domain: "inbox",
+            description: "List mailboxes in Inbox (id, address, kind, purpose, agent_access, outbound_policy, daily_send_cap).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "include_inactive": { "type": "boolean", "description": "Include inactive mailboxes (default false)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_search_threads",
+            domain: "inbox",
+            description: "Search Inbox threads with filters (mailbox_id, folder, category, state, is_unread, sender_email, contact_id, q, limit). Returns compact metadata + agent_summary; untrusted text wrapped in <untrusted_email_data>.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "mailbox_id": { "type": "string" },
+                    "folder": { "type": "string", "enum": ["inbox", "sent", "drafts", "spam", "trash", "all"] },
+                    "category": { "type": "string" },
+                    "state": { "type": "string", "enum": ["none", "needs_reply", "awaiting", "done", "snoozed"] },
+                    "is_unread": { "type": "integer", "enum": [0, 1] },
+                    "sender_email": { "type": "string" },
+                    "contact_id": { "type": "string" },
+                    "q": { "type": "string", "description": "Subject, sender, summary, or snippet search term" },
+                    "limit": { "type": "integer", "description": "Default 20, max 50" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_get_thread",
+            domain: "inbox",
+            description: "Read a full Inbox thread with linked CRM contact context and messages (body capped at 4000 chars, blocked messages redacted, untrusted fields wrapped in <untrusted_email_data>).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID (e.g. 'th_...')" }
+                },
+                "required": ["thread_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_list_drafts",
+            domain: "inbox",
+            description: "List outbound draft and scheduled messages across Inbox.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_list_held",
+            domain: "inbox",
+            description: "List inbound messages held by screening (screen_status IN ('suspicious', 'blocked')) without rendering raw HTML.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_list_rules",
+            domain: "inbox",
+            description: "List Inbox automation rules (inbox_rules) and address allow/block rules (inbox_address_rules).",
+            input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        ToolSpec {
+            name: "inbox_tool_get_digest",
+            domain: "inbox",
+            description: "Get compact Inbox digest counts (needs_reply, unread_primary, pending_agent_drafts, held, due_snoozed) and top priority threads.",
+            input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        ToolSpec {
+            name: "inbox_tool_remove_label",
+            domain: "inbox",
+            description: "Remove a label from a thread's labels_json array.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string" },
+                    "label": { "type": "string" }
+                },
+                "required": ["thread_id", "label"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_mark_read",
+            domain: "inbox",
+            description: "Mark a thread read (is_unread=0) or unread (is_unread=1).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string" },
+                    "is_unread": { "type": "integer", "enum": [0, 1] }
+                },
+                "required": ["thread_id", "is_unread"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_snooze",
+            domain: "inbox",
+            description: "Snooze a thread until a Unix timestamp (sets state='snoozed' and snoozed_until).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string" },
+                    "snoozed_until": { "type": "integer", "description": "Unix timestamp in seconds" }
+                },
+                "required": ["thread_id", "snoozed_until"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_save_summary",
+            domain: "inbox",
+            description: "Save a concise agent summary on inbox_threads.agent_summary.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string" },
+                    "summary": { "type": "string" }
+                },
+                "required": ["thread_id", "summary"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_compose_draft",
+            domain: "inbox",
+            description: "Create a brand-new thread and outbound draft email (author='agent', send_status='draft'). Never sends automatically.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "mailbox_id": { "type": "string" },
+                    "to_addrs": { "type": "string", "description": "Recipient email(s) (comma-separated or JSON array)" },
+                    "subject": { "type": "string" },
+                    "body": { "type": "string" },
+                    "body_html": { "type": "string" }
+                },
+                "required": ["mailbox_id", "to_addrs", "subject", "body"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_propose_send",
+            domain: "inbox",
+            description: "Propose sending an existing draft. Queues human approval in agent_tasks unless the mailbox is purpose='agent', agent_access='send_auto', outbound_policy='allowlist', and all recipients are allowlisted.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "message_id": { "type": "string" }
+                },
+                "required": ["message_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_create_rule",
+            domain: "inbox",
+            description: "Create an enabled Inbox automation rule in inbox_rules.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "prompt": { "type": "string", "description": "Plain-English triage/automation rule instruction" },
+                    "name": { "type": "string" },
+                    "mailbox_id": { "type": "string" },
+                    "actions": { "type": "array", "description": "Optional structured actions JSON array" }
+                },
+                "required": ["prompt"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_add_address_rule",
+            domain: "inbox",
+            description: "Add an inbound or outbound email/domain allow or block rule in inbox_address_rules.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "pattern": { "type": "string", "description": "Email address or *@domain.com" },
+                    "direction": { "type": "string", "enum": ["in", "out"] },
+                    "action": { "type": "string", "enum": ["allow", "block"] },
+                    "reason": { "type": "string", "enum": ["manual", "policy", "bounce", "complaint"] },
+                    "mailbox_id": { "type": "string" }
+                },
+                "required": ["pattern", "direction", "action"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_release_held",
+            domain: "inbox",
+            description: "Request release of a suspicious/blocked message (queues human approval unless approved=true).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "message_id": { "type": "string" },
+                    "approved": { "type": "boolean" }
+                },
+                "required": ["message_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_create_mailbox",
+            domain: "inbox",
+            description: "Interactive chat only: create a mailbox from an existing Cloudflare/Gmail/Outlook connection. Queues approval for send_auto or DNS changes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "address": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["hosted", "gmail", "outlook"] },
+                    "purpose": { "type": "string", "enum": ["general", "agent"] },
+                    "agent_access": { "type": "string", "enum": ["none", "triage", "draft", "send_auto"] },
+                    "display_name": { "type": "string" },
+                    "connection_id": { "type": "string" },
+                    "send_provider": { "type": "string", "enum": ["provider", "ses", "cf_email", "smtp"] },
+                    "setup_cf_routing": { "type": "boolean" },
+                    "approved": { "type": "boolean" }
+                },
+                "required": ["address"]
+            }),
+        },
+        // ── Social (Phase 1a: read, triage/label, repurpose & draft-only composer) ──
+        ToolSpec {
+            name: "social_tool_list_accounts",
+            domain: "social",
+            description: "List connected social media accounts, platform limits/media rules, and linked providers (Composio/Zernio).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string" },
+                    "include_disconnected": { "type": "boolean" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_list_posts",
+            domain: "social",
+            description: "List social posts for the active profile filtered by status, platform, account_id, approval_status, or source.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "enum": ["draft", "scheduled", "queued", "publishing", "published", "failed"] },
+                    "platform": { "type": "string" },
+                    "account_id": { "type": "string" },
+                    "approval_status": { "type": "string", "enum": ["pending", "approved", "rejected", "auto_sent"] },
+                    "source": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_get_post",
+            domain: "social",
+            description: "Get full details for one social post including cross-post group metadata and post analytics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "post_id": { "type": "string" }
+                },
+                "required": ["post_id"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_list_queue",
+            domain: "social",
+            description: "List configured social queue time slots and upcoming scheduled/queued posts.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "platform": { "type": "string" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_list_conversations",
+            domain: "social",
+            description: "List social inbox conversations (DMs/comments/reviews). External text is wrapped in <untrusted_social_data> tags.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string" },
+                    "status": { "type": "string", "enum": ["open", "archived", "spam", "snoozed", "closed"] },
+                    "unread_only": { "type": "boolean" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_get_conversation",
+            domain: "social",
+            description: "Read a social inbox conversation thread, its messages (wrapped in <untrusted_social_data>), and linked CRM contact.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "conversation_id": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+                },
+                "required": ["conversation_id"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_get_analytics",
+            domain: "social",
+            description: "Read social account aggregate analytics and top-performing recent posts over a day window (auto-syncs inside the BusinessKit app when stale).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string" },
+                    "account_id": { "type": "string" },
+                    "days": { "type": "integer", "minimum": 1, "maximum": 365 },
+                    "sync": { "type": "boolean", "description": "In-app: auto-syncs before reading when stale (>15m) or unset; set true to force or false to read cached DB only." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_get_digest",
+            domain: "social",
+            description: "Get a grounded briefing of connected social accounts, pending approvals, unread inbox threads, and upcoming schedule.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "days": { "type": "integer", "minimum": 1, "maximum": 90 }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_label_post",
+            domain: "social",
+            description: "Set, add, or remove labels on a social post without changing publish state.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "post_id": { "type": "string" },
+                    "labels": { "type": "array", "items": { "type": "string" } },
+                    "add_labels": { "type": "array", "items": { "type": "string" } },
+                    "remove_labels": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["post_id"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_tag_conversation",
+            domain: "social",
+            description: "Update status, pin flag, snooze timestamp, or labels on a social inbox conversation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "conversation_id": { "type": "string" },
+                    "status": { "type": "string", "enum": ["open", "archived", "spam", "snoozed", "closed"] },
+                    "is_pinned": { "type": "boolean" },
+                    "snoozed_until": { "type": "integer" },
+                    "add_labels": { "type": "array", "items": { "type": "string" } },
+                    "remove_labels": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["conversation_id"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_link_crm_contact",
+            domain: "social",
+            description: "Link a social conversation to an explicit crm_contact_id or exact normalized handle/email/phone match (never creates stub contacts).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "conversation_id": { "type": "string" },
+                    "crm_contact_id": { "type": "string" }
+                },
+                "required": ["conversation_id"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_create_post_draft",
+            domain: "social",
+            description: "Create a local pending social post draft (never live-publishes). Enforces platform weighted character limits, Instagram/Snapchat media requirements, and excludes Reddit.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content": { "type": "string" },
+                    "account_id": { "type": "string" },
+                    "platform": { "type": "string" },
+                    "media_items": {
+                        "description": "Image/video URL or array of URLs/{type,url}",
+                        "type": ["string", "array"]
+                    },
+                    "scheduled_for": { "type": "integer" },
+                    "group_id": { "type": "string" },
+                    "labels": { "type": "array", "items": { "type": "string" } },
+                    "ai_label": { "type": "string" },
+                    "source": { "type": "string" },
+                    "source_id": { "type": "string" },
+                    "idempotency_key": { "type": "string" }
+                },
+                "required": ["content"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_repurpose",
+            domain: "social",
+            description: "Repurpose a CMS content post, shop item, or digital product into grouped platform-fit pending social drafts using brand_foundation voice and grounded media only.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source_type": { "type": "string", "enum": ["content", "shop_item", "product"] },
+                    "source_id": { "type": "string" },
+                    "target_account_ids": { "type": "array", "items": { "type": "string" } },
+                    "target_platforms": { "type": "array", "items": { "type": "string" } },
+                    "variants": {
+                        "description": "Optional platform-specific text overrides keyed by platform or array of {platform, content}",
+                        "type": ["object", "array"]
+                    },
+                    "scheduled_for": { "type": "integer" },
+                    "idempotency_key": { "type": "string" }
+                },
+                "required": ["source_type", "source_id"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_save_reply_draft",
+            domain: "social",
+            description: "Save a pending agent reply draft directly onto the target social_messages row (human approves/sends; never dispatches live).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "conversation_id": { "type": "string" },
+                    "draft_text": { "type": "string" },
+                    "message_id": { "type": "string" },
+                    "sentiment": { "type": "string", "enum": ["positive", "neutral", "negative", "urgent"] },
+                    "suggested_action": { "type": "string" }
+                },
+                "required": ["conversation_id", "draft_text"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_propose_action",
+            domain: "social",
+            description: "Queue a non-draft human approval proposal in agent_tasks for creating a CRM lead from a social conversation or enabling a social_automations rule.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "type": { "type": "string", "enum": ["crm_lead", "automation"] },
+                    "source_id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "payload": { "type": "object" },
+                    "idempotency_key": { "type": "string" }
+                },
+                "required": ["type", "payload"]
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_manage_queue_slot",
+            domain: "social",
+            description: "Create, update, toggle, or delete a recurring weekly queue slot in social_queue.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["upsert", "delete"] },
+                    "slot_id": { "type": "string" },
+                    "account_id": { "type": "string" },
+                    "day_of_week": { "type": "integer", "minimum": 0, "maximum": 6 },
+                    "time_of_day": { "type": "string" },
+                    "timezone": { "type": "string" },
+                    "is_active": { "type": "boolean" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_list_competitors",
+            domain: "social",
+            description: "List tracked competitor profiles and their recent posts (wraps external text in untrusted_social_data tags).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string" },
+                    "relationship": { "type": "string", "enum": ["competitor", "inspiration", "partner", "client", "influencer", "watch"] },
+                    "include_posts": { "type": "boolean" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_analyze_competitor",
+            domain: "social",
+            description: "Save AI analysis notes, niche, topic, hook, CTA, score (0-100), and bookmark flag onto a competitor or competitor post.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "competitor_id": { "type": "string" },
+                    "competitor_post_id": { "type": "string" },
+                    "analysis_notes": { "type": "string" },
+                    "niche": { "type": "string" },
+                    "ai_topic": { "type": "string" },
+                    "ai_hook": { "type": "string" },
+                    "ai_cta": { "type": "string" },
+                    "ai_notes": { "type": "string" },
+                    "ai_score": { "type": "integer", "minimum": 0, "maximum": 100 },
+                    "is_bookmarked": { "type": "boolean" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_list_sequences",
+            domain: "social",
+            description: "List DM drip sequences (with steps & opt-out counts) and broadcasts for the active profile.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "include_steps": { "type": "boolean" },
+                    "include_broadcasts": { "type": "boolean" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "social_tool_draft_broadcast",
+            domain: "social",
+            description: "Save a draft social DM broadcast in social_broadcasts (never sends live; requires explicit human approval).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "account_id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "message_text": { "type": "string" },
+                    "scheduled_for": { "type": "integer" },
+                    "campaign_id": { "type": "string" },
+                    "crm_group_id": { "type": "string" },
+                    "segment_config": { "type": "object" }
+                },
+                "required": ["account_id", "name", "message_text"]
             }),
         },
     ]
@@ -702,6 +1589,24 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/create-new-bill" | "/new-bill" | "/sale" => Some(&["shop_create_new_bill"]),
         "/add-contact" | "/create-lead" => Some(&["contact_create"]),
         "/update-contact" => Some(&["contact_update"]),
+        "/crm" => Some(&["crm_search_contacts", "crm_list_deals", "crm_list_tasks", "crm_list_stale"]),
+        "/followups" => Some(&["crm_list_tasks", "crm_list_stale", "crm_draft_followup"]),
+        "/pipeline" => Some(&["crm_list_deals", "crm_get_deal", "crm_list_stages", "crm_update_deal_stage"]),
+        "/brief" => Some(&["crm_search_contacts", "crm_get_contact", "crm_get_client_billing", "crm_add_note"]),
+        "/chase" => Some(&["crm_search_contacts", "crm_get_client_billing", "crm_draft_payment_chase"]),
+        "/inbox" => Some(&["inbox_tool_get_digest", "inbox_tool_list_mailboxes", "inbox_tool_list_held"]),
+        "/triage" => Some(&["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_set_category", "inbox_tool_set_state", "inbox_tool_add_label", "inbox_tool_save_summary", "inbox_tool_archive"]),
+        "/reply" => Some(&["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_draft_reply", "crm_get_contact", "crm_get_client_billing"]),
+        "/drafts" => Some(&["inbox_tool_list_drafts", "inbox_tool_propose_send"]),
+        "/otp" => Some(&["inbox_tool_search_threads", "inbox_tool_extract_verification_code"]),
+        "/inbox-rules" => Some(&["inbox_tool_list_rules", "inbox_tool_create_rule", "inbox_tool_add_address_rule"]),
+        "/social" => Some(&["social_tool_get_digest", "social_tool_list_accounts", "social_tool_list_posts", "social_tool_list_conversations", "social_tool_create_post_draft", "social_tool_repurpose"]),
+        "/post" => Some(&["social_tool_list_accounts", "social_tool_create_post_draft"]),
+        "/repurpose" => Some(&["content_list", "content_get", "social_tool_list_accounts", "social_tool_repurpose"]),
+        "/social-inbox" => Some(&["social_tool_list_conversations", "social_tool_get_conversation", "social_tool_save_reply_draft", "social_tool_link_crm_contact", "social_tool_tag_conversation"]),
+        "/social-reply" => Some(&["social_tool_get_conversation", "crm_get_contact", "social_tool_save_reply_draft"]),
+        "/social-analytics" => Some(&["social_tool_get_analytics", "social_tool_list_queue"]),
+        "/competitors" => Some(&["social_tool_list_competitors", "social_tool_analyze_competitor", "social_tool_create_post_draft"]),
         "/write-blog" | "/write-newsletter" | "/draft-post" | "/publish-post" => Some(&["blog_post_create"]),
         "/write-docs" | "/write-guide" => Some(&["blog_post_create", "content_list"]),
         "/update-content" => Some(&["content_get", "content_update", "content_list"]),
@@ -748,6 +1653,111 @@ pub fn registry_for_tools(names: &[&str]) -> Vec<ToolSpec> {
         .collect()
 }
 
+/// Hardcoded Rust allowlist for unattended/background Inbox agent runs
+/// (triage, auto-draft, and rule execution).
+/// Excludes ALL CRM/Shop writes, send/schedule tools, release_held, and create_mailbox.
+pub const BACKGROUND_INBOX_ALLOWED_TOOLS: &[&str] = &[
+    // Inbox reads
+    "inbox_tool_list_mailboxes",
+    "inbox_tool_search_threads",
+    "inbox_tool_get_thread",
+    "inbox_tool_list_drafts",
+    "inbox_tool_list_rules",
+    "inbox_tool_get_digest",
+    // Inbox low-risk triage & drafts
+    "inbox_tool_set_category",
+    "inbox_tool_set_state",
+    "inbox_tool_add_label",
+    "inbox_tool_remove_label",
+    "inbox_tool_mark_read",
+    "inbox_tool_snooze",
+    "inbox_tool_link_entity",
+    "inbox_tool_save_summary",
+    "inbox_tool_draft_reply",
+    "inbox_tool_compose_draft",
+    // Read-only CRM & Shop lookups for drafting grounded replies
+    "crm_search_contacts",
+    "crm_get_contact",
+    "crm_list_deals",
+    "crm_get_deal",
+    "crm_get_client_billing",
+    "crm_list_tasks",
+    "crm_list_stages",
+    "crm_list_stale",
+    "inventory_get_levels",
+    "system_get_capabilities",
+];
+
+/// Tool specs exposed to background Inbox runs (strictly filtered to BACKGROUND_INBOX_ALLOWED_TOOLS).
+pub fn registry_for_background_inbox() -> Vec<ToolSpec> {
+    registry_for_tools(BACKGROUND_INBOX_ALLOWED_TOOLS)
+}
+
+/// Execute a tool on behalf of a background Inbox run (triage, auto-draft, rule evaluator).
+/// Enforces the tool allowlist in Rust regardless of model prompt output.
+pub async fn execute_background_inbox(
+    tool_name: &str,
+    args: Value,
+    ctx: &ToolCtx<'_>,
+) -> Result<Value, String> {
+    if !BACKGROUND_INBOX_ALLOWED_TOOLS.contains(&tool_name) {
+        return Err(format!(
+            "Security block: tool '{tool_name}' is not permitted during background Inbox agent runs"
+        ));
+    }
+    execute(tool_name, args, ctx).await
+}
+
+/// Hard-enforced allowlist of tools usable by autonomous background Social agent runs.
+/// Draft-only / read / label tools only — live publishing or external deletes are never allowed here.
+pub const BACKGROUND_SOCIAL_ALLOWED_TOOLS: &[&str] = &[
+    "social_tool_list_accounts",
+    "social_tool_list_posts",
+    "social_tool_get_post",
+    "social_tool_list_queue",
+    "social_tool_list_conversations",
+    "social_tool_get_conversation",
+    "social_tool_get_analytics",
+    "social_tool_get_digest",
+    "social_tool_label_post",
+    "social_tool_tag_conversation",
+    "social_tool_link_crm_contact",
+    "social_tool_create_post_draft",
+    "social_tool_repurpose",
+    "social_tool_save_reply_draft",
+    "social_tool_propose_action",
+    "social_tool_list_competitors",
+    "social_tool_analyze_competitor",
+    "social_tool_list_sequences",
+    // Grounded read-only cross-domain context for repurposing & DM replies
+    "content_list",
+    "content_get",
+    "crm_search_contacts",
+    "crm_get_contact",
+    "inventory_get_levels",
+    "system_get_capabilities",
+];
+
+/// Tool specs exposed to background Social runs (strictly filtered to BACKGROUND_SOCIAL_ALLOWED_TOOLS).
+pub fn registry_for_background_social() -> Vec<ToolSpec> {
+    registry_for_tools(BACKGROUND_SOCIAL_ALLOWED_TOOLS)
+}
+
+/// Execute a tool on behalf of a background Social run.
+/// Enforces the tool allowlist in Rust regardless of model prompt output.
+pub async fn execute_background_social(
+    tool_name: &str,
+    args: Value,
+    ctx: &ToolCtx<'_>,
+) -> Result<Value, String> {
+    if !BACKGROUND_SOCIAL_ALLOWED_TOOLS.contains(&tool_name) {
+        return Err(format!(
+            "Security block: tool '{tool_name}' is not permitted during background Social agent runs"
+        ));
+    }
+    execute(tool_name, args, ctx).await
+}
+
 /// Introspection summary of all platform capabilities.
 pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
     let all = registry();
@@ -760,6 +1770,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
         ("pages", "Website pages, landing pages, site content, and publishing"),
         ("domains", "Domain portfolio management, RDAP status, expiry tracking, and renewal reminders"),
         ("inbox", "Unified inbox — thread triage, labelling, reply drafting, scheduling, and archiving"),
+        ("social", "Social media accounts, content repurposing, draft composer, inbox conversations, and analytics"),
         ("system", "Platform introspection and agent system utilities"),
     ];
 
@@ -808,6 +1819,29 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "shop_create_new_bill" => shop::shop_create_new_bill(args, ctx).await,
         "contact_create" => crm::contact_create(args, ctx).await,
         "contact_update" => crm::contact_update(args, ctx).await,
+        "crm_search_contacts" => crm::crm_search_contacts(args, ctx).await,
+        "crm_get_contact" => crm::crm_get_contact(args, ctx).await,
+        "crm_list_deals" => crm::crm_list_deals(args, ctx).await,
+        "crm_get_deal" => crm::crm_get_deal(args, ctx).await,
+        "crm_list_tasks" => crm::crm_list_tasks(args, ctx).await,
+        "crm_list_stale" => crm::crm_list_stale(args, ctx).await,
+        "crm_get_client_billing" => crm::crm_get_client_billing(args, ctx).await,
+        "crm_log_activity" => crm::crm_log_activity(args, ctx).await,
+        "crm_add_note" => crm::crm_add_note(args, ctx).await,
+        "crm_create_task" => crm::crm_create_task(args, ctx).await,
+        "crm_add_tag" => crm::crm_add_tag(args, ctx).await,
+        "crm_create_contact_from_mail" => crm::crm_create_contact_from_mail(args, ctx).await,
+        "crm_propose_deal" => crm::crm_propose_deal(args, ctx).await,
+        "crm_update_deal_stage" => crm::crm_update_deal_stage(args, ctx).await,
+        "crm_merge_contacts" => crm::crm_merge_contacts(args, ctx).await,
+        "crm_create_proposal_draft" => crm::crm_create_proposal_draft(args, ctx).await,
+        "crm_draft_followup" => crm::crm_draft_followup(args, ctx).await,
+        "crm_draft_payment_chase" => crm::crm_draft_payment_chase(args, ctx).await,
+        "crm_list_stages" => crm::crm_list_stages(args, ctx).await,
+        "crm_set_stages" => crm::crm_set_stages(args, ctx).await,
+        "crm_create_group" => crm::crm_create_group(args, ctx).await,
+        "crm_add_to_group" => crm::crm_add_to_group(args, ctx).await,
+        "crm_create_template" => crm::crm_create_template(args, ctx).await,
         "blog_post_create" => content::blog_post_create(args, ctx).await,
         "content_list" => content::content_list(args, ctx).await,
         "content_get" => content::content_get(args, ctx).await,
@@ -832,6 +1866,43 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "inbox_tool_archive" => inbox::inbox_tool_archive(args, ctx).await,
         "inbox_tool_extract_verification_code" => inbox::inbox_tool_extract_verification_code(args, ctx).await,
         "inbox_tool_save_attachments" => inbox::inbox_tool_save_attachments(args, ctx).await,
+        "inbox_tool_list_mailboxes" => inbox::inbox_tool_list_mailboxes(args, ctx).await,
+        "inbox_tool_search_threads" => inbox::inbox_tool_search_threads(args, ctx).await,
+        "inbox_tool_get_thread" => inbox::inbox_tool_get_thread(args, ctx).await,
+        "inbox_tool_list_drafts" => inbox::inbox_tool_list_drafts(args, ctx).await,
+        "inbox_tool_list_held" => inbox::inbox_tool_list_held(args, ctx).await,
+        "inbox_tool_list_rules" => inbox::inbox_tool_list_rules(args, ctx).await,
+        "inbox_tool_get_digest" => inbox::inbox_tool_get_digest(args, ctx).await,
+        "inbox_tool_remove_label" => inbox::inbox_tool_remove_label(args, ctx).await,
+        "inbox_tool_mark_read" => inbox::inbox_tool_mark_read(args, ctx).await,
+        "inbox_tool_snooze" => inbox::inbox_tool_snooze(args, ctx).await,
+        "inbox_tool_save_summary" => inbox::inbox_tool_save_summary(args, ctx).await,
+        "inbox_tool_compose_draft" => inbox::inbox_tool_compose_draft(args, ctx).await,
+        "inbox_tool_propose_send" => inbox::inbox_tool_propose_send(args, ctx).await,
+        "inbox_tool_create_rule" => inbox::inbox_tool_create_rule(args, ctx).await,
+        "inbox_tool_add_address_rule" => inbox::inbox_tool_add_address_rule(args, ctx).await,
+        "inbox_tool_release_held" => inbox::inbox_tool_release_held(args, ctx).await,
+        "inbox_tool_create_mailbox" => inbox::inbox_tool_create_mailbox(args, ctx).await,
+        "social_tool_list_accounts" => social::social_tool_list_accounts(args, ctx).await,
+        "social_tool_list_posts" => social::social_tool_list_posts(args, ctx).await,
+        "social_tool_get_post" => social::social_tool_get_post(args, ctx).await,
+        "social_tool_list_queue" => social::social_tool_list_queue(args, ctx).await,
+        "social_tool_list_conversations" => social::social_tool_list_conversations(args, ctx).await,
+        "social_tool_get_conversation" => social::social_tool_get_conversation(args, ctx).await,
+        "social_tool_get_analytics" => social::social_tool_get_analytics(args, ctx).await,
+        "social_tool_get_digest" => social::social_tool_get_digest(args, ctx).await,
+        "social_tool_label_post" => social::social_tool_label_post(args, ctx).await,
+        "social_tool_tag_conversation" => social::social_tool_tag_conversation(args, ctx).await,
+        "social_tool_link_crm_contact" => social::social_tool_link_crm_contact(args, ctx).await,
+        "social_tool_create_post_draft" => social::social_tool_create_post_draft(args, ctx).await,
+        "social_tool_repurpose" => social::social_tool_repurpose(args, ctx).await,
+        "social_tool_save_reply_draft" => social::social_tool_save_reply_draft(args, ctx).await,
+        "social_tool_propose_action" => social::social_tool_propose_action(args, ctx).await,
+        "social_tool_manage_queue_slot" => social::social_tool_manage_queue_slot(args, ctx).await,
+        "social_tool_list_competitors" => social::social_tool_list_competitors(args, ctx).await,
+        "social_tool_analyze_competitor" => social::social_tool_analyze_competitor(args, ctx).await,
+        "social_tool_list_sequences" => social::social_tool_list_sequences(args, ctx).await,
+        "social_tool_draft_broadcast" => social::social_tool_draft_broadcast(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
@@ -849,10 +1920,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_contains_all_25_tools() {
+    fn test_registry_contains_all_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 34);
+        assert_eq!(tools.len(), 94);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
+        assert!(names.contains(&"social_tool_list_accounts"));
+        assert!(names.contains(&"social_tool_create_post_draft"));
+        assert!(names.contains(&"social_tool_repurpose"));
+        assert!(names.contains(&"social_tool_save_reply_draft"));
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
         assert!(names.contains(&"product_update_pricing"));
         assert!(names.contains(&"inventory_add_stock"));
@@ -862,6 +1937,12 @@ mod tests {
         assert!(names.contains(&"shop_create_new_bill"));
         assert!(names.contains(&"contact_create"));
         assert!(names.contains(&"contact_update"));
+        assert!(names.contains(&"crm_search_contacts"));
+        assert!(names.contains(&"crm_get_contact"));
+        assert!(names.contains(&"crm_list_deals"));
+        assert!(names.contains(&"crm_get_client_billing"));
+        assert!(names.contains(&"crm_draft_followup"));
+        assert!(names.contains(&"crm_draft_payment_chase"));
         assert!(names.contains(&"blog_post_create"));
         assert!(names.contains(&"content_list"));
         assert!(names.contains(&"content_get"));
@@ -933,6 +2014,15 @@ mod tests {
 
         let fast_seo = tools_for_slash_command("/seo-audit blog").unwrap();
         assert_eq!(fast_seo.len(), 3);
+
+        let fast_crm = tools_for_slash_command("/crm").unwrap();
+        assert_eq!(fast_crm.len(), 4);
+
+        let fast_followups = tools_for_slash_command("/followups").unwrap();
+        assert_eq!(fast_followups.len(), 3);
+
+        let fast_chase = tools_for_slash_command("/chase Acme").unwrap();
+        assert_eq!(fast_chase.len(), 3);
     }
 
     #[test]
@@ -945,8 +2035,10 @@ mod tests {
         assert!(!shop_tools.iter().any(|t| t.name == "contact_create"));
 
         let crm_tools = registry_for_domain(Some("crm"));
-        assert_eq!(crm_tools.len(), 3); // 2 crm + 1 system
+        assert_eq!(crm_tools.len(), 26); // 25 crm + 1 system
         assert!(crm_tools.iter().any(|t| t.name == "contact_create"));
+        assert!(crm_tools.iter().any(|t| t.name == "crm_get_contact"));
+        assert!(crm_tools.iter().any(|t| t.name == "crm_draft_payment_chase"));
 
         let content_tools = registry_for_domain(Some("content"));
         assert_eq!(content_tools.len(), 5); // 4 content + 1 system
@@ -965,8 +2057,67 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 34);
+        assert_eq!(summary["total_tools"], 94);
         assert!(summary["domains"].is_array());
+    }
+
+    #[tokio::test]
+    async fn test_background_social_allowlist_enforced_in_rust() {
+        let dummy_conn = crate::db::turso::TursoConn::new("https://127.0.0.1:9", "dummy");
+        let ctx = ToolCtx {
+            user_db: &dummy_conn,
+            profile_id: "p_test".to_string(),
+            agent_user_id: "social".to_string(),
+            agent_name: "Social Agent".to_string(),
+            media_attachment_id: None,
+            media_attachment_url: None,
+        };
+        let bg_names: Vec<&str> = registry_for_background_social().iter().map(|t| t.name).collect();
+        assert!(bg_names.contains(&"social_tool_list_accounts"));
+        assert!(bg_names.contains(&"social_tool_create_post_draft"));
+        assert!(bg_names.contains(&"social_tool_repurpose"));
+        assert!(!bg_names.contains(&"invoice_send"));
+        assert!(!bg_names.contains(&"inbox_tool_propose_send"));
+        for blocked in ["invoice_send", "contact_create", "inbox_tool_propose_send"] {
+            let err = execute_background_social(blocked, json!({}), &ctx).await.unwrap_err();
+            assert!(err.contains("Security block"));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_background_inbox_allowlist_enforced_in_rust() {
+        let dummy_conn = crate::db::turso::TursoConn::new("https://127.0.0.1:9", "dummy");
+        let ctx = ToolCtx {
+            user_db: &dummy_conn,
+            profile_id: "p_test".to_string(),
+            agent_user_id: "agent".to_string(),
+            agent_name: "Agent".to_string(),
+            media_attachment_id: None,
+            media_attachment_url: None,
+        };
+        let bg_names: Vec<&str> = registry_for_background_inbox().iter().map(|t| t.name).collect();
+        assert!(bg_names.contains(&"inbox_tool_get_thread"));
+        assert!(bg_names.contains(&"inbox_tool_draft_reply"));
+        assert!(bg_names.contains(&"crm_get_contact"));
+        assert!(!bg_names.contains(&"contact_create"));
+        assert!(!bg_names.contains(&"invoice_send"));
+        assert!(!bg_names.contains(&"inbox_tool_propose_send"));
+        assert!(!bg_names.contains(&"inbox_tool_schedule_send"));
+        assert!(!bg_names.contains(&"inbox_tool_release_held"));
+        assert!(!bg_names.contains(&"inbox_tool_create_mailbox"));
+
+        for blocked in [
+            "contact_create",
+            "invoice_send",
+            "shop_create_new_bill",
+            "inbox_tool_propose_send",
+            "inbox_tool_schedule_send",
+            "inbox_tool_release_held",
+            "inbox_tool_create_mailbox",
+        ] {
+            let err = execute_background_inbox(blocked, json!({}), &ctx).await.unwrap_err();
+            assert!(err.contains("Security block"), "expected security block for {blocked}: {err}");
+        }
     }
 
     #[test]

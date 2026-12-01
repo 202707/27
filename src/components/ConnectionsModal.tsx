@@ -111,7 +111,8 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
 
 const COMMON_SERVICES = [
   "openrouter", "gemini", "anthropic", "openai", "deepseek", "groq", "mistral", "xai", "grok", "spacexai",
-  "zernio", "webflow", "composio", "gst_einvoice", "razorpay", "payu", "cashfree",
+  "zernio", "webflow", "composio", "gmail", "outlook", "googlecalendar", "aws_ses",
+  "gst_einvoice", "razorpay", "payu", "cashfree",
   "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "google", "slack",
   "notion", "airtable", "hubspot", "salesforce", "zapier", "shopify", "github",
   "twitter", "instagram", "linkedin", "mcp"
@@ -119,10 +120,15 @@ const COMMON_SERVICES = [
 
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 const SERVICE_DOMAINS: Record<string, string> = {
-  zernio:        "zernio.com",
-  webflow:       "webflow.com",
-  composio:      "composio.dev",
-  openrouter:    "openrouter.ai",
+  zernio:         "zernio.com",
+  webflow:        "webflow.com",
+  composio:       "composio.dev",
+  gmail:          "gmail.com",
+  outlook:        "outlook.com",
+  googlecalendar: "calendar.google.com",
+  aws_ses:        "aws.amazon.com",
+  ses:            "aws.amazon.com",
+  openrouter:     "openrouter.ai",
   gemini:        "google.com",
   anthropic:     "anthropic.com",
   openai:        "openai.com",
@@ -171,6 +177,10 @@ const getFieldConfig = (service: string) => {
     case "zernio":
       return [
         { id: "client_id", label: "Zernio API Key", type: "password", placeholder: "sk_..." }
+      ];
+    case "composio":
+      return [
+        { id: "access_token", label: "Composio API Key", type: "password", placeholder: "ak_..." }
       ];
     case "gemini":
       return [
@@ -236,6 +246,14 @@ const getFieldConfig = (service: string) => {
         { id: "access_token", label: "Webflow API Token (Bearer)", type: "password", placeholder: "1537d6e21cbb2fd3..." },
         { id: "client_id", label: "Webflow Site ID", type: "text", placeholder: "5b9689b27794ec383d778e79" }
       ];
+    case "aws_ses":
+    case "ses":
+      return [
+        { id: "client_id", label: "AWS Access Key ID", type: "text", placeholder: "AKIA..." },
+        { id: "client_secret", label: "AWS Secret Access Key", type: "password", placeholder: "Paste AWS Secret Access Key" },
+        { id: "url", label: "AWS Region", type: "text", placeholder: "us-east-1" },
+        { id: "email", label: "Verified From Email / Domain (Optional)", type: "text", placeholder: "hello@yourdomain.com" }
+      ];
     case "mcp":
       return [
         { id: "mcp_server_url", label: "MCP Server URL", type: "text", placeholder: "http://localhost:8080/mcp" }
@@ -300,6 +318,7 @@ interface FormState {
   url: string;
   username: string;
   password: string;
+  email: string;
   mcp_server_url: string;
   external_profile_id: string;
   extra: string;
@@ -315,6 +334,7 @@ const EMPTY_FORM: FormState = {
   url: "",
   username: "",
   password: "",
+  email: "",
   mcp_server_url: "",
   external_profile_id: "",
   extra: "{}",
@@ -524,6 +544,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       form.url = conn.url ?? "";
       form.username = conn.username ?? "";
       form.password = conn.password ?? "";
+      form.email = conn.email ?? "";
       form.mcp_server_url = conn.mcp_server_url ?? "";
       form.external_profile_id = conn.external_profile_id ?? "";
       form.extra = conn.extra ?? "{}";
@@ -584,6 +605,9 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
     form.service = s;
     serviceDropdownOpen.value = false;
     serviceSearch.value = "";
+    if ((s === "aws_ses" || s === "ses") && !form.url.trim()) {
+      form.url = "us-east-1";
+    }
     if (PROVIDER_MODELS[s]?.length) {
       selectedModel.value = PROVIDER_MODELS[s][0].id;
       isCustomModel.value = false;
@@ -676,8 +700,10 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
         url: form.url.trim() || null,
         username: form.username.trim() || null,
         password: form.password.trim() || null,
+        email: form.email.trim() || null,
         mcp_server_url: form.mcp_server_url.trim() || null,
         external_profile_id: form.external_profile_id.trim() || null,
+        is_primary: isPrimary.value,
         extra: extraJson,
       };
 
@@ -701,7 +727,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
               if (c.id !== editingConnection.value?.id && c.extra) {
                 try {
                   const parsed = typeof c.extra === "string" ? JSON.parse(c.extra) : c.extra;
-                  if (parsed && (parsed.is_primary || parsed.primary)) {
+                  if (c.is_primary || (parsed && (parsed.is_primary || parsed.primary))) {
                     parsed.is_primary = false;
                     parsed.primary = false;
                     await invoke("update_connection", {
@@ -716,8 +742,10 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                         url: c.url,
                         username: c.username,
                         password: c.password,
+                        email: c.email || null,
                         mcp_server_url: c.mcp_server_url,
                         external_profile_id: c.external_profile_id,
+                        is_primary: false,
                         extra: JSON.stringify(parsed),
                       },
                     });
@@ -1335,6 +1363,18 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
                   Generate your API Key from: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "underline", fontWeight: "600" }}><strong>OpenAI Platform (platform.openai.com/api-keys)</strong></a>. Default set to <strong>GPT-5.4 Nano</strong> with <strong>GPT-5.4 Mini</strong>.
+                </div>
+              </div>
+            )}
+
+            {form.service === "composio" && (
+              <div style={{ marginTop: "0.5rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(99, 102, 241, 0.08)", border: "1px solid rgba(99, 102, 241, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "var(--accent)" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>Composio Platform API Key</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Obtain your API Key from <a href="https://app.composio.dev/settings" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "underline", fontWeight: "600" }}><strong>Composio Dashboard (app.composio.dev)</strong></a>. Once saved, you can connect and sync Gmail, Outlook, Google Calendar, and Social accounts.
                 </div>
               </div>
             )}

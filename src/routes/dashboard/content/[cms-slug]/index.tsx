@@ -44,7 +44,7 @@ export const onStaticGenerate: StaticGenerateHandler = () => {
 };
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
-import { publishContent, unpublishContent, deleteContent, createContent, updateContent, createCollection, listContent } from "~/lib/ipc";
+import { publishContent, unpublishContent, deleteContent, createContent, updateContent, createCollection, listContent, reorderContent } from "~/lib/ipc";
 import { ArticleForm } from "~/components/ArticleForm";
 import { ArticleModal } from "~/components/ArticleModal";
 import { useAppContext } from "~/lib/app-context";
@@ -429,6 +429,30 @@ export default component$(() => {
     }
   });
 
+  const handleReorder = $(async (updates: { id: string; order_index: number }[]) => {
+    if (!cmsHub.value) return;
+    const hubId = cmsHub.value.id;
+    const prev = state.contentItems;
+    const orderMap = new Map(updates.map((u) => [u.id, u.order_index]));
+
+    const updated = state.contentItems.map((item) => {
+      const nextOrd = orderMap.get(item.id);
+      return nextOrd !== undefined ? { ...item, order_index: nextOrd } : item;
+    });
+    const hubItems = updated
+      .filter((item) => item.cms_id === hubId)
+      .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
+    const otherItems = updated.filter((item) => item.cms_id !== hubId);
+    state.contentItems = [...hubItems, ...otherItems];
+
+    try {
+      await reorderContent(updates);
+    } catch (e) {
+      console.error("[Content] reorder failed:", e);
+      state.contentItems = prev;
+    }
+  });
+
   if (state.error) {
     return (
       <div style="padding: 2rem; color: var(--error);">
@@ -605,6 +629,9 @@ export default component$(() => {
         onEdit$={handleEdit}
         onDelete$={handleDelete}
         onToggleStatus$={handleToggleStatus}
+        onReorder$={handleReorder}
+        reorderDisabled={filter.value !== "all"}
+        reorderDisabledTitle={filter.value !== "all" ? "Switch to All tab to reorder" : "Clear search to reorder"}
       />
 
       <ArticleForm

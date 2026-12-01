@@ -1,11 +1,14 @@
-import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
-import { type DocumentHead, useNavigate } from "@builder.io/qwik-city";
-import { invoke } from "@tauri-apps/api/core";
-import { LuSearch, LuPlus, LuUser, LuRefreshCw } from "@qwikest/icons/lucide";
+import { component$, $, useContext, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
+import { type DocumentHead } from "@builder.io/qwik-city";
+import { LuSearch, LuPlus, LuUser, LuRefreshCw, LuShieldCheck } from "@qwikest/icons/lucide";
 
+import { AppContext } from "~/lib/app-context";
+import { crmListApprovals, safeInvoke } from "~/lib/ipc";
 import { AddContact } from "~/components/crm/AddContact";
 import { ContactDetails } from "~/components/crm/ContactDetails";
-import type { ContactRow, GroupRow } from "~/lib/types";
+import { ContactDetailSlideOver } from "~/components/crm/ContactDetailSlideOver";
+import { ApprovalQueueSlideOver } from "~/components/crm/ApprovalQueueSlideOver";
+import type { ContactRow, CrmApprovalItem, GroupRow } from "~/lib/types";
 
 const STYLES = `
   .crm-main {
@@ -128,14 +131,15 @@ const fmtDate = (ts: number) => {
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
 
-const crmContactsSessionCache: { current: { contacts: ContactRow[]; groups: GroupRow[] } | null } = { current: null };
+const crmContactsSessionCache: { current: { profileId: string | null; contacts: ContactRow[]; groups: GroupRow[] } | null } = { current: null };
 
 export default component$(() => {
   useStylesScoped$(STYLES);
-  const nav = useNavigate();
+  const ctx = useContext(AppContext);
 
   const contacts = useSignal<ContactRow[]>([]);
   const groups = useSignal<GroupRow[]>([]);
+  const approvals = useSignal<CrmApprovalItem[]>([]);
   const loading = useSignal(true);
 
   const searchQuery = useSignal("");
@@ -144,10 +148,14 @@ export default component$(() => {
 
   const isAddOpen = useSignal(false);
   const selectedContact = useSignal<ContactRow | null>(null);
+  const detailContact = useSignal<ContactRow | null>(null);
+  const detailOpen = useSignal(false);
+  const approvalOpen = useSignal(false);
   const isRefreshing = useSignal(false);
 
   const fetchContacts = $(async () => {
-    if (crmContactsSessionCache.current) {
+    const pid = ctx.activeProfileId.value || null;
+    if (crmContactsSessionCache.current && crmContactsSessionCache.current.profileId === pid) {
       contacts.value = crmContactsSessionCache.current.contacts;
       groups.value = crmContactsSessionCache.current.groups;
       loading.value = false;
@@ -155,13 +163,15 @@ export default component$(() => {
       loading.value = true;
     }
     try {
-      const [contactsData, groupsData] = await Promise.all([
-        invoke<ContactRow[]>("list_contacts", { opts: { limit: 100 } }).catch(() => []),
-        invoke<GroupRow[]>("list_crm_groups").catch(() => []),
+      const [contactsData, groupsData, aprData] = await Promise.all([
+        safeInvoke<ContactRow[]>("list_contacts", { opts: { limit: 100 } }, []),
+        safeInvoke<GroupRow[]>("list_crm_groups", {}, []),
+        crmListApprovals(),
       ]);
       contacts.value = contactsData || [];
       groups.value = groupsData || [];
-      crmContactsSessionCache.current = { contacts: contacts.value, groups: groups.value };
+      approvals.value = aprData || [];
+      crmContactsSessionCache.current = { profileId: pid, contacts: contacts.value, groups: groups.value };
     } catch (err) {
       console.error("Failed to load contacts:", err);
     } finally {
@@ -174,15 +184,7 @@ export default component$(() => {
     isRefreshing.value = true;
     try {
       crmContactsSessionCache.current = null;
-      const [contactsData, groupsData] = await Promise.all([
-        invoke<ContactRow[]>("list_contacts", { opts: { limit: 100 } }).catch(() => []),
-        invoke<GroupRow[]>("list_crm_groups").catch(() => []),
-      ]);
-      contacts.value = contactsData || [];
-      groups.value = groupsData || [];
-      crmContactsSessionCache.current = { contacts: contacts.value, groups: groups.value };
-    } catch (err) {
-      console.error("Failed to refresh contacts:", err);
+      await fetchContacts();
     } finally {
       setTimeout(() => {
         isRefreshing.value = false;
@@ -191,7 +193,8 @@ export default component$(() => {
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ track }) => {
+    track(() => ctx.activeProfileId.value);
     await fetchContacts();
   });
 
@@ -280,6 +283,31 @@ export default component$(() => {
           </select>
         </div>
 
+        {/* Approvals Button */}
+        <button
+          type="button"
+          onClick$={() => (approvalOpen.value = true)}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.35rem",
+            background: "var(--surface-2)",
+            color: "var(--text-primary)",
+            border: "1px solid var(--border)",
+            borderRadius: "0.375rem",
+            padding: "0 0.75rem",
+            height: "2.25rem",
+            fontSize: "0.8125rem",
+            fontWeight: "500",
+            cursor: "pointer",
+            flexShrink: 0,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <LuShieldCheck style={{ width: "14px", height: "14px" }} />
+          Approvals ({approvals.value.length})
+        </button>
+
         {/* Add Contact Button */}
         <button
           type="button"
@@ -341,7 +369,10 @@ export default component$(() => {
                   <tr
                     key={contact.id}
                     style={{ borderBottom: "1px solid var(--border)", cursor: "pointer", transition: "background 0.15s" }}
-                    onClick$={() => (selectedContact.value = contact)}
+                    onClick$={() => {
+                      detailContact.value = contact;
+                      detailOpen.value = true;
+                    }}
                   >
                     <td style={{ padding: "0.625rem 0.75rem" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -409,11 +440,15 @@ export default component$(() => {
                     <td style={{ padding: "0.625rem 0.75rem", textAlign: "right" }}>
                       <button
                         type="button"
-                        onClick$={(e) => {
+                        data-id={contact.id}
+                        onClick$={(e, el) => {
                           e.stopPropagation();
-                          window.sessionStorage.setItem("__bk_view_contact_id", contact.id);
-                          window.sessionStorage.setItem("__bk_last_view_contact_id", contact.id);
-                          nav(`/dashboard/crm/default/?id=${encodeURIComponent(contact.id)}`);
+                          const cid = el.getAttribute("data-id");
+                          const found = contacts.value.find((c) => c.id === cid) || null;
+                          if (found) {
+                            detailContact.value = found;
+                            detailOpen.value = true;
+                          }
                         }}
                         style={{
                           padding: "0.25rem 0.625rem",
@@ -454,6 +489,19 @@ export default component$(() => {
         isOpen={selectedContact.value !== null}
         onClose$={$(() => (selectedContact.value = null))}
         groups={groups.value}
+      />
+      <ContactDetailSlideOver
+        contact={detailContact.value}
+        open={detailOpen}
+        onEdit$={$((c: ContactRow) => {
+          selectedContact.value = c;
+        })}
+        onUpdated$={fetchContacts}
+      />
+      <ApprovalQueueSlideOver
+        open={approvalOpen}
+        items={approvals.value}
+        onResolved$={fetchContacts}
       />
     </div>
   );

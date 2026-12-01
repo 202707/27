@@ -4,7 +4,7 @@
 
 import { component$, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuBot, LuBarChart3, LuTerminal, LuWrench } from "@qwikest/icons/lucide";
+import { LuBot, LuBarChart3, LuTerminal, LuWrench, LuBell } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 import { getAgentAnalytics, listChatSessions, listAgentCommands, listAgentTools } from "~/lib/ipc";
 import {
@@ -42,6 +42,7 @@ const TAB_STYLES = `
 
 const TAB_ITEMS = [
   { id: "agents", label: "Agents", href: "/dashboard/agents/" },
+  { id: "notifications", label: "Notifications", href: "/dashboard/agents/notifications/" },
   { id: "commands", label: "Commands", href: "/dashboard/agents/commands/" },
   { id: "tools", label: "Tools", href: "/dashboard/agents/tools/" },
   { id: "analytics", label: "Analytics", href: "/dashboard/agents/analytics/" },
@@ -136,6 +137,8 @@ export const AgentTabs = component$(() => {
               <span style="display: flex; align-items: center; gap: 0.5rem;">
                 {t.id === "agents" ? (
                   <LuBot style="width: 1rem; height: 1rem;" />
+                ) : t.id === "notifications" ? (
+                  <LuBell style="width: 1rem; height: 1rem;" />
                 ) : t.id === "commands" ? (
                   <LuTerminal style="width: 1rem; height: 1rem;" />
                 ) : t.id === "tools" ? (
@@ -150,8 +153,8 @@ export const AgentTabs = component$(() => {
         })}
       </div>
 
-      {/* Mobile Floating macOS Dock Slider (Shown on Commands, Tools, and Analytics pages) */}
-      {(path.includes("/analytics") || path.includes("/commands") || path.includes("/tools")) && (
+      {/* Mobile Floating macOS Dock Slider (Shown on Notifications, Commands, Tools, and Analytics pages) */}
+      {(path.includes("/notifications") || path.includes("/analytics") || path.includes("/commands") || path.includes("/tools")) && (
         <MobileDock>
           <div class="tabs-dock-slider">
             {TAB_ITEMS.map((t) => {
@@ -165,6 +168,8 @@ export const AgentTabs = component$(() => {
                 >
                   {t.id === "agents" ? (
                     <LuBot style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
+                  ) : t.id === "notifications" ? (
+                    <LuBell style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   ) : t.id === "commands" ? (
                     <LuTerminal style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   ) : t.id === "tools" ? (

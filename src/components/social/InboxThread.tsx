@@ -1,5 +1,5 @@
-import { component$, PropFunction, useStylesScoped$ } from "@builder.io/qwik";
-import { LuSend, LuInfo, LuArrowLeft, LuRefreshCw } from "@qwikest/icons/lucide";
+import { component$, PropFunction, useSignal, useStylesScoped$ } from "@builder.io/qwik";
+import { LuSend, LuInfo, LuArrowLeft, LuRefreshCw, LuSparkles, LuCheck, LuX } from "@qwikest/icons/lucide";
 import type { SocialConversation } from "./InboxSidebar";
 
 export interface SocialMessage {
@@ -10,6 +10,12 @@ export interface SocialMessage {
   text: string;
   timestamp: string;
   isOwn: boolean;
+  rating?: number | null;
+  reviewTitle?: string | null;
+  messageType?: string;
+  agentDraft?: string | null;
+  agentSentiment?: string | null;
+  approvalStatus?: string;
 }
 
 interface Props {
@@ -19,10 +25,28 @@ interface Props {
   onBack$: PropFunction<() => void>;
   onSendMessage$: PropFunction<(text: string) => void>;
   onRefresh$?: PropFunction<() => void>;
+  onDraftAiReply$?: PropFunction<() => void>;
+  onApproveAiDraft$?: PropFunction<(messageId: string, editedText: string) => void>;
+  onRejectAiDraft$?: PropFunction<(messageId: string) => void>;
   isRefreshing?: boolean;
+  draftingAi?: boolean;
 }
 
-export const SocialInboxThread = component$<Props>(({ conversation, messages, onToggleDetails$, onBack$, onSendMessage$, onRefresh$, isRefreshing }) => {
+export const SocialInboxThread = component$<Props>(({
+  conversation,
+  messages,
+  onToggleDetails$,
+  onBack$,
+  onSendMessage$,
+  onRefresh$,
+  onDraftAiReply$,
+  onApproveAiDraft$,
+  onRejectAiDraft$,
+  isRefreshing,
+  draftingAi,
+}) => {
+  const editedDraft = useSignal<string | null>(null);
+  const draftBusy = useSignal(false);
   useStylesScoped$(`
     .thread { display:flex; flex-direction:column; height:100%; border:1px solid var(--border); border-radius:0.75rem; background:var(--surface-1); overflow:hidden; position:relative; }
     
@@ -90,6 +114,18 @@ export const SocialInboxThread = component$<Props>(({ conversation, messages, on
           </div>
         </div>
         <div class="header-actions">
+          {onDraftAiReply$ && (
+            <button
+              class="icon-btn"
+              onClick$={onDraftAiReply$}
+              title="Draft AI Reply"
+              disabled={draftingAi}
+              style="width:auto; border-radius:999px; padding:0 0.65rem; gap:0.35rem; font-size:0.75rem; font-weight:600;"
+            >
+              <LuSparkles style="width:0.9rem;height:0.9rem;" />
+              <span>{draftingAi ? "Drafting…" : "Draft AI Reply"}</span>
+            </button>
+          )}
           {onRefresh$ && (
             <button class="icon-btn" onClick$={onRefresh$} title="Refresh Messages" disabled={isRefreshing}>
               <LuRefreshCw class={isRefreshing ? "spin" : ""} />
@@ -107,12 +143,86 @@ export const SocialInboxThread = component$<Props>(({ conversation, messages, on
         ) : (
           messages.map(msg => (
             <div key={msg.id} class={["msg-wrap", msg.isOwn ? "own" : "other"]}>
-              <div class="msg-bubble">{msg.text}</div>
-              <div class="msg-time">{formatTime(msg.timestamp)}</div>
+              <div class="msg-bubble">
+                {typeof msg.rating === "number" && msg.rating > 0 && (
+                  <div style="font-size:0.78rem; font-weight:700; color:#f59e0b; margin-bottom:0.25rem;">
+                    {"★".repeat(Math.min(5, Math.max(1, msg.rating)))}
+                    {msg.reviewTitle ? <span style="color:var(--text-primary); margin-left:0.4rem;">{msg.reviewTitle}</span> : null}
+                  </div>
+                )}
+                {msg.text}
+              </div>
+              <div class="msg-time">
+                {formatTime(msg.timestamp)}
+                {msg.agentSentiment ? ` • ${msg.agentSentiment}` : ""}
+              </div>
             </div>
           ))
         )}
       </div>
+
+      {(() => {
+        const pendingDraftMsg = [...messages].reverse().find(
+          (m) => !m.isOwn && m.agentDraft && m.approvalStatus === "pending"
+        );
+        if (!pendingDraftMsg) return null;
+        const draftValue = editedDraft.value ?? pendingDraftMsg.agentDraft ?? "";
+        return (
+          <div style="padding:0.75rem 1rem; border-top:1px solid var(--border); background:var(--surface-2); display:flex; flex-direction:column; gap:0.5rem;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+              <span style="font-size:0.75rem; font-weight:700; color:var(--accent); display:inline-flex; align-items:center; gap:0.35rem;">
+                <LuSparkles style="width:0.85rem;height:0.85rem;" /> AI Draft Suggestion (Pending Approval)
+              </span>
+              {pendingDraftMsg.agentSentiment && (
+                <span style="font-size:0.7rem; padding:0.1rem 0.45rem; border-radius:0.3rem; background:var(--surface-3); border:1px solid var(--border); color:var(--text-secondary);">
+                  {pendingDraftMsg.agentSentiment}
+                </span>
+              )}
+            </div>
+            <textarea
+              value={draftValue}
+              onInput$={(e) => { editedDraft.value = (e.target as HTMLTextAreaElement).value; }}
+              style="width:100%; box-sizing:border-box; min-height:60px; border-radius:0.5rem; border:1px solid var(--border); background:var(--surface-1); color:var(--text-primary); font-family:inherit; font-size:0.84rem; padding:0.5rem;"
+            />
+            <div style="display:flex; gap:0.5rem;">
+              <button
+                type="button"
+                disabled={draftBusy.value || !draftValue.trim()}
+                onClick$={async () => {
+                  if (!onApproveAiDraft$) return;
+                  draftBusy.value = true;
+                  try {
+                    await onApproveAiDraft$(pendingDraftMsg.id, draftValue.trim());
+                    editedDraft.value = null;
+                  } finally {
+                    draftBusy.value = false;
+                  }
+                }}
+                style="display:inline-flex; align-items:center; gap:0.3rem; font-size:0.76rem; font-weight:600; padding:0.35rem 0.75rem; border-radius:0.375rem; border:none; background:var(--button-primary-bg); color:var(--button-primary-text); cursor:pointer;"
+              >
+                <LuCheck style="width:0.85rem;height:0.85rem;" /> Approve & Send
+              </button>
+              <button
+                type="button"
+                disabled={draftBusy.value}
+                onClick$={async () => {
+                  if (!onRejectAiDraft$) return;
+                  draftBusy.value = true;
+                  try {
+                    await onRejectAiDraft$(pendingDraftMsg.id);
+                    editedDraft.value = null;
+                  } finally {
+                    draftBusy.value = false;
+                  }
+                }}
+                style="display:inline-flex; align-items:center; gap:0.3rem; font-size:0.76rem; font-weight:600; padding:0.35rem 0.75rem; border-radius:0.375rem; border:1px solid var(--border); background:var(--surface-3); color:var(--text-secondary); cursor:pointer;"
+              >
+                <LuX style="width:0.85rem;height:0.85rem;" /> Discard
+              </button>
+            </div>
+          </div>
+        );
+      })()}
       
       <div class="compose-area">
         <input 

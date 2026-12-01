@@ -129,8 +129,8 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 **Tables:**
 
-- `crm_contacts`, `crm_deals`, `crm_activities`, `crm_notes`, `crm_tasks`
-- `crm_groups`, `crm_contact_groups`, `crm_templates`
+- `crm_contacts`, `crm_deals`, `crm_activities` (includes `source_thread_id` + index), `crm_notes`, `crm_tasks`
+- `crm_groups`, `crm_contact_groups`, `crm_templates`, `crm_config` (CRM agent settings & 14-day rejection cooldowns)
 - `crm_proposals`, `crm_invoices`, `crm_imports`, `crm_analytics`
 
 ---
@@ -161,30 +161,36 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 ---
 
-## Social Media (`src-tauri/src/db/schema/social.rs`)
+## Social Media & Social Agent (`src-tauri/src/db/schema/social.rs`)
 
-**Tables:**
+**Tables (17) & Views (2):**
 
-- `social_accounts`, `social_posts`, `social_queue`, `social_analytics`
+- `social_accounts` — Connected social accounts (`platform`, `platform_username`, `follower_count`, `token_status`, `default_timezone`, `dm_opt_out_keyword`, `is_connected`, `is_active`, `metrics_synced_at`)
+- `social_account_connections` — Dual-provider link table allowing both **Composio** (`is_primary = 1`) and **Zernio** (`is_primary = 0`) per social account (`external_account_id`)
+- `social_post_groups` & `social_posts` — Cross-platform post groups, local drafts, scheduled/queued/published posts (`media_items`, `approval_status`, `source`, `source_id`, `ai_generated`, `ai_labeled`, `ai_label`, `hidden`, `scheduled_via`, `idempotency_key`)
+- `social_post_analytics` & `social_analytics` — Per-post metrics (`likes`, `comments`, `shares`, `saves`, `impressions`, `reach`, `engagement_rate` bps) and per-account rollups (`last_synced_at`)
+- `social_queue` — Recurring weekly queue slots (`day_of_week`, `time_of_day`, `timezone`, `zernio_slot_id`) mirrored with Zernio `/v1/queue`
+- `social_conversations` & `social_messages` — Unified DM, post comment, WhatsApp, and Google Business Profile review threads (`crm_contact_id`, `rating`, `review_title`, `agent_draft`, `agent_sentiment`, `agent_suggested_action`, `agent_processed`, `approval_status`, `replied_by`, `updated_by` approving human)
+- `social_labels` & `social_conversation_labels` — Triage labels for social inbox threads
+- `social_automations` & `social_automation_logs` — Content/product repurpose triggers (`new_blog_post`, `new_product`) and DM keyword automations
+- `social_sequences`, `social_sequence_steps`, `social_sequence_enrollments` & `social_sequence_step_analytics` — Multi-step branching DM drip sequences with `opted_out` / `dm_opt_out_keyword` (`STOP`) compliance
+- `social_broadcasts` — Draft/scheduled DM broadcast campaigns gated by explicit human approval
+- `social_competitors` & `social_competitor_posts` — Tracked competitor profiles, captured post snippets, AI hook/CTA/topic/score extraction (`ai_score`)
+- **Views:** `social_analytics_view` and `social_posts_analytics_view` (last-30d rollups & `ai_label_breakdown`)
 
 ---
 
 ## AI Agents & Autonomous System (`src-tauri/src/db/schema/agents.rs`)
 
-**Tables (5):**
+**Tables (7):**
 
 - `agent_analytics` — Usage & cost aggregation per profile (sessions, messages, tokens, estimated spend, rolling 7d/30d/12m arrays, provider/model/tool breakdowns)
 - `agent_chat_sessions` — Conversation and terminal threads (`mode`: `hosted`, `cli`, `pty`; `domain`, `cli_resume_ref`, token/cost tallies, `is_pinned`, `is_saved`)
 - `agent_chat_messages` — Ordered conversation message history (`role`, `content`, `tool_calls_json`, timestamps)
 - `agent_commands` — Built-in and custom slash commands (`slash`, `prompt_template`, `domain_tags`, `cms_id`, `cms_slug`, `required_tools`, `is_builtin`)
 - `brand_foundation` — Brand identity, brand voice, working style, and strategic business goals per profile
-
-**Autonomous Task Runner & Memory Tables (`commands/agents/tasks.rs`):**
-
-- `agents` — Configured AI agent personas, models, and system prompts
-- `agent_tasks` — Async background tasks with status (`pending`, `running`, `completed`, `failed`), inputs, outputs, token consumption
-- `agent_memory` — Persistent key-value memory store per agent
-- `agent_kb` — Profile knowledge base articles and references
+- `agents` — Agent & cloud automation definitions (`name`, `description`, `role`, `domain`, `mode` `'chat' | 'cli'`, `provider`, `model`, `system_prompt`, `user_prompt`, `allowed_tools`, `approval_mode`, `max_steps`, `handoff_targets`, optional hybrid `flow_steps`, `trigger_type`, `schedule_cron`, `schedule_tz`, `trigger_config`, `workflow_name`, `is_active`, `is_archived`, lifetime rollups `total_runs` / `total_tokens` / `total_cost`)
+- `agent_tasks` — Queued/scheduled runs, Cloudflare Workflow instances (`workflow_instance_id`, `wait_event_type`, `parent_task_id`), human-in-the-loop approval gates (`status`: `pending`, `running`, `completed`, `failed`, `awaiting_approval`, `approved`, `rejected`), per-run token/cost ledger (`provider_used`, `model_used`, `tokens_in`, `tokens_out`, `cost`), and unified notification feed (`is_read`)
 
 ---
 
@@ -201,6 +207,19 @@ This document maps each business domain to its underlying SQLite tables, views, 
 **Tables:**
 
 - `email_templates`, `email_campaigns`, `email_tracking_events`, `email_tracking_stats`
+
+---
+
+## Unified Inbox & Inbox Agent (`src-tauri/src/db/schema/inbox.rs`)
+
+**Tables (6):**
+
+- `inbox_mailboxes` — Connected Gmail, Outlook, IMAP, hosted Cloudflare Email Routing, and alias mailboxes (`purpose`: `'general' | 'agent'`, `agent_access`: `'none' | 'triage' | 'draft' | 'send_auto'`, `inbound_policy` / `outbound_policy`, `send_provider`: `'provider' | 'ses' | 'cf_email' | 'smtp'`, `daily_send_cap`, `sync_cursor`)
+- `inbox_threads` — Multi-mailbox conversation threads tracking the Reply Zero state machine (`state`: `'none' | 'needs_reply' | 'awaiting' | 'done' | 'snoozed'`, `snoozed_until`, `category`, `labels_json`, `linked_entity_type`, `linked_entity_id`, `agent_summary`, `replied_by`, `replied_at`)
+- `inbox_messages` — Individual inbound/outbound messages & agent drafts (`direction`: `'in' | 'out'`, `author`: `'external' | 'human' | 'agent' | 'rule'`, `body_status`, `raw_r2_key`, `send_status`, `send_after`, `screen_status`, `contact_id`, `updated_at`)
+- `inbox_attachments` — Attachment metadata pointing to Cloudflare R2 (`businesskit-media` under `att/<msg_id>/...`, `storage = 'r2'`, `r2_key`) or provider attachment IDs, resolved to public R2 URLs for agent inspection
+- `inbox_rules` — Plain-English triage & automation rules per mailbox or profile (`prompt`, `actions_json`, `is_enabled`, `sort_order`)
+- `inbox_address_rules` — Allowlist/blocklist/suppression address patterns (`direction`, `action`, `reason`, `source`)
 
 ---
 

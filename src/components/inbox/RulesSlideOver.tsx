@@ -13,12 +13,14 @@
 import {
   component$,
   useSignal,
+  useTask$,
   useStylesScoped$,
   type PropFunction,
   type Signal,
 } from "@builder.io/qwik";
 import { SlideOver } from "../SlideOver";
-import type { InboxRule } from "../../lib/types";
+import { inboxListRuleRuns, inboxRunRuleNow } from "../../lib/ipc";
+import type { InboxRule, InboxRuleLastRun } from "../../lib/types";
 
 export interface RulesSlideOverProps {
   open: Signal<boolean>;
@@ -160,11 +162,34 @@ const STYLES = `
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--surface);
+    background: var(--field-fill);
     color: var(--text-primary);
     font-size: 0.8rem;
     outline: none;
     font-family: inherit;
+  }
+
+  .run-btn {
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 0.2rem 0.5rem;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  .run-btn:hover:not(:disabled) {
+    background: var(--field-fill);
+  }
+  .run-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .rule-status {
+    margin-top: 0.25rem;
+    font-size: 0.68rem;
+    color: var(--text-secondary);
   }
 
   .input:focus, .textarea:focus { border-color: var(--accent); }
@@ -200,6 +225,18 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
   const name = useSignal("");
   const prompt = useSignal("");
   const actionsJson = useSignal("[]");
+  const runningId = useSignal<string | null>(null);
+  const lastRuns = useSignal<Record<string, InboxRuleLastRun>>({});
+  const runMsg = useSignal<string | null>(null);
+
+  useTask$(async ({ track }) => {
+    const isOpen = track(() => props.open.value);
+    if (!isOpen || typeof window === "undefined") return;
+    const runs = await inboxListRuleRuns().catch(() => [] as InboxRuleLastRun[]);
+    const map: Record<string, InboxRuleLastRun> = {};
+    for (const r of runs) map[r.rule_id] = r;
+    lastRuns.value = map;
+  });
 
   return (
     <SlideOver
@@ -210,18 +247,53 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
       icon="code"
     >
       <div class={`rules-panel${props.loading ? " loading" : ""}`}>
+        {runMsg.value && (
+          <div style="font-size:0.74rem;padding:0.45rem 0.6rem;border-radius:6px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-primary);">
+            {runMsg.value}
+          </div>
+        )}
         {/* Existing rules */}
         <div class="rules-list">
           {props.rules.length === 0 && (
             <div class="empty">No rules yet. Add one below.</div>
           )}
-          {props.rules.map((rule) => (
+          {props.rules.map((rule) => {
+            const lr = lastRuns.value[rule.id];
+            return (
             <div key={rule.id} class="rule-row">
               <div class="rule-info">
                 <div class="rule-name">{rule.name ?? "Unnamed rule"}</div>
                 <div class="rule-prompt">{rule.prompt}</div>
+                {lr && (
+                  <div class="rule-status">
+                    Last run ({lr.status}): {lr.output || lr.error || ""}
+                  </div>
+                )}
               </div>
               <div class="rule-controls">
+                <button
+                  type="button"
+                  class="run-btn"
+                  disabled={runningId.value === rule.id}
+                  onClick$={async () => {
+                    runningId.value = rule.id;
+                    runMsg.value = null;
+                    try {
+                      const res = await inboxRunRuleNow(rule.id);
+                      runMsg.value = `Rule ran on ${res.scanned} threads (${res.matched} matched, ${res.actions_executed} actions).`;
+                      const runs = await inboxListRuleRuns().catch(() => [] as InboxRuleLastRun[]);
+                      const map: Record<string, InboxRuleLastRun> = {};
+                      for (const r of runs) map[r.rule_id] = r;
+                      lastRuns.value = map;
+                    } catch (e: any) {
+                      runMsg.value = e?.message || "Failed to run rule.";
+                    } finally {
+                      runningId.value = null;
+                    }
+                  }}
+                >
+                  {runningId.value === rule.id ? "Running…" : "Run now"}
+                </button>
                 <label class="toggle">
                   <input
                     type="checkbox"
@@ -244,7 +316,7 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
                 </button>
               </div>
             </div>
-          ))}
+          );})}
         </div>
 
         {/* Add new rule form */}

@@ -4,7 +4,7 @@
 // HOW:  Pure Qwik SSG. All data in useVisibleTask$, module-level cache.
 //       safeInvoke (1500ms) on all IPC. CSS-only hover via data-* attrs.
 // RULES: No server$, no routeLoader$, no routeAction$. Tracks ctx.activeProfileId.
-//        Design tokens: var(--surface), var(--surface-2), var(--surface-3),
+//        Design tokens: var(--surface-1), var(--surface-2), var(--surface-3),
 //                       var(--border), var(--accent), var(--text-primary), var(--text-secondary).
 
 import {
@@ -38,7 +38,7 @@ const CSS = `
 .adr-title { font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin: 0; }
 .adr-btn-add { padding: 0.375rem 1rem; border-radius: 0.5rem; font-size: 0.8125rem; font-weight: 500; background: var(--accent); color: #fff; border: none; cursor: pointer; transition: opacity 0.15s; }
 .adr-btn-add:hover { opacity: 0.85; }
-.adr-table { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
+.adr-table { background: var(--surface-1); border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
 .adr-thead { display: grid; grid-template-columns: 2fr 6rem 6rem 7rem 7rem 3rem; padding: 0 1rem; border-bottom: 1px solid var(--border); height: 36px; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .adr-row { display: grid; grid-template-columns: 2fr 6rem 6rem 7rem 7rem 3rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); align-items: center; gap: 0.5rem; }
 .adr-row:last-child { border-bottom: none; }
@@ -48,7 +48,7 @@ const CSS = `
 .adr-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.6875rem; font-weight: 600; color: #fff; text-transform: uppercase; }
 .adr-del { padding: 0.25rem 0.5rem; border-radius: 0.375rem; font-size: 0.75rem; border: 1px solid #ef4444; color: #ef4444; background: transparent; cursor: pointer; transition: background 0.15s; }
 .adr-del:hover { background: #fef2f2; }
-.adr-form { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.adr-form { background: var(--surface-1); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
 .adr-form-title { font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); margin: 0; }
 .adr-label { font-size: 0.8125rem; font-weight: 500; color: var(--text-secondary); }
 .adr-input { width: 100%; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font-size: 0.875rem; box-sizing: border-box; }

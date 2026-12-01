@@ -483,6 +483,26 @@ pub fn run() {
                     }
                 }
 
+                // 1b. App-open CRM background scheduler (ticks every 5 minutes while app is open)
+                let crm_timer_state = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+                    interval.tick().await; // skip immediate tick right at boot
+                    loop {
+                        interval.tick().await;
+                        if let (Ok(profile_id), Ok(db)) = (
+                            crm_timer_state.require_profile().await,
+                            crm_timer_state.require_user_db().await,
+                        ) {
+                            if let Ok(conn) = db.conn() {
+                                crate::commands::crm_agent::tick_crm_jobs_if_due(&conn, &profile_id).await;
+                                crate::commands::inbox::agent::tick_inbox_jobs_if_due(&conn, &profile_id).await;
+                                crate::commands::social::agent::tick_social_jobs_if_due(&conn, &profile_id).await;
+                            }
+                        }
+                    }
+                });
+
                 // 2. Check for app updates in the background (NON-BLOCKING after DB is ready)
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
@@ -564,6 +584,8 @@ pub fn run() {
             commands::connections::delete_connection,
             commands::connections::fetch_external_profiles,
             commands::connections::fetch_openrouter_models,
+            commands::composio_integration::composio_create_link,
+            commands::composio_integration::composio_sync_connections,
             // Phase 2 — Links
             commands::links::get_links,
             commands::links::create_link,
@@ -629,6 +651,18 @@ pub fn run() {
             commands::crm::list_crm_campaigns,
             commands::crm::create_crm_campaign,
             commands::crm::update_crm_campaign_status,
+            // CRM Agent — Today, Capture, Approvals, Proactive Jobs & Config
+            commands::crm_agent::crm_list_activities,
+            commands::crm_agent::crm_list_tasks,
+            commands::crm_agent::crm_update_task,
+            commands::crm_agent::crm_list_notes,
+            commands::crm_agent::crm_list_approvals,
+            commands::crm_agent::crm_resolve_approval,
+            commands::crm_agent::crm_get_today,
+            commands::crm_agent::crm_log_meeting_notes,
+            commands::crm_agent::crm_run_job_now,
+            commands::crm_agent::crm_get_config,
+            commands::crm_agent::crm_set_config,
             // Phase 4 — Subscribers
             commands::subscribers::list_subscribers,
             commands::subscribers::get_subscriber,
@@ -681,6 +715,7 @@ pub fn run() {
             commands::social::list_social_accounts,
             commands::social::upsert_social_account,
             commands::social::disconnect_social_account,
+            commands::social::delete_social_account,
             commands::social::list_social_posts,
             commands::social::sync_social_posts,
             commands::social::create_social_post,
@@ -696,6 +731,41 @@ pub fn run() {
             commands::social::get_single_post_analytics,
             commands::social::sync_social_analytics,
             commands::social::sync_social_posts_analytics,
+            commands::social::social_get_today,
+            commands::social::social_get_agent_config,
+            commands::social::social_set_agent_config,
+            commands::social::social_draft_post_with_agent,
+            commands::social::social_approve_post_draft,
+            commands::social::social_reject_post_draft,
+            commands::social::social_draft_reply_with_agent,
+            commands::social::social_approve_reply_draft,
+            commands::social::social_reject_reply_draft,
+            commands::social::social_run_triage_now,
+            commands::social::social_list_approvals,
+            commands::social::social_resolve_approval,
+            commands::social::social_list_queue_slots,
+            commands::social::social_save_queue_slot,
+            commands::social::social_delete_queue_slot,
+            commands::social::social_sync_queue_slots,
+            commands::social::social_list_repurpose_sources,
+            commands::social::social_list_competitors,
+            commands::social::social_upsert_competitor,
+            commands::social::social_delete_competitor,
+            commands::social::social_list_competitor_posts,
+            commands::social::social_upsert_competitor_post,
+            commands::social::social_analyze_competitor_post,
+            commands::social::social_list_sequences,
+            commands::social::social_upsert_sequence,
+            commands::social::social_set_sequence_status,
+            commands::social::social_delete_sequence,
+            commands::social::social_save_sequence_step,
+            commands::social::social_delete_sequence_step,
+            commands::social::social_list_sequence_enrollments,
+            commands::social::social_opt_out_sequence_enrollment,
+            commands::social::social_list_broadcasts,
+            commands::social::social_upsert_broadcast,
+            commands::social::social_approve_broadcast,
+            commands::social::social_delete_broadcast,
             // Phase 6 — Content / CMS
             commands::content::list_cms,
             commands::content::update_cms,
@@ -707,9 +777,12 @@ pub fn run() {
             commands::content::publish_content,
             commands::content::unpublish_content,
             commands::content::archive_content,
+            commands::content::reorder_content,
             commands::content::get_content_analytics,
             commands::content::create_collection,
+            commands::content::update_collection,
             commands::content::list_collections,
+            commands::content::reorder_collections,
             commands::content::list_categories,
             // Phase 6 — Community
             commands::community::list_communities,
@@ -762,8 +835,9 @@ pub fn run() {
             commands::agents::list_agent_tasks,
             commands::agents::create_agent_task,
             commands::agents::update_task_result,
-            commands::agents::get_agent_memory,
-            commands::agents::list_agent_kb,
+            commands::agents::list_agent_notifications,
+            commands::agents::mark_agent_notification_read,
+            commands::agents::resolve_agent_approval,
             commands::agents::start_chat_session,
             commands::agents::list_chat_sessions,
             commands::agents::get_chat_history,
@@ -891,7 +965,9 @@ pub fn run() {
             // Inbox — Provider, DNS, Send
             commands::inbox::inbox_connect_gmail,
             commands::inbox::inbox_connect_outlook,
+            commands::inbox::inbox_connect_from_connection,
             commands::inbox::inbox_setup_hosted_mailbox,
+            commands::inbox::inbox_activate_cf_sending_dns,
             commands::inbox::inbox_create_alias,
             commands::inbox::inbox_check_dns,
             commands::inbox::inbox_sync_mailbox,
@@ -906,10 +982,23 @@ pub fn run() {
             commands::inbox::inbox_unsubscribe,
             commands::inbox::inbox_link_entity,
             commands::inbox::inbox_unlink_entity,
+            commands::inbox::inbox_run_rule_agent,
+            commands::inbox::inbox_extract_verification_code,
             commands::inbox::inbox_connect_gmail_imap,
+            commands::inbox::inbox_connect_custom_imap,
             commands::inbox::inbox_set_warmup_schedule,
             commands::inbox::inbox_tick_warmup,
             commands::inbox::inbox_fire_automation_hook,
+            commands::inbox::inbox_get_today,
+            commands::inbox::inbox_get_agent_config,
+            commands::inbox::inbox_set_agent_config,
+            commands::inbox::inbox_list_approvals,
+            commands::inbox::inbox_resolve_approval,
+            commands::inbox::inbox_run_triage_now,
+            commands::inbox::inbox_draft_with_agent,
+            commands::inbox::inbox_run_rule_now,
+            commands::inbox::inbox_list_rule_runs,
+            commands::inbox::inbox_extract_proposals_now,
             // Domains
             commands::domains::domains_list,
             commands::domains::domains_add,

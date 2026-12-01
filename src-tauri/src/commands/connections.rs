@@ -24,6 +24,10 @@ pub struct ConnectionRow {
     pub refresh_token: Option<String>,
     pub token_expires_at: Option<i64>,
     pub external_profile_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub external_account_id: Option<String>,
+    pub external_user_id: Option<String>,
+    pub is_primary: bool,
     pub url: Option<String>,
     pub username: Option<String>,
     pub password: Option<String>,
@@ -69,6 +73,10 @@ fn connection_from_row(row: &crate::db::turso::TursoRow) -> Result<ConnectionRow
         last_error: row.get(23).unwrap_or(None),
         created_at: row.get(24).map_err(|e| e.to_string())?,
         updated_at: row.get(25).map_err(|e| e.to_string())?,
+        parent_id: row.get(26).unwrap_or(None),
+        external_account_id: row.get(27).unwrap_or(None),
+        external_user_id: row.get(28).unwrap_or(None),
+        is_primary: row.get::<i64>(29).unwrap_or(0) != 0,
     })
 }
 
@@ -83,6 +91,10 @@ pub struct CreateConnectionData {
     pub refresh_token: Option<String>,
     pub token_expires_at: Option<i64>,
     pub external_profile_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub external_account_id: Option<String>,
+    pub external_user_id: Option<String>,
+    pub is_primary: Option<bool>,
     pub url: Option<String>,
     pub username: Option<String>,
     pub password: Option<String>,
@@ -108,7 +120,8 @@ pub async fn list_connections(
         "SELECT id, profile_id, name, label, service, client_id, client_secret, access_token, 
                 refresh_token, token_expires_at, external_profile_id, url, username, password, 
                 webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
-                is_verified, last_verified_at, last_error, created_at, updated_at
+                is_verified, last_verified_at, last_error, created_at, updated_at,
+                parent_id, external_account_id, external_user_id, is_primary
          FROM connections 
          WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND LOWER(service) = LOWER(?2)
          ORDER BY updated_at DESC, created_at DESC"
@@ -116,7 +129,8 @@ pub async fn list_connections(
         "SELECT id, profile_id, name, label, service, client_id, client_secret, access_token, 
                 refresh_token, token_expires_at, external_profile_id, url, username, password, 
                 webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
-                is_verified, last_verified_at, last_error, created_at, updated_at
+                is_verified, last_verified_at, last_error, created_at, updated_at,
+                parent_id, external_account_id, external_user_id, is_primary
          FROM connections 
          WHERE profile_id = ?1 OR profile_id = '' OR profile_id IS NULL
          ORDER BY updated_at DESC, created_at DESC"
@@ -151,16 +165,19 @@ pub async fn create_connection(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = Uuid::new_v4().to_string();
+    let is_primary_int: i64 = if data.is_primary.unwrap_or(false) { 1 } else { 0 };
 
     conn.execute(
         "INSERT INTO connections (
             id, profile_id, name, label, service, client_id, client_secret, access_token, 
             refresh_token, token_expires_at, external_profile_id, url, username, password, 
-            webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
-            is_verified, created_at, updated_at
+            webhook_url, mcp_server_url, provider, scopes, email, extra,
+            parent_id, external_account_id, external_user_id, is_primary,
+            is_active, is_verified, created_at, updated_at
         ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 1, 0,
-            strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
+            ?21, ?22, ?23, ?24,
+            1, 0, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')
         )",
         crate::turso_params![
             id.clone(),
@@ -182,7 +199,11 @@ pub async fn create_connection(
             data.provider,
             data.scopes,
             data.email,
-            data.extra.unwrap_or("{}".to_string())
+            data.extra.unwrap_or("{}".to_string()),
+            data.parent_id,
+            data.external_account_id,
+            data.external_user_id,
+            is_primary_int
         ],
     ).await.map_err(|e| e.to_string())?;
 
@@ -199,6 +220,7 @@ pub async fn update_connection(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+    let is_primary_opt: Option<i64> = data.is_primary.map(|b| if b { 1 } else { 0 });
 
     conn.execute(
         "UPDATE connections SET
@@ -206,8 +228,13 @@ pub async fn update_connection(
             access_token = ?6, refresh_token = ?7, token_expires_at = ?8,
             external_profile_id = ?9, url = ?10, username = ?11, password = ?12,
             webhook_url = ?13, mcp_server_url = ?14, provider = ?15, scopes = ?16,
-            email = ?17, extra = ?18, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-        WHERE id = ?19 AND profile_id = ?20",
+            email = ?17, extra = ?18,
+            parent_id = COALESCE(?19, parent_id),
+            external_account_id = COALESCE(?20, external_account_id),
+            external_user_id = COALESCE(?21, external_user_id),
+            is_primary = COALESCE(?22, is_primary),
+            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        WHERE id = ?23 AND profile_id = ?24",
         crate::turso_params![
             data.name,
             data.label,
@@ -227,6 +254,10 @@ pub async fn update_connection(
             data.scopes,
             data.email,
             data.extra.unwrap_or("{}".to_string()),
+            data.parent_id,
+            data.external_account_id,
+            data.external_user_id,
+            is_primary_opt,
             id,
             profile_id
         ],
@@ -243,7 +274,7 @@ pub async fn delete_connection(id: String, state: State<'_, Arc<AppState>>) -> R
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
-        "DELETE FROM connections WHERE id = ?1 AND profile_id = ?2",
+        "DELETE FROM connections WHERE (id = ?1 OR parent_id = ?1) AND profile_id = ?2",
         crate::turso_params![id, profile_id],
     )
     .await

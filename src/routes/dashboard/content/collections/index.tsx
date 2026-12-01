@@ -16,6 +16,7 @@ export default component$(() => {
   const initialData = useSignal<{
     id?: string;
     title: string;
+    slug?: string;
     description?: string;
     icon?: string;
     category_id?: string;
@@ -29,12 +30,25 @@ export default component$(() => {
       initialData.value = {
         id: col.id,
         title: col.title,
+        slug: col.slug || "",
         description: col.description || "",
         icon: col.icon || "",
         category_id: col.category_id || "",
         parent_id: col.parent_id || ""
       };
       isModalOpen.value = true;
+    }
+  });
+
+  const handleReorder = $(async (updates: { id: string; order_index: number }[], reordered: any[]) => {
+    const prev = state.collections;
+    state.collections = reordered;
+    try {
+      const { reorderCollections } = await import("~/lib/ipc");
+      await reorderCollections(updates);
+    } catch (e) {
+      console.error("Failed to reorder collections:", e);
+      state.collections = prev;
     }
   });
 
@@ -56,6 +70,7 @@ export default component$(() => {
           allCollections={state.collections}
           hubs={state.hubs}
           onEdit$={handleEdit}
+          onReorder$={handleReorder}
         >
           <button
             q:slot="headerActions"
@@ -81,8 +96,12 @@ export default component$(() => {
           setTimeout(() => { editingId.value = null; initialData.value = undefined; }, 300);
         })}
         onSave$={$(async (data) => {
-          const { createCollection } = await import('~/lib/ipc');
-          await createCollection(data); 
+          const { createCollection, updateCollection } = await import('~/lib/ipc');
+          if (editingId.value) {
+            await updateCollection(editingId.value, data);
+          } else {
+            await createCollection(data);
+          }
           await state.refresh();
         })}
       />

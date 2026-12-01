@@ -440,7 +440,7 @@ export default component$(() => {
                 ? c.domainTags.includes("content") || Boolean(c.cmsId) || Boolean(c.cmsSlug)
                 : c.domainTags.includes(key)
             ).length;
-            if (key === "domains" && count === 0) return null;
+            if ((key === "domains" || key === "inbox") && count === 0) return null;
             const Icon = info.icon;
             return (
               <button

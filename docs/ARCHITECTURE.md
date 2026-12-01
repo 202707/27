@@ -8,7 +8,7 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 ┌─────────────────────────────────────────────────────────┐
 │                     Qwik SSG UI                         │
 │   (Static HTML/JS - No routeLoader$ / routeAction$)     │
-│   ├── Core Workspaces (CRM, Social, CMS, Forms, Jobs)  │
+│   ├── Core Workspaces (CRM, Inbox, Social, CMS, Forms)   │
 │   ├── Shop Suite (Products, Restaurant, Stays, POS)     │
 │   ├── Finance & Tax Hub (Accounts, Journal, Tax, GST)   │
 │   └── Agent Hub (Chat, CLI Switcher, Desktop PTY, MCP)  │
@@ -23,6 +23,8 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 │   │ Command Handlers:                               │   │
 │   │ ├── commands/agents/ (Chat, CLI, PTY, MCP,      │   │
 │   │ │                     Analytics, Brand, Tools)  │   │
+│   │ ├── commands/inbox/  (Mailboxes, Sync, R2/MIME, │   │
+│   │ │                     Rules, Agent Triage)      │   │
 │   │ ├── commands/shop/   (20 submodules)            │   │
 │   │ ├── commands/fin/    (12 submodules)            │   │
 │   │ └── commands/*.rs    (core, crm, social, etc.)  │   │
@@ -37,7 +39,8 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 │   ┌──────────────────────┐    ┌──────────────────────┐  │
 │   │      Central DB      │    │  UserDB (per profile)│  │
 │   │ (Orgs, Profiles,     │    │ (Shop Ops, Accounts, │  │
-│   │ Encrypted UserDB KVs)│    │  Tax, CRM, Agents)   │  │
+│   │ Encrypted UserDB KVs)│    │  Tax, CRM, Inbox,    │  │
+│   │                      │    │  Social, Agents)     │  │
 │   └──────────────────────┘    └──────────────────────┘  │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -50,9 +53,10 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 2. **IPC Handshake**: Page or component calls Tauri's `invoke(cmd, payload)` directly or via typed wrappers in `src/lib/ipc.ts`. All argument keys are strictly camelCase. Real-time token streams and terminal output arrive via Tauri event listeners (`chat-token`, `pty-output`).
 3. **Rust Command Dispatch**: Tauri routes requests to modularized Rust handlers:
    - **Agent Commands** (`src-tauri/src/commands/agents/`): Multi-model chat streaming, headless CLI execution, desktop PTY terminals, slash command dispatch, brand context, and autonomous toolbelt execution.
+   - **Inbox & Email Agent Commands** (`src-tauri/src/commands/inbox/`): Hosted Cloudflare Email Routing + R2 `.eml` ingestion, Gmail/Outlook Composio and IMAP/SMTP sync with R2 attachment uploads (`businesskit-media`), Reply Zero threads, plain-English rules, OTP extraction, prompt-injection screening, and autonomous triage/drafting.
    - **Shop Commands** (`src-tauri/src/commands/shop/`): Items, variants, billing/invoicing, stock/inventory, POS shifts, restaurant tables/KOTs/recipes, hotel stays/folios, customers, vendors, discounts, reviews, and analytics.
    - **Finance Commands** (`src-tauri/src/commands/fin/`): Double-entry journal entries, chart of accounts, bank statement reconciliation, expenses, tax regimes, GST returns, e-invoice/e-way bills, and payment gateway staging/reconciliation.
-   - **Core Commands** (`src-tauri/src/commands/`): Auth, profiles, CRM, social, forms, content, jobs, media, analytics, deploy.
+   - **Core Commands** (`src-tauri/src/commands/`): Auth, profiles, CRM (`crm.rs`, `crm_agent.rs`), Social (`social/`), forms, content, jobs, media, analytics, deploy.
 4. **State Access**: Command acquires read/write locks on `tauri::State<AppState>` for `active_profile_id`, `central_db`, `user_db`, or `PtySessionManager`.
 5. **Turso HTTP Transport**: `TursoConn` executes parameterized SQL via HTTP POST to `{db_url}/v2/pipeline`.
 6. **Result Processing**: Rows are serialized into Rust structs, returned as `Result<T, String>` over IPC to the TypeScript frontend, and rendered in Qwik signals.
@@ -76,16 +80,23 @@ BusinessKit features a dual in-app engine and an external MCP integration:
 - **Embedded MCP Stdio Server (`mcp_server.rs`)**: Invoking the desktop binary as `./businesskit --mcp --profile <id>` exposes the BusinessKit toolbelt over stdio JSON-RPC 2.0 to external coding agents.
 - **Unified Toolbelt & Strict Security Boundary (`tools/mod.rs`)**:
   - `ToolCtx` carries `&TursoConn` exclusively for the active profile's UserDB. Zero access to Central DB.
-  - Covers 25 specialized discovery tool specifications spanning 6 core domains:
-    - **Shop**: Inventory goods receipt (`inventory_receive_purchase_invoice`), pricing updates (`product_update_pricing`), stock adjustments (`inventory_add_stock`), inventory levels (`inventory_get_levels`), invoice drafting/issuance (`invoice_create`, `invoice_send`), sale billing (`shop_create_new_bill`).
-    - **CRM**: Contact creation and updates (`contact_create`, `contact_update`).
-    - **Content / CMS**: Article drafting (`blog_post_create`), article search/listing (`content_list`), single article retrieval (`content_get`), metadata/content updates (`content_update`), with automatic dual `cms_id` and `cms_slug` resolution and reading-time calculation.
-    - **Pages**: Website page lifecycle (`page_create`, `page_get`, `page_update`, `page_publish`, `page_list`), custom component retrieval/authoring (`component_create`, `component_list`, `component_get`), and section schema inspection (`page_get_section_schema`).
-    - **Domains**: Domain monitoring, DNS lookup, WHOIS/RDAP checks, expiring domain alerts (`domain_list_expiring`), and agent note recording (`domain_set_agent_notes`).
-    - **System**: Platform capability discovery (`system_get_capabilities`), profile listing (`profile_list`), and profile switching (`profile_switch`).
-  - **Fast-Path Slash Resolver**: Maps explicit commands (e.g. `/write-blog`, `/write-newsletter`, `/write-docs`, `/write-guide`, `/receive-stock`, `/inventory`, `/bill`) directly to target tools to eliminate context bloat.
+  - Covers **94** registered tool specifications spanning **8** domains (`tools/mod.rs` registry):
+    - **Shop (7)**: Inventory goods receipt (`inventory_receive_purchase_invoice`), pricing updates (`product_update_pricing`), stock adjustments (`inventory_add_stock`), inventory levels (`inventory_get_levels`), invoice drafting/issuance (`invoice_create`, `invoice_send`), sale billing (`shop_create_new_bill`).
+    - **CRM (25)**: Contact search/context (`contact_create`, `contact_update`, `crm_search_contacts`, `crm_get_contact`), deals/tasks/stale/billing reads (`crm_list_deals`, `crm_get_deal`, `crm_list_tasks`, `crm_list_stale`, `crm_get_client_billing`), direct timeline writes (`crm_log_activity`, `crm_add_note`, `crm_create_task`, `crm_add_tag`), approval-gated writes queued in `agent_tasks` (`crm_create_contact_from_mail`, `crm_propose_deal`, `crm_update_deal_stage`, `crm_merge_contacts`, `crm_create_proposal_draft`), draft-only Inbox emails (`crm_draft_followup`, `crm_draft_payment_chase`), and stages/groups/templates (`crm_list_stages`, `crm_set_stages`, `crm_create_group`, `crm_add_to_group`, `crm_create_template`).
+    - **Inbox (26)**: Read/sync & extraction (`inbox_tool_list_mailboxes`, `inbox_tool_search_threads`, `inbox_tool_get_thread`, `inbox_tool_list_drafts`, `inbox_tool_list_held`, `inbox_tool_list_rules`, `inbox_tool_get_digest`, `inbox_tool_extract_verification_code`, `inbox_tool_save_attachments` with R2 public URL resolution via `connections.url`/`connections.extra`), Reply Zero & organization (`inbox_tool_set_category`, `inbox_tool_set_state`, `inbox_tool_add_label`, `inbox_tool_remove_label`, `inbox_tool_mark_read`, `inbox_tool_snooze`, `inbox_tool_link_entity`, `inbox_tool_save_summary`, `inbox_tool_archive`), drafting (`inbox_tool_draft_reply`, `inbox_tool_compose_draft`), and human-gated send/rules/provisioning (`inbox_tool_propose_send`, `inbox_tool_schedule_send`, `inbox_tool_create_rule`, `inbox_tool_add_address_rule`, `inbox_tool_release_held`, `inbox_tool_create_mailbox`).
+    - **Social (20)**: Social account/post/queue/analytics/inbox reads, conversation labeling, CRM linking, post/reply drafting, repurposing, competitor tracking, sequences/broadcasts, and approval-gated social actions (`social_tool_*`).
+    - **Content / CMS (4)**: Article drafting (`blog_post_create`), article search/listing (`content_list`), single article retrieval (`content_get`), metadata/content updates (`content_update`), with automatic dual `cms_id` and `cms_slug` resolution and reading-time calculation.
+    - **Pages (9)**: Website page lifecycle (`page_create`, `page_get`, `page_update`, `page_publish`, `page_list`), custom component retrieval/authoring (`component_create`, `component_list`, `component_get`), and section schema inspection (`page_get_section_schema`).
+    - **Domains (2)**: Expiring domain alerts (`domain_list_expiring`) and agent note recording (`domain_set_agent_notes`).
+    - **System (1)**: Platform capability discovery (`system_get_capabilities`), with MCP profile helpers (`profile_list`, `profile_switch`) in `mcp_server.rs`.
+  - **Fast-Path Slash Resolver**: Maps explicit commands (e.g. `/inbox`, `/triage`, `/reply`, `/drafts`, `/otp`, `/inbox-rules`, `/crm`, `/followups`, `/pipeline`, `/brief`, `/chase`, `/add-contact`, `/update-contact`, `/write-blog`, `/write-newsletter`, `/write-docs`, `/write-guide`, `/receive-stock`, `/inventory`, `/bill`, `/social`, `/post`, `/repurpose`, `/social-inbox`, `/social-reply`, `/social-analytics`, `/competitors`) directly to target tools to eliminate context bloat.
+  - **Untrusted Email Defense & Sync Freshness (`tools/inbox.rs`, `inbox/provider.rs`, `inbox/agent.rs`)**:
+    - All untrusted email fields (`subject`, `snippet`, `body_text`, `body_html`, `from_name`) are wrapped in `<untrusted_email_data>` delimiters. Suspicious/blocked (`held`) messages block drafting and sending until released through explicit approval (`inbox_tool_release_held`).
+    - Background inbox automation enforces `BACKGROUND_INBOX_TOOL_ALLOWLIST` in Rust and runs on a configurable 30–60 minute loop (`inbox.sync_interval_secs`, clamped `1800..=3600`s, default `1800`s). Opening `/dashboard/inbox/` syncs immediately (`inbox-new-mail`), and agent read tools invoke `inbox_sync_all_active_mailboxes_internal` before reading Turso.
+    - Across hosted `.eml`, Gmail (Composio), Outlook (Composio), and IMAP, binary attachments (PDFs, invoices, etc.) are uploaded to `businesskit-media` R2 (`att/<msg_id>/...`, `storage = 'r2'`) and exposed as agent-readable R2 public URLs on thread/attachment responses.
+  - **Human-in-the-Loop Approvals & Notifications (`crm_agent.rs`, `inbox/agent.rs`, `tasks.rs`)**: Approval-gated proposals and background workflow alerts share `agent_tasks` (`status = 'awaiting_approval'` + `is_read`), surfaced via the multi-tab **Agents | Inbox** [`NotificationBell.tsx`](file:///Users/2.o/businesskit/src/components/agents/NotificationBell.tsx) in `AppTopbar.tsx`, `/dashboard/agents/notifications/`, `/dashboard/inbox/review/`, and `/dashboard/crm/today/`. Approving `inbox_propose_send` dispatches immediately via `inbox_send`.
 - **Modular Prompt Engineering & Dynamic Context Builder (`prompts/`)**:
-  - Replaces monolithic system prompt dumps with fine-grained, domain-specialized prompt generators (`prompts/content.rs`, `shop.rs`, `crm.rs`, `pages.rs`, `domains.rs`, `system.rs`).
+  - Replaces monolithic system prompt dumps with fine-grained, domain-specialized prompt generators (`prompts/content.rs`, `shop.rs`, `crm.rs`, `inbox.rs`, `pages.rs`, `social.rs`, plus shared helpers in `prompts/mod.rs`).
   - **Zero Context Waste**: Injects only guidelines relevant to the active command and domain, avoiding token inflation and conflicting instructions.
   - **Content & CMS Hub Specialization**: Replaced ambiguous generic "CMS" guidance with specialized directives tailored to target hubs:
     - **Blog**: Engaging storytelling, subheadings, key takeaways, pull quotes.
@@ -147,7 +158,8 @@ businesskit/
 ├── src/                  # Qwik SSG Frontend UI
 │   ├── assets/           # Frontend SVGs and images
 │   ├── components/       # Reusable Qwik UI components
-│   │   ├── agents/       # AgentChat, PtyTabBar, CommandSelector, SlashCommandAutocomplete
+│   │   ├── agents/       # AgentChat, PtyTabBar, CommandSelector, NotificationBell, SlashCommandAutocomplete
+│   │   ├── inbox/        # MailboxSetupWizard, MailboxSidebar, ThreadList, ThreadSlideOver, ComposeModal, RulesSlideOver
 │   │   ├── shop/         # Shop modals, slideouts (AddProduct, NewBill, InvoicePrint)
 │   │   │   ├── restaurant/ # Table grid, KOT queues, recipe builders
 │   │   │   └── stays/    # Room grid, rate calendar, checkin/checkout folios
@@ -156,7 +168,8 @@ businesskit/
 │   ├── lib/              # Frontend IPC, types, context, and design system
 │   ├── routes/           # Qwik City SSG route pages
 │   │   ├── dashboard/    # Main business dashboard
-│   │   │   ├── agents/   # Autonomous AI agent hub, chat interface, PTY terminal view
+│   │   │   ├── agents/   # Autonomous AI agent hub, chat interface, PTY terminal, notifications
+│   │   │   ├── inbox/    # Unified Inbox, mailboxes, rules, address-rules, held review queue
 │   │   │   ├── shop/     # Shop hub, products, restaurant, stays, customers, vendors
 │   │   │   ├── accounts/ # Chart of accounts, journal, bank, expenses, reports
 │   │   │   ├── tax/      # Tax overview, GST, e-invoice, e-way bills, TDS
@@ -171,9 +184,11 @@ businesskit/
 │   ├── src/
 │   │   ├── commands/     # Tauri IPC command modules
 │   │   │   ├── agents/   # Chat, CLI subprocess, PTY terminal, MCP, tools, analytics
+│   │   │   ├── inbox/    # Mailboxes, sync (Gmail/Outlook/IMAP/R2 .eml), MIME/R2, threads, messages, rules, agent
+│   │   │   ├── social/   # Social accounts, posts, inbox conversations, analytics, sequences, dispatch, agent
 │   │   │   ├── shop/     # E-commerce, POS, restaurant, stays, stock
 │   │   │   ├── fin/      # Double-entry ledger, bank recon, tax, GST
-│   │   │   └── *.rs      # Auth, profiles, CRM, social, forms, content, jobs
+│   │   │   └── *.rs      # Auth, profiles, CRM, forms, content, jobs
 │   │   ├── db/           # Turso HTTP shim, schema modules, and provisioning logic
 │   │   ├── deploy/       # Site deploy engines (Cloudflare Worker/Pages deployers)
 │   │   ├── license/      # Offline/online license verification

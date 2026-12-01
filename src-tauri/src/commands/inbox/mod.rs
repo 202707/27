@@ -13,6 +13,8 @@
 // All commands gate on license + active profile and are scoped to profile_id.
 
 pub mod address_rules;
+pub mod agent;
+pub mod imap;
 pub mod mailboxes;
 pub mod messages;
 pub mod provider;
@@ -20,6 +22,7 @@ pub mod rules;
 pub mod threads;
 
 pub use address_rules::*;
+pub use agent::*;
 pub use mailboxes::*;
 pub use messages::*;
 pub use provider::*;

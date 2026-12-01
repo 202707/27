@@ -520,8 +520,8 @@ function parseAccountId(extraVal: any): string {
         bucketName: bucketName,
       });
 
-      // 2. Creating bucket (if not exist)...
-      r2StepMsg.value = "Creating bucket (if not exist)...";
+      // 2. Creating buckets (if not exist): primary media bucket + businesskit-inbox for Email Worker...
+      r2StepMsg.value = "Creating buckets (if not exist)...";
       await invoke("create_r2_bucket", {
         accountId: accId,
         accessKeyId: accessKey,
@@ -529,6 +529,15 @@ function parseAccountId(extraVal: any): string {
         bucketName: bucketName,
         apiToken: cfApiToken,
       });
+      if (bucketName !== "businesskit-inbox") {
+        await invoke("create_r2_bucket", {
+          accountId: accId,
+          accessKeyId: accessKey,
+          secretAccessKey: secretKey,
+          bucketName: "businesskit-inbox",
+          apiToken: cfApiToken,
+        }).catch(() => {});
+      }
 
       let finalPublicUrl = "";
 

@@ -1,8 +1,11 @@
-import { component$, useVisibleTask$, useSignal, useStylesScoped$,  $ } from "@builder.io/qwik";
+import { component$, useVisibleTask$, useSignal, useStylesScoped$, useContext, $ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 
+import { AppContext } from "~/lib/app-context";
+import { safeInvoke } from "~/lib/ipc";
 import { AddDeals } from "~/components/crm/AddDeals";
+import { DealDetailSlideOver } from "~/components/crm/DealDetailSlideOver";
 import type { DealRow, ContactRow } from "~/lib/types";
 
 const DEALS_STYLES = `
@@ -172,10 +175,11 @@ const COLUMNS = [
   { id: "lost", label: "Lost" }
 ];
 
-const crmDealsSessionCache: { current: { deals: DealRow[]; contactsMap: Record<string, ContactRow> } | null } = { current: null };
+const crmDealsSessionCache: { current: { profileId: string | null; deals: DealRow[]; contactsMap: Record<string, ContactRow> } | null } = { current: null };
 
 export default component$(() => {
   useStylesScoped$(DEALS_STYLES);
+  const ctx = useContext(AppContext);
   
   const deals = useSignal<DealRow[]>([]);
   const contactsMap = useSignal<Record<string, ContactRow>>({});
@@ -183,30 +187,34 @@ export default component$(() => {
 
   const isAddOpen = useSignal(false);
   const draggedDealId = useSignal<string | null>(null);
+  const selectedDeal = useSignal<DealRow | null>(null);
+  const dealDetailOpen = useSignal(false);
 
   const formatCurrency = (cents: number, currency: string = 'USD') => {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 0 }).format((cents || 0) / 100);
   };
 
   const loadDeals$ = $(async () => {
+    const pid = ctx.activeProfileId.value || null;
     try {
       const [dealsData, contactsRaw] = await Promise.all([
-        invoke<DealRow[]>('list_deals', { contactId: null }),
-        invoke<ContactRow[]>('list_contacts', { opts: { limit: 1000 } })
+        safeInvoke<DealRow[]>('list_deals', { contactId: null }, []),
+        safeInvoke<ContactRow[]>('list_contacts', { opts: { limit: 1000 } }, [])
       ]);
       deals.value = dealsData || [];
       const map: Record<string, ContactRow> = {};
       (contactsRaw || []).forEach(c => { map[c.id] = c; });
       contactsMap.value = map;
-      crmDealsSessionCache.current = { deals: deals.value, contactsMap: contactsMap.value };
+      crmDealsSessionCache.current = { profileId: pid, deals: deals.value, contactsMap: contactsMap.value };
     } catch (err) {
       console.error("Failed to load deals:", err);
     }
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    if (crmDealsSessionCache.current) {
+  useVisibleTask$(async ({ track }) => {
+    const pid = track(() => ctx.activeProfileId.value) || null;
+    if (crmDealsSessionCache.current && crmDealsSessionCache.current.profileId === pid) {
       deals.value = crmDealsSessionCache.current.deals;
       contactsMap.value = crmDealsSessionCache.current.contactsMap;
       loading.value = false;
@@ -287,7 +295,16 @@ export default component$(() => {
                           class="kanban-card" 
                           key={deal.id}
                           draggable
+                          data-deal-id={deal.id}
                           onDragStart$={() => handleDragStart$(deal.id)}
+                          onClick$={(_e, el) => {
+                            const did = el.getAttribute('data-deal-id');
+                            const found = deals.value.find((d) => d.id === did) || null;
+                            if (found) {
+                              selectedDeal.value = found;
+                              dealDetailOpen.value = true;
+                            }
+                          }}
                         >
                           <div class="deal-title">{deal.title}</div>
                           <div class="deal-contact">
@@ -317,6 +334,12 @@ export default component$(() => {
         isOpen={isAddOpen.value} 
         onClose$={$(() => isAddOpen.value = false)} 
         contacts={Object.values(contactsMap.value)}
+      />
+      <DealDetailSlideOver
+        deal={selectedDeal.value}
+        contact={selectedDeal.value ? (contactsMap.value[selectedDeal.value.contact_id] || null) : null}
+        open={dealDetailOpen}
+        onUpdated$={loadDeals$}
       />
     </div>
   );

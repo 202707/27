@@ -13,7 +13,7 @@
 
 import { component$, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu, LuLaptop, LuTablet, LuSmartphone, LuPlus } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu, LuLaptop, LuTablet, LuSmartphone, LuPlus, LuArrowLeft, LuArrowRight } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { type DesktopOs, detectDesktopEnvironment, saveAppTabs } from "~/lib/app-tabs";
 import { captureRouteDomDraft, hasUnsavedOpenModal } from "~/lib/app-drafts";
@@ -40,6 +40,7 @@ import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
 import { MediaTabs } from "~/components/media/MediaTabs";
 import { AgentTabs } from "~/components/agents/AgentTabs";
+import { NotificationBell } from "~/components/agents/NotificationBell";
 import { DomainTabs } from "~/components/DomainTabs";
 import { InboxTabs } from "~/components/inbox/InboxTabs";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
@@ -83,7 +84,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.25", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.26", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -219,7 +220,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.25");
+  const currentAppVersion = useSignal("0.0.26");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -658,25 +659,20 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
           height: 100%;
           display: flex;
           align-items: stretch;
-          justify-content: center;
+          justify-content: flex-start;
           pointer-events: none;
         }
         .bk-app-tabs-pill {
           display: inline-flex;
           align-items: center;
-          gap: 0.2rem;
+          gap: 0;
           max-width: 100%;
           height: 100%;
-          padding: 0 0.35rem;
-          border-radius: 0 0 0.6rem 0.6rem;
-          background: color-mix(in srgb, var(--surface-2) 86%, transparent);
-          -webkit-backdrop-filter: blur(18px) saturate(180%);
-          backdrop-filter: blur(18px) saturate(180%);
-          border-left: 1px solid var(--border);
-          border-right: 1px solid var(--border);
-          border-bottom: 1px solid var(--border);
-          border-top: none;
-          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+          padding: 0 0.25rem;
+          border-radius: 0;
+          background: transparent;
+          border: none;
+          box-shadow: none;
           overflow-x: auto;
           scrollbar-width: none;
           -webkit-app-region: no-drag;
@@ -695,60 +691,130 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
           transform: translate3d(0, 0, 0);
           pointer-events: auto;
         }
+        .bk-app-tabs-nav {
+          display: inline-flex;
+          align-items: center;
+          height: 1.42rem;
+          border-radius: 9999px;
+          border: 1px solid var(--border);
+          background: var(--surface-2);
+          overflow: hidden;
+          margin-right: 0.35rem;
+          flex-shrink: 0;
+          box-sizing: border-box;
+        }
+        .bk-app-tabs-nav-divider {
+          width: 1px;
+          height: 0.78rem;
+          background: var(--border);
+          flex-shrink: 0;
+        }
+        .bk-app-tabs-nav-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 1.45rem;
+          height: 100%;
+          border: none;
+          background: transparent;
+          color: var(--text-secondary);
+          cursor: pointer;
+          padding: 0;
+          flex-shrink: 0;
+          transition: color 140ms ease, background 140ms ease;
+        }
+        .bk-app-tabs-nav-btn:hover {
+          color: var(--text-primary);
+          background: var(--surface-3);
+        }
         .bk-app-tab-item {
+          position: relative;
           display: inline-flex;
           align-items: center;
           gap: 0.35rem;
           height: 1.48rem;
-          padding: 0 0.45rem 0 0.55rem;
-          border-radius: 0.38rem;
-          border: 1px solid transparent;
+          padding: 0 0.6rem;
+          border-radius: 0;
+          border: none;
           background: transparent;
+          box-shadow: none;
           color: var(--text-secondary);
           font-size: 0.72rem;
           font-weight: 500;
           cursor: pointer;
           white-space: nowrap;
           flex-shrink: 0;
-          transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+          transition: color 140ms ease;
           box-sizing: border-box;
         }
+        .bk-app-tab-item + .bk-app-tab-item::before {
+          content: "";
+          position: absolute;
+          left: 0;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 1px;
+          height: 0.85rem;
+          background: var(--border);
+          pointer-events: none;
+        }
         .bk-app-tab-item:hover {
-          background: var(--surface-3);
+          background: transparent;
           color: var(--text-primary);
         }
         .bk-app-tab-item.is-active {
-          background: var(--surface-3);
+          background: transparent;
           color: var(--text-primary);
           font-weight: 600;
-          border-color: var(--border);
-          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+          border: none;
+          box-shadow: none;
         }
         .bk-app-tab-item.is-newly-opened {
           animation: bk-app-tab-pop 340ms cubic-bezier(0.16, 1, 0.3, 1);
         }
-        .bk-app-tab-close {
+        .bk-app-tab-leading {
+          position: relative;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          width: 0.95rem;
-          height: 0.95rem;
-          border-radius: 0.25rem;
+          width: 0.9rem;
+          height: 0.9rem;
+          flex-shrink: 0;
+        }
+        .bk-app-tab-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          transition: opacity 120ms ease;
+        }
+        .bk-app-tab-item:hover .bk-app-tab-icon {
+          opacity: 0;
+        }
+        .bk-app-tab-close {
+          position: absolute;
+          inset: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 0.9rem;
+          height: 0.9rem;
+          border-radius: 0;
           border: none;
           background: transparent;
           color: var(--text-secondary);
-          opacity: 0.55;
+          opacity: 0;
+          pointer-events: none;
           cursor: pointer;
           padding: 0;
           flex-shrink: 0;
-          transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+          transition: color 120ms ease, opacity 120ms ease;
         }
-        .bk-app-tab-item:hover .bk-app-tab-close,
-        .bk-app-tab-item.is-active .bk-app-tab-close {
-          opacity: 0.9;
+        .bk-app-tab-item:hover .bk-app-tab-close {
+          opacity: 0.85;
+          pointer-events: auto;
         }
         .bk-app-tab-close:hover {
-          background: var(--border);
+          background: transparent;
           color: var(--text-primary);
           opacity: 1 !important;
         }
@@ -758,14 +824,18 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
           justify-content: center;
           width: 1.38rem;
           height: 1.38rem;
-          border-radius: 0.38rem;
+          border: none;
+          background: transparent;
           color: var(--text-secondary);
           text-decoration: none;
+          cursor: pointer;
+          padding: 0;
+          margin-left: 0.1rem;
           flex-shrink: 0;
-          transition: background 140ms ease, color 140ms ease;
+          transition: color 140ms ease;
         }
         .bk-app-tabs-add:hover {
-          background: var(--surface-3);
+          background: transparent;
           color: var(--text-primary);
         }
         .bk-topbar-logo {
@@ -836,7 +906,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
               onMouseLeave$={handleZoneLeave$}
             >
               {pendingTabSwitch.value ? (
-                <div style="display:inline-flex;align-items:center;gap:0.45rem;padding:0 0.35rem;font-size:0.72rem;color:var(--text-primary);white-space:nowrap;">
+                <div style="display:inline-flex;align-items:center;gap:0.45rem;padding:0.15rem 0.5rem;border-radius:0.45rem;border:1px solid var(--border);background:var(--surface-2);box-shadow:0 2px 10px rgba(0,0,0,0.08);font-size:0.72rem;color:var(--text-primary);white-space:nowrap;">
                   <span style="color:#f59e0b;font-weight:600;">Unsaved modal open — switch tab?</span>
                   <button
                     type="button"
@@ -860,6 +930,36 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
                 </div>
               ) : (
                 <>
+                  <div class="bk-app-tabs-nav">
+                    <button
+                      type="button"
+                      class="bk-app-tabs-nav-btn"
+                      title="Back"
+                      aria-label="Back"
+                      onClick$={() => {
+                        if (typeof window !== "undefined") {
+                          window.history.back();
+                        }
+                      }}
+                    >
+                      <LuArrowLeft style="width:0.75rem;height:0.75rem;" />
+                    </button>
+                    <span class="bk-app-tabs-nav-divider" aria-hidden="true" />
+                    <button
+                      type="button"
+                      class="bk-app-tabs-nav-btn"
+                      title="Forward"
+                      aria-label="Forward"
+                      onClick$={() => {
+                        if (typeof window !== "undefined") {
+                          window.history.forward();
+                        }
+                      }}
+                    >
+                      <LuArrowRight style="width:0.75rem;height:0.75rem;" />
+                    </button>
+                  </div>
+
                   {ctx.openAppTabs.value.map((tab) => {
                     const isActive = ctx.activeAppTabId.value === tab.id;
                     const isNew = recentlyOpenedId.value === tab.id;
@@ -874,28 +974,29 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
                           requestTabSwitch$(tab.id, tab.lastPath);
                         }}
                       >
-                        <span
-                          style={`width:6px;height:6px;border-radius:9999px;background:${tab.color};flex-shrink:0;opacity:${isActive ? "1" : "0.75"};`}
-                        />
-                        <IconForId
-                          id={tab.iconId}
-                          style={`width:0.78rem;height:0.78rem;flex-shrink:0;color:${isActive ? "var(--text-primary)" : "var(--text-secondary)"};`}
-                        />
+                        <span class="bk-app-tab-leading">
+                          <span class="bk-app-tab-icon">
+                            <IconForId
+                              id={tab.iconId}
+                              style={`width:0.78rem;height:0.78rem;flex-shrink:0;color:${isActive ? "var(--text-primary)" : "var(--text-secondary)"};`}
+                            />
+                          </span>
+                          <button
+                            type="button"
+                            class="bk-app-tab-close"
+                            title={`Close ${tab.name}`}
+                            aria-label={`Close ${tab.name}`}
+                            onClick$={(e) => {
+                              e.stopPropagation();
+                              handleCloseAppTab$(tab.id);
+                            }}
+                          >
+                            <LuX style="width:0.72rem;height:0.72rem;" />
+                          </button>
+                        </span>
                         <span style="max-width:130px;overflow:hidden;text-overflow:ellipsis;">
                           {tab.name}
                         </span>
-                        <button
-                          type="button"
-                          class="bk-app-tab-close"
-                          title={`Close ${tab.name}`}
-                          aria-label={`Close ${tab.name}`}
-                          onClick$={(e) => {
-                            e.stopPropagation();
-                            handleCloseAppTab$(tab.id);
-                          }}
-                        >
-                          <LuX style="width:0.65rem;height:0.65rem;" />
-                        </button>
                       </div>
                     );
                   })}
@@ -905,7 +1006,6 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
                     class="bk-app-tabs-add"
                     title="Open another app (/apps)"
                     aria-label="Open another app"
-                    style="border:none;background:transparent;cursor:pointer;padding:0;"
                     onClick$={() => {
                       requestTabSwitch$(null, "/apps");
                     }}
@@ -1465,6 +1565,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
               <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />
             </Link>
           )}
+
+          {/* Agent Notification & Approval Bell */}
+          <NotificationBell />
 
           {/* Agent Chat Launcher Button */}
           <button

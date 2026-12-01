@@ -39,7 +39,7 @@ const STYLES = `
   .sidebar {
     width: 240px;
     min-width: 200px;
-    background: var(--surface);
+    background: var(--surface-1);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -58,7 +58,7 @@ const STYLES = `
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--surface);
+    background: var(--field-fill);
     color: var(--text-primary);
     font-size: 0.8rem;
     outline: none;

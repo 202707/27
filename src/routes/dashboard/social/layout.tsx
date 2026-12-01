@@ -32,7 +32,7 @@ export default component$(() => {
     inboxFetched: false,
   });
 
-  const PLATFORMS = ["twitter", "facebook", "instagram", "tiktok", "youtube", "linkedin", "pinterest", "twitch"];
+  const PLATFORMS = ["twitter", "facebook", "instagram", "tiktok", "youtube", "linkedin", "pinterest", "threads", "reddit", "bluesky", "snapchat", "googlebusiness", "whatsapp", "twitch"];
 
   const fetchData = $(async (showLoading: boolean = true) => {
     if (showLoading) state.loading = true;

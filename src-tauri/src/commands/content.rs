@@ -38,6 +38,7 @@ pub struct CmsRow {
     pub nav_active: i64,
     pub menu_active: i64,
     pub footer_active: i64,
+    pub is_active: i64,
     pub subscribe_form: i64,
     pub settings: String,
     pub sections: String,
@@ -52,6 +53,7 @@ pub struct UpdateCmsData {
     pub nav_active: Option<i64>,
     pub menu_active: Option<i64>,
     pub footer_active: Option<i64>,
+    pub is_active: Option<i64>,
     pub subscribe_form: Option<i64>,
     pub sections: Option<String>,
 }
@@ -81,6 +83,7 @@ pub struct ContentRow {
     pub hide_author: i64,
     pub image_ads: Option<String>,
     pub ai_summary: Option<String>,
+    pub order_index: i64,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -174,7 +177,7 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
         .query(
             "SELECT id, profile_id, slug, title, description, category_id,
                 nav_active, menu_active, footer_active, subscribe_form,
-                settings, sections, created_at, updated_at
+                settings, sections, created_at, updated_at, COALESCE(is_active, 1) AS is_active
          FROM cms
          WHERE profile_id = ?1
          ORDER BY created_at ASC",
@@ -234,7 +237,7 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
             .query(
                 "SELECT id, profile_id, slug, title, description, category_id,
                     nav_active, menu_active, footer_active, subscribe_form,
-                    settings, sections, created_at, updated_at
+                    settings, sections, created_at, updated_at, COALESCE(is_active, 1) AS is_active
              FROM cms
              WHERE profile_id = ?1
              ORDER BY created_at ASC",
@@ -272,8 +275,9 @@ pub async fn update_cms(
            footer_active = COALESCE(?5, footer_active),
            subscribe_form = COALESCE(?6, subscribe_form),
            sections = COALESCE(?7, sections),
+           is_active = COALESCE(?8, is_active),
            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-         WHERE id = ?8 AND profile_id = ?9",
+         WHERE id = ?9 AND profile_id = ?10",
         crate::turso_params![
             data.title,
             data.description,
@@ -282,6 +286,7 @@ pub async fn update_cms(
             data.footer_active,
             data.subscribe_form,
             data.sections,
+            data.is_active,
             cms_id.clone(),
             profile_id.clone()
         ],
@@ -294,7 +299,7 @@ pub async fn update_cms(
         .query(
             "SELECT id, profile_id, slug, title, description, category_id,
                 nav_active, menu_active, footer_active, subscribe_form,
-                settings, sections, created_at, updated_at
+                settings, sections, created_at, updated_at, COALESCE(is_active, 1) AS is_active
          FROM cms WHERE id = ?1 AND profile_id = ?2",
             crate::turso_params![cms_id, profile_id],
         )
@@ -327,11 +332,12 @@ pub async fn list_content(
             "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, media_id, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
-                image_ads, ai_summary, sections, hide_default_sections, created_at, updated_at
+                image_ads, ai_summary, sections, hide_default_sections, created_at, updated_at,
+                COALESCE(order_index, 0) AS order_index
          FROM content
          WHERE profile_id = ?1
            AND (?2 IS NULL OR cms_id = ?2)
-         ORDER BY updated_at DESC
+         ORDER BY COALESCE(order_index, 0) ASC, updated_at DESC
          LIMIT ?3 OFFSET ?4",
             crate::turso_params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
         )
@@ -361,7 +367,8 @@ pub async fn get_content(
             "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, media_id, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
-                image_ads, ai_summary, sections, hide_default_sections, created_at, updated_at
+                image_ads, ai_summary, sections, hide_default_sections, created_at, updated_at,
+                COALESCE(order_index, 0) AS order_index
          FROM content WHERE id = ?1 AND profile_id = ?2",
             crate::turso_params![content_id, profile_id],
         )
@@ -395,13 +402,28 @@ pub async fn create_content(
     };
     let updated_by = data.updated_by.unwrap_or_else(|| author_id.clone());
 
+    let next_order: i64 = {
+        let mut ord_rows = conn
+            .query(
+                "SELECT COALESCE(MAX(COALESCE(order_index, 0)), -1) + 1 FROM content WHERE profile_id = ?1 AND cms_id = ?2",
+                crate::turso_params![profile_id.clone(), data.cms_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(row) = ord_rows.next().await.map_err(|e| e.to_string())? {
+            row.get(0).unwrap_or(0)
+        } else {
+            0
+        }
+    };
+
     conn.execute(
         "INSERT INTO content
            (id, cms_id, category_id, profile_id, user_id, updated_by, media_id, slug, title,
             content, excerpt, hero_image_url, cta_button_url, cta_button_text,
             additional_details, published, hidden, collection_id, hide_author,
-            image_ads, ai_summary, sections, hide_default_sections)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
+            image_ads, ai_summary, sections, hide_default_sections, order_index)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)",
         crate::turso_params![
             id.clone(),
             data.cms_id,
@@ -425,7 +447,8 @@ pub async fn create_content(
             data.image_ads,
             data.ai_summary,
             data.sections.unwrap_or_else(|| "[]".to_string()),
-            data.hide_default_sections.unwrap_or(0)
+            data.hide_default_sections.unwrap_or(0),
+            next_order
         ],
     )
     .await
@@ -607,6 +630,7 @@ fn cms_from_row(row: &crate::db::turso::TursoRow) -> Result<CmsRow, String> {
             .get::<Option<String>>(13)
             .unwrap_or(None)
             .unwrap_or_default(),
+        is_active: row.get::<Option<i64>>(14).unwrap_or(None).unwrap_or(1),
     })
 }
 
@@ -637,7 +661,37 @@ fn content_from_row(row: &crate::db::turso::TursoRow) -> Result<ContentRow, Stri
         hide_default_sections: row.get::<i64>(22).unwrap_or(0),
         created_at: row.get(23).map_err(|e| e.to_string())?,
         updated_at: row.get(24).map_err(|e| e.to_string())?,
+        order_index: row.get::<i64>(25).unwrap_or(0),
     })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReorderContentUpdate {
+    pub id: String,
+    pub order_index: i64,
+}
+
+/// Reorder content items (bulk update order_index)
+#[tauri::command]
+pub async fn reorder_content(
+    updates: Vec<ReorderContentUpdate>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    for item in updates {
+        conn.execute(
+            "UPDATE content SET order_index = ?1 WHERE id = ?2 AND profile_id = ?3",
+            crate::turso_params![item.order_index, item.id, profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
 }
 
 /// Publish a content entry.
@@ -703,10 +757,108 @@ pub async fn archive_content(
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateCollectionData {
     pub title: String,
+    pub slug: Option<String>,
     pub description: Option<String>,
     pub icon: Option<String>,
     pub category_id: Option<String>,
     pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateCollectionData {
+    pub title: String,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub category_id: Option<String>,
+    pub parent_id: Option<String>,
+}
+
+pub(crate) fn slugify_collection(raw: &str) -> String {
+    let cleaned = raw
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+
+    if cleaned.is_empty() {
+        format!(
+            "collection-{}",
+            Uuid::new_v4()
+                .to_string()
+                .replace('-', "")
+                .chars()
+                .take(5)
+                .collect::<String>()
+        )
+    } else {
+        cleaned
+    }
+}
+
+/// Returns `Err` if `slug` is already used by another collection in the profile.
+async fn check_collection_slug_available(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    slug: &str,
+    exclude_id: Option<&str>,
+) -> Result<(), String> {
+    let mut rows = if let Some(eid) = exclude_id {
+        conn.query(
+            "SELECT id FROM collections WHERE (profile_id = ?1 OR profile_id IS NULL) AND LOWER(slug) = LOWER(?2) AND id != ?3 LIMIT 1",
+            crate::turso_params![profile_id, slug, eid],
+        )
+        .await
+    } else {
+        conn.query(
+            "SELECT id FROM collections WHERE (profile_id = ?1 OR profile_id IS NULL) AND LOWER(slug) = LOWER(?2) LIMIT 1",
+            crate::turso_params![profile_id, slug],
+        )
+        .await
+    }
+    .map_err(|e| format!("Failed checking collection slug uniqueness: {e}"))?;
+
+    if rows.next().await.map_err(|e| e.to_string())?.is_some() {
+        return Err(format!("Slug '{}' is already in use by another collection.", slug));
+    }
+    Ok(())
+}
+
+/// Ensures a collection slug is unique within the given profile (matching `idx_collections_profile_slug`).
+pub(crate) async fn ensure_unique_collection_slug(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    base_slug: &str,
+    exclude_id: Option<&str>,
+) -> Result<String, String> {
+    let clean_base = slugify_collection(base_slug);
+    let mut candidate = clean_base.clone();
+
+    for attempt in 1..=25u32 {
+        if check_collection_slug_available(conn, profile_id, &candidate, exclude_id)
+            .await
+            .is_ok()
+        {
+            return Ok(candidate);
+        }
+
+        candidate = format!("{}-{}", clean_base, attempt + 1);
+    }
+
+    Ok(format!(
+        "{}-{}",
+        clean_base,
+        Uuid::new_v4()
+            .to_string()
+            .replace('-', "")
+            .chars()
+            .take(5)
+            .collect::<String>()
+    ))
 }
 
 #[tauri::command]
@@ -729,32 +881,107 @@ pub async fn create_collection(
             .take(12)
             .collect::<String>()
     );
-    let slug = data
-        .title
-        .to_lowercase()
-        .trim()
-        .replace(|c: char| !c.is_alphanumeric(), "-");
+    let explicit_slug = data
+        .slug
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let slug = if let Some(s) = explicit_slug {
+        let cleaned = slugify_collection(s);
+        check_collection_slug_available(&conn, &profile_id, &cleaned, None).await?;
+        cleaned
+    } else {
+        ensure_unique_collection_slug(&conn, &profile_id, &data.title, None).await?
+    };
 
     let clean_category = data.category_id.filter(|s| !s.is_empty());
     let clean_parent = data.parent_id.filter(|s| !s.is_empty());
 
+    let next_order: i64 = {
+        let mut ord_rows = conn
+            .query(
+                "SELECT COALESCE(MAX(COALESCE(order_index, sort_order, 0)), -1) + 1 FROM collections WHERE profile_id = ?1",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(row) = ord_rows.next().await.map_err(|e| e.to_string())? {
+            row.get(0).unwrap_or(0)
+        } else {
+            0
+        }
+    };
+
     conn.execute(
-        "INSERT INTO collections (id, profile_id, title, slug, description, icon, category_id, parent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO collections (id, profile_id, title, slug, description, icon, category_id, parent_id, sort_order, order_index) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
         crate::turso_params![
             id.clone(),
             profile_id,
             data.title.clone(),
-            slug,
+            slug.clone(),
             data.description.clone(),
             data.icon.clone(),
             clean_category,
-            clean_parent
+            clean_parent,
+            next_order
         ]
     ).await.map_err(|e| e.to_string())?;
 
     Ok(serde_json::json!({
         "id": id,
         "title": data.title,
+        "slug": slug,
+        "icon": data.icon,
+        "order_index": next_order
+    }))
+}
+
+#[tauri::command]
+pub async fn update_collection(
+    collection_id: String,
+    data: UpdateCollectionData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let raw_slug = data
+        .slug
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Slug is required.".to_string())?;
+    let slug = slugify_collection(raw_slug);
+    check_collection_slug_available(&conn, &profile_id, &slug, Some(&collection_id)).await?;
+
+    let clean_category = data.category_id.filter(|s| !s.is_empty());
+    let clean_parent = data
+        .parent_id
+        .filter(|s| !s.is_empty() && s != &collection_id);
+
+    conn.execute(
+        "UPDATE collections SET title = ?1, slug = ?2, description = ?3, icon = ?4, category_id = ?5, parent_id = ?6, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?7 AND profile_id = ?8",
+        crate::turso_params![
+            data.title.clone(),
+            slug.clone(),
+            data.description.clone(),
+            data.icon.clone(),
+            clean_category,
+            clean_parent,
+            collection_id.clone(),
+            profile_id
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(serde_json::json!({
+        "id": collection_id,
+        "title": data.title,
+        "slug": slug,
         "icon": data.icon
     }))
 }
@@ -769,7 +996,7 @@ pub async fn list_collections(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE profile_id = ?1 ORDER BY sort_order ASC, created_at DESC").await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default, COALESCE(order_index, sort_order, 0) AS order_index FROM collections WHERE profile_id = ?1 ORDER BY COALESCE(order_index, sort_order, 0) ASC, created_at DESC").await.map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query(crate::turso_params![profile_id])
         .await
@@ -784,6 +1011,7 @@ pub async fn list_collections(
         let parent_id: Option<String> = row.get(4).ok();
         let slug: Option<String> = row.get(5).ok();
         let category_id: Option<String> = row.get(7).ok();
+        let order_index: i64 = row.get(9).unwrap_or(0);
 
         collections.push(serde_json::json!({
             "id": id,
@@ -792,11 +1020,42 @@ pub async fn list_collections(
             "description": description,
             "parent_id": parent_id,
             "slug": slug,
-            "category_id": category_id
+            "category_id": category_id,
+            "order_index": order_index
         }));
     }
 
     Ok(serde_json::Value::Array(collections))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReorderCollectionUpdate {
+    pub id: String,
+    pub order_index: i64,
+}
+
+/// Reorder collections (bulk update order_index and sort_order)
+#[tauri::command]
+pub async fn reorder_collections(
+    updates: Vec<ReorderCollectionUpdate>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    for item in updates {
+        conn.execute(
+            "UPDATE collections SET order_index = ?1, sort_order = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?2 AND profile_id = ?3",
+            crate::turso_params![item.order_index, item.id, profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
 }
 
 #[tauri::command]

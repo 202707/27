@@ -327,6 +327,204 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         cms_slug: None,
         required_tools: &["component_list"],
     },
+    BuiltinSeed {
+        id: "cmd_crm_overview",
+        name: "CRM Today & Overview",
+        slash: "/crm",
+        description: "Review contacts, open deals, due follow-ups, and stale items",
+        prompt_template: Some("/crm "),
+        domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["crm_search_contacts", "crm_list_deals", "crm_list_tasks", "crm_list_stale"],
+    },
+    BuiltinSeed {
+        id: "cmd_crm_followups",
+        name: "Due Follow-ups & Nudges",
+        slash: "/followups",
+        description: "Review due/overdue tasks and silent leads, and save follow-up drafts",
+        prompt_template: Some("/followups "),
+        domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["crm_list_tasks", "crm_list_stale", "crm_draft_followup"],
+    },
+    BuiltinSeed {
+        id: "cmd_crm_pipeline",
+        name: "CRM Pipeline Review",
+        slash: "/pipeline",
+        description: "Inspect deals, pipeline stages, and propose stage updates",
+        prompt_template: Some("/pipeline "),
+        domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["crm_list_deals", "crm_get_deal", "crm_list_stages", "crm_update_deal_stage"],
+    },
+    BuiltinSeed {
+        id: "cmd_crm_brief",
+        name: "Client & Contact Brief",
+        slash: "/brief",
+        description: "Compile a concise contact brief with deals, billing, and thread history",
+        prompt_template: Some("/brief "),
+        domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["crm_search_contacts", "crm_get_contact", "crm_get_client_billing", "crm_add_note"],
+    },
+    BuiltinSeed {
+        id: "cmd_crm_chase",
+        name: "Chase Unpaid Invoices",
+        slash: "/chase",
+        description: "Find unpaid/overdue client invoices and save payment reminder drafts",
+        prompt_template: Some("/chase "),
+        domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["crm_search_contacts", "crm_get_client_billing", "crm_draft_payment_chase"],
+    },
+    BuiltinSeed {
+        id: "cmd_inbox_today",
+        name: "Inbox Digest",
+        slash: "/inbox",
+        description: "Summarize unread Primary mail, needs_reply threads, held items, and agent drafts",
+        prompt_template: Some("/inbox "),
+        domain_tags: &["inbox"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["inbox_tool_get_digest", "inbox_tool_list_mailboxes", "inbox_tool_list_held"],
+    },
+    BuiltinSeed {
+        id: "cmd_inbox_triage",
+        name: "Triage Inbox",
+        slash: "/triage",
+        description: "Classify, summarise, and organize recent unlabelled Inbox threads",
+        prompt_template: Some("/triage "),
+        domain_tags: &["inbox"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_set_category", "inbox_tool_set_state", "inbox_tool_add_label", "inbox_tool_save_summary", "inbox_tool_archive"],
+    },
+    BuiltinSeed {
+        id: "cmd_inbox_reply",
+        name: "Draft Reply",
+        slash: "/reply",
+        description: "Inspect a thread with CRM/billing context and save an agent draft reply",
+        prompt_template: Some("/reply "),
+        domain_tags: &["inbox"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_draft_reply", "crm_get_contact", "crm_get_client_billing"],
+    },
+    BuiltinSeed {
+        id: "cmd_inbox_drafts",
+        name: "Review Drafts",
+        slash: "/drafts",
+        description: "Review pending agent drafts and propose sends for Reply Zero approval",
+        prompt_template: Some("/drafts "),
+        domain_tags: &["inbox"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["inbox_tool_list_drafts", "inbox_tool_propose_send"],
+    },
+    BuiltinSeed {
+        id: "cmd_inbox_otp",
+        name: "Extract OTP Code",
+        slash: "/otp",
+        description: "Search verification emails and extract the latest OTP/PIN code",
+        prompt_template: Some("/otp "),
+        domain_tags: &["inbox"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["inbox_tool_search_threads", "inbox_tool_extract_verification_code"],
+    },
+    BuiltinSeed {
+        id: "cmd_inbox_rules",
+        name: "Inbox Rules",
+        slash: "/inbox-rules",
+        description: "Inspect or create plain-English Inbox triage and sender rules",
+        prompt_template: Some("/inbox-rules "),
+        domain_tags: &["inbox"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["inbox_tool_list_rules", "inbox_tool_create_rule", "inbox_tool_add_address_rule"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_today",
+        name: "Social Digest",
+        slash: "/social",
+        description: "Social digest: pending drafts, unread DMs/comments/reviews, upcoming schedule, and 7d highlights",
+        prompt_template: Some("/social "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["social_tool_get_digest", "social_tool_list_accounts"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_post",
+        name: "Draft Social Post",
+        slash: "/post",
+        description: "Draft a brand-voiced post or cross-platform post group (pending approval)",
+        prompt_template: Some("/post "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["social_tool_list_accounts", "social_tool_create_post_draft"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_repurpose",
+        name: "Repurpose to Social",
+        slash: "/repurpose",
+        description: "Turn a CMS article, shop item, or product into platform-native social drafts",
+        prompt_template: Some("/repurpose "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["content_list", "content_get", "social_tool_list_accounts", "social_tool_repurpose"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_inbox",
+        name: "Triage Social Inbox",
+        slash: "/social-inbox",
+        description: "Triage unread social DMs, comments, and GBP reviews and save pending reply drafts",
+        prompt_template: Some("/social-inbox "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["social_tool_list_conversations", "social_tool_get_conversation", "social_tool_save_reply_draft", "social_tool_link_crm_contact", "social_tool_tag_conversation"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_reply",
+        name: "Draft Social Reply",
+        slash: "/social-reply",
+        description: "Draft a grounded social reply for a DM, comment, or Google Business review",
+        prompt_template: Some("/social-reply "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["social_tool_get_conversation", "crm_get_contact", "social_tool_save_reply_draft"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_analytics",
+        name: "Social Analytics & Strategy",
+        slash: "/social-analytics",
+        description: "Analyze social performance, queue slots, and recommend next week's content mix",
+        prompt_template: Some("/social-analytics "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["social_tool_get_analytics", "social_tool_list_queue"],
+    },
+    BuiltinSeed {
+        id: "cmd_social_competitors",
+        name: "Analyze Social Competitors",
+        slash: "/competitors",
+        description: "Analyze tracked competitor hooks/CTAs and draft original inspired posts",
+        prompt_template: Some("/competitors "),
+        domain_tags: &["social"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["social_tool_list_competitors", "social_tool_analyze_competitor", "social_tool_create_post_draft"],
+    },
 ];
 
 async fn ensure_agent_commands_cms_columns(conn: &TursoConn) {
@@ -434,8 +632,11 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
                    COALESCE(MAX(CASE WHEN slash = '/draft-post' OR name LIKE '%CMS%' THEN 1 ELSE 0 END), 0), \
                    COALESCE(MAX(CASE WHEN id = 'cmd_draft_post' AND (cms_id IS NULL OR cms_slug IS NULL) THEN 1 ELSE 0 END), 0), \
                    COALESCE(MAX(CASE WHEN id = 'cmd_create_component' AND required_tools NOT LIKE '%page_get_section_schema%' THEN 1 ELSE 0 END), 0), \
-                   COALESCE(MAX(CASE WHEN id = 'cmd_update_page' AND required_tools NOT LIKE '%page_get%' THEN 1 ELSE 0 END), 0) \
-                   FROM agent_commands WHERE profile_id = ?1 AND is_builtin = 1";
+                   COALESCE(MAX(CASE WHEN id = 'cmd_update_page' AND required_tools NOT LIKE '%page_get%' THEN 1 ELSE 0 END), 0), \
+                   COALESCE(SUM(CASE WHEN id IN ('cmd_crm_overview', 'cmd_crm_followups', 'cmd_crm_pipeline', 'cmd_crm_brief', 'cmd_crm_chase') THEN 1 ELSE 0 END), 0), \
+                   COALESCE(SUM(CASE WHEN id IN ('cmd_inbox_today', 'cmd_inbox_triage', 'cmd_inbox_reply', 'cmd_inbox_drafts', 'cmd_inbox_otp', 'cmd_inbox_rules') THEN 1 ELSE 0 END), 0), \
+                   COALESCE(SUM(CASE WHEN id IN ('cmd_social_today', 'cmd_social_post', 'cmd_social_repurpose', 'cmd_social_inbox', 'cmd_social_reply', 'cmd_social_analytics', 'cmd_social_competitors') THEN 1 ELSE 0 END), 0) \
+                   FROM agent_commands WHERE (profile_id = ?1 OR is_builtin = 1) AND is_builtin = 1";
     if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
         if let Ok(Some(row)) = rows.next().await {
             let count: i64 = row.get(0).unwrap_or(0);
@@ -443,11 +644,17 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
             let missing_cms: i64 = row.get(2).unwrap_or(0);
             let stale_comp: i64 = row.get(3).unwrap_or(0);
             let stale_upd: i64 = row.get(4).unwrap_or(0);
+            let crm_new_count: i64 = row.get(5).unwrap_or(0);
+            let inbox_new_count: i64 = row.get(6).unwrap_or(0);
+            let social_new_count: i64 = row.get(7).unwrap_or(0);
             if count >= BUILTIN_COMMANDS.len() as i64
                 && has_legacy == 0
                 && missing_cms == 0
                 && stale_comp == 0
                 && stale_upd == 0
+                && crm_new_count == 5
+                && inbox_new_count == 6
+                && social_new_count == 7
             {
                 return Ok(());
             }

@@ -285,7 +285,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     occurred_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     -- P0-1: agent retries use INSERT OR IGNORE on this key to prevent duplicate activities
-    idempotency_key TEXT
+    idempotency_key TEXT,
+    source_thread_id TEXT
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_contact  ON crm_activities (contact_id, occurred_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_profile  ON crm_activities (profile_id, occurred_at DESC)"#,
@@ -293,6 +294,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_type     ON crm_activities (profile_id, type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_approval ON crm_activities (profile_id, approval_status)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_contact_time ON crm_activities (contact_id, occurred_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_thread   ON crm_activities (profile_id, source_thread_id) WHERE source_thread_id IS NOT NULL"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_activities_idem ON crm_activities (idempotency_key) WHERE idempotency_key IS NOT NULL"#,
     r#"CREATE TABLE IF NOT EXISTS crm_tasks (
     id TEXT PRIMARY KEY,
@@ -624,6 +626,14 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_segments_profile ON crm_segments (profile_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS crm_config (
+    id          TEXT PRIMARY KEY,
+    profile_id  TEXT NOT NULL,
+    config_key  TEXT NOT NULL,
+    config_val  TEXT NOT NULL DEFAULT '{}',
+    updated_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_config_profile_key ON crm_config (profile_id, config_key)"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_after_contact_insert
    AFTER INSERT ON crm_contacts
    BEGIN

@@ -141,8 +141,10 @@ pub const INBOX_SCHEMA: &[&str] = &[
                       CHECK (screen_status IN ('unscreened', 'clean', 'suspicious', 'blocked')),
   is_read             INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
   has_attachments     INTEGER NOT NULL DEFAULT 0 CHECK (has_attachments IN (0, 1)),
+  contact_id          TEXT,
   received_at         INTEGER NOT NULL,
   created_at          INTEGER NOT NULL,
+  updated_at          INTEGER,
   UNIQUE (source_mailbox_id, provider_message_id),
   CHECK ((direction = 'in') = (author = 'external')),
   CHECK ((direction = 'in') = (send_status IS NULL)),
@@ -176,6 +178,9 @@ pub const INBOX_SCHEMA: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_inbox_messages_held
   ON inbox_messages (profile_id, received_at)
   WHERE screen_status IN ('suspicious', 'blocked')"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_inbox_messages_contact
+  ON inbox_messages (profile_id, contact_id)
+  WHERE contact_id IS NOT NULL"#,
 
     // ── inbox_attachments ─────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS inbox_attachments (
@@ -193,6 +198,7 @@ pub const INBOX_SCHEMA: &[&str] = &[
   r2_key                 TEXT,
   provider_attachment_id TEXT,
   created_at             INTEGER NOT NULL,
+  updated_at             INTEGER,
   CHECK (storage <> 'r2' OR r2_key IS NOT NULL),
   CHECK (storage <> 'provider' OR provider_attachment_id IS NOT NULL)
 )"#,
@@ -271,12 +277,12 @@ pub const MIGRATIONS_SQL: &[Migration] = &[
     Migration {
         id: "inbox_messages_table_v1",
         table: "inbox_messages",
-        sql: "CREATE TABLE IF NOT EXISTS inbox_messages (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, thread_id TEXT, mailbox_id TEXT NOT NULL, source_mailbox_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, replied_by TEXT, provider_message_id TEXT NOT NULL, message_id_header TEXT, in_reply_to TEXT, references_header TEXT, direction TEXT NOT NULL CHECK (direction IN ('in', 'out')), author TEXT NOT NULL DEFAULT 'external' CHECK (author IN ('external', 'human', 'agent', 'rule')), from_addr TEXT NOT NULL, from_name TEXT, to_addrs TEXT NOT NULL, cc_addrs TEXT, subject TEXT, snippet TEXT, body_text TEXT, body_html TEXT, body_status TEXT NOT NULL DEFAULT 'pending', raw_r2_key TEXT, send_status TEXT, send_after INTEGER, send_error TEXT, screen_status TEXT NOT NULL DEFAULT 'unscreened', is_read INTEGER NOT NULL DEFAULT 0, has_attachments INTEGER NOT NULL DEFAULT 0, received_at INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (source_mailbox_id, provider_message_id))",
+        sql: "CREATE TABLE IF NOT EXISTS inbox_messages (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, thread_id TEXT, mailbox_id TEXT NOT NULL, source_mailbox_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, replied_by TEXT, provider_message_id TEXT NOT NULL, message_id_header TEXT, in_reply_to TEXT, references_header TEXT, direction TEXT NOT NULL CHECK (direction IN ('in', 'out')), author TEXT NOT NULL DEFAULT 'external' CHECK (author IN ('external', 'human', 'agent', 'rule')), from_addr TEXT NOT NULL, from_name TEXT, to_addrs TEXT NOT NULL, cc_addrs TEXT, subject TEXT, snippet TEXT, body_text TEXT, body_html TEXT, body_status TEXT NOT NULL DEFAULT 'pending', raw_r2_key TEXT, send_status TEXT, send_after INTEGER, send_error TEXT, screen_status TEXT NOT NULL DEFAULT 'unscreened', is_read INTEGER NOT NULL DEFAULT 0, has_attachments INTEGER NOT NULL DEFAULT 0, contact_id TEXT, received_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER, UNIQUE (source_mailbox_id, provider_message_id))",
     },
     Migration {
         id: "inbox_attachments_table_v1",
         table: "inbox_attachments",
-        sql: "CREATE TABLE IF NOT EXISTS inbox_attachments (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, message_id TEXT NOT NULL, filename TEXT NOT NULL, content_type TEXT, size_bytes INTEGER NOT NULL DEFAULT 0, content_id TEXT, is_inline INTEGER NOT NULL DEFAULT 0, storage TEXT NOT NULL, r2_key TEXT, provider_attachment_id TEXT, created_at INTEGER NOT NULL)",
+        sql: "CREATE TABLE IF NOT EXISTS inbox_attachments (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, message_id TEXT NOT NULL, filename TEXT NOT NULL, content_type TEXT, size_bytes INTEGER NOT NULL DEFAULT 0, content_id TEXT, is_inline INTEGER NOT NULL DEFAULT 0, storage TEXT NOT NULL, r2_key TEXT, provider_attachment_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER)",
     },
     Migration {
         id: "inbox_rules_table_v1",

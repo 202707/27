@@ -10,6 +10,7 @@ pub mod composio_integration;
 pub mod connections;
 pub mod content;
 pub mod crm;
+pub mod crm_agent;
 pub mod deploy;
 pub mod domains;
 pub mod email_tracking;

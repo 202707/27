@@ -650,6 +650,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     email_from TEXT,
     email_to TEXT,
 
+    updated_by TEXT,
     received_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -1064,6 +1065,7 @@ FROM social_accounts sa
 LEFT JOIN social_analytics san ON san.account_id = sa.id
 WHERE sa.is_active = 1
 GROUP BY sa.profile_id;"#,
+    r#"DROP VIEW IF EXISTS social_posts_analytics_view;"#,
     r#"CREATE VIEW IF NOT EXISTS social_posts_analytics_view AS
 SELECT
   sp.profile_id,
@@ -1108,9 +1110,21 @@ SELECT
   ) AS top_platform_by_engagement,
   -- AI label breakdown (JSON object: {"promotional":12,"educational":8,...})
   -- Only counts rows where ai_labeled = 1
-  json_group_object(
-    COALESCE(sp.ai_label, 'unlabeled'),
-    COUNT(CASE WHEN sp.ai_labeled = 1 THEN 1 ELSE NULL END)
+  COALESCE(
+    (
+      SELECT json_group_object(label_key, label_cnt)
+      FROM (
+        SELECT COALESCE(sp4.ai_label, 'unlabeled') AS label_key,
+               COUNT(*) AS label_cnt
+        FROM social_posts sp4
+        WHERE sp4.profile_id = sp.profile_id
+          AND sp4.status = 'published'
+          AND sp4.published_at >= strftime('%s','now') - 2592000
+          AND sp4.ai_labeled = 1
+        GROUP BY label_key
+      )
+    ),
+    '{}'
   ) AS ai_label_breakdown,
   MIN(sp.published_at) AS first_post_at_30d,
   MAX(sp.published_at) AS last_post_at_30d

@@ -239,10 +239,32 @@ fn extract_target_column(sql: &str) -> Option<&str> {
     None
 }
 
+/// Run all migrations across every app version bucket (used for fresh provision & manual repair).
 pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
-    let conn = db.conn()?;
+    let all_migrations = crate::db::schema_version::all_migrations();
+    run_migrations_list(db, &all_migrations).await
+}
 
-    let all_migrations = crate::db::schema_version::CORE_MIGRATIONS;
+/// Run only migrations strictly newer than `from_db_version` up to `SCHEMA_VERSION`.
+pub async fn run_versioned_migrations(
+    db: &UserDb,
+    from_db_version: Option<&str>,
+) -> Result<(usize, usize)> {
+    let pending = crate::db::schema_version::migrations_for_upgrade(
+        from_db_version,
+        crate::db::schema_version::SCHEMA_VERSION,
+    );
+    if pending.is_empty() {
+        return Ok((0, 0));
+    }
+    run_migrations_list(db, &pending).await
+}
+
+async fn run_migrations_list(
+    db: &UserDb,
+    all_migrations: &[&crate::db::schema::Migration],
+) -> Result<(usize, usize)> {
+    let conn = db.conn()?;
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS _schema_migrations (
@@ -296,7 +318,8 @@ pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
 
         let sql_upper = m.sql.trim().to_uppercase();
         let is_create_table = sql_upper.starts_with("CREATE TABLE");
-        let is_create_index = sql_upper.starts_with("CREATE INDEX");
+        let is_create_index =
+            sql_upper.starts_with("CREATE INDEX") || sql_upper.starts_with("CREATE UNIQUE INDEX");
 
         if is_create_table || is_create_index {
             // Execute CREATE TABLE / CREATE INDEX directly
@@ -517,8 +540,14 @@ pub const SCHEMA_SQL: &[&str] = &[
     refresh_token TEXT,      -- OAuth Refresh Token / OAuth Token Secret (OAuth 1.0a)
     token_expires_at INTEGER,-- Unix timestamp (NULL = non-expiring key)
 
-    -- For services that use a workspace/profile concept (e.g. Zernio profile _id)
+    -- For services that use a workspace/profile concept (e.g. Zernio profile _id or Composio auth_config_id)
     external_profile_id TEXT,
+    -- Parent connection ID (e.g. Composio API key connection that owns this synced child connection)
+    parent_id TEXT REFERENCES connections(id) ON DELETE CASCADE,
+    -- Provider-side connected account & user IDs (mirrors social_account_connections)
+    external_account_id TEXT,
+    external_user_id TEXT,
+    is_primary INTEGER NOT NULL DEFAULT 0,
 
     url TEXT,
     username TEXT,
@@ -552,6 +581,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_connections_profile     ON connections (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_connections_service     ON connections (profile_id, service)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_connections_name ON connections (profile_id, name)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_connections_parent      ON connections (profile_id, parent_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_connections_ext_account ON connections (profile_id, provider, service, external_account_id)"#,
     // ── settings (userDB-only) ────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS settings (
     id TEXT PRIMARY KEY,

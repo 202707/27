@@ -8,6 +8,8 @@ import { svg as tiktokSvg } from "thesvg/tiktok";
 import { svg as youtubeSvg } from "thesvg/youtube";
 import { svg as pinterestSvg } from "thesvg/pinterest";
 import { svg as redditSvg } from "thesvg/reddit";
+import { svg as whatsappSvg } from "thesvg/whatsapp";
+import googleBusinessLogo from "~/assets/google-business.svg?raw";
 
 const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const PLATFORM_ICONS: Record<string, string> = {
@@ -15,7 +17,8 @@ const PLATFORM_ICONS: Record<string, string> = {
   x: wrapIcon(xFormerlyTwitterSvg),
   instagram: wrapIcon(instagramSvg),
   facebook: wrapIcon(facebookSvg),
-  googlebusiness: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>`,
+  googlebusiness: wrapIcon(googleBusinessLogo),
+  whatsapp: wrapIcon(whatsappSvg),
   linkedin: wrapIcon(linkedinSvg),
   tiktok: wrapIcon(tiktokSvg),
   youtube: wrapIcon(youtubeSvg),

@@ -7,6 +7,12 @@ import { SocialContext } from "../layout";
 import { SocialInboxSidebar } from "~/components/social/InboxSidebar";
 import { SocialInboxThread, type SocialMessage } from "~/components/social/InboxThread";
 import { SocialInboxContactDetails } from "~/components/social/InboxContactDetails";
+import {
+  socialApproveReplyDraft,
+  socialDraftReplyWithAgent,
+  socialRejectReplyDraft,
+  socialRunTriageNow,
+} from "~/lib/ipc";
 
 import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
 import { svg as instagramSvg } from "thesvg/instagram";
@@ -19,7 +25,9 @@ import { svg as threadsSvg } from "thesvg/threads";
 import { svg as redditSvg } from "thesvg/reddit";
 import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
+import { svg as whatsappSvg } from "thesvg/whatsapp";
 import zernioLogo from "~/assets/zernio.svg?raw";
+import googleBusinessLogo from "~/assets/google-business.svg?raw";
 
 const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
@@ -28,6 +36,7 @@ const PLATFORM_ICONS: Record<string, string> = {
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
   pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
   bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
+  googlebusiness: wrapIcon(googleBusinessLogo), whatsapp: wrapIcon(whatsappSvg),
   default: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
 };
 
@@ -69,6 +78,7 @@ export default component$(() => {
   const showDetails = useSignal(false);
   const isLoadingMessages = useSignal(false);
   const syncingMessages = useSignal(false);
+  const draftingAiReply = useSignal(false);
 
   const filteredConversations = socialStore.inboxConversations.filter(c => {
     if (selectedAccountId.value) {
@@ -208,7 +218,13 @@ export default component$(() => {
           senderName: m.senderUsername || m.senderDisplayName || "Unknown",
           text: m.content || "",
           timestamp: m.receivedAt ? new Date(m.receivedAt * 1000).toISOString() : new Date().toISOString(),
-          isOwn: m.isOwn
+          isOwn: m.isOwn,
+          rating: m.rating ?? null,
+          reviewTitle: m.reviewTitle ?? null,
+          messageType: m.messageType || "dm",
+          agentDraft: m.agentDraft ?? null,
+          agentSentiment: m.agentSentiment ?? null,
+          approvalStatus: m.approvalStatus || "auto_sent",
         }));
         if (selectedId.value === id) {
           activeMessages.value = msgs;
@@ -250,7 +266,13 @@ export default component$(() => {
           senderName: m.senderUsername || m.senderDisplayName || "Unknown",
           text: m.content || "",
           timestamp: m.receivedAt ? new Date(m.receivedAt * 1000).toISOString() : new Date().toISOString(),
-          isOwn: m.isOwn
+          isOwn: m.isOwn,
+          rating: m.rating ?? null,
+          reviewTitle: m.reviewTitle ?? null,
+          messageType: m.messageType || "dm",
+          agentDraft: m.agentDraft ?? null,
+          agentSentiment: m.agentSentiment ?? null,
+          approvalStatus: m.approvalStatus || "auto_sent",
         }));
         if (selectedId.value === id) {
           activeMessages.value = msgs;
@@ -293,6 +315,43 @@ export default component$(() => {
       console.error("Failed to send message:", e);
       // Remove optimistic message on fail
       activeMessages.value = activeMessages.value.filter(m => m.id !== tempId);
+    }
+  });
+
+  const handleDraftAiReply = $(async () => {
+    if (!selectedContact) return;
+    draftingAiReply.value = true;
+    try {
+      await socialDraftReplyWithAgent(selectedContact.id);
+      await handleRefreshThread();
+    } catch (e: any) {
+      alert("Failed to draft AI reply: " + String(e));
+    } finally {
+      draftingAiReply.value = false;
+    }
+  });
+
+  const handleApproveAiDraft = $(async (messageId: string, editedText: string) => {
+    try {
+      await socialApproveReplyDraft(messageId, editedText);
+      await handleRefreshThread();
+    } catch (e: any) {
+      alert("Failed to send approved reply: " + String(e));
+    }
+  });
+
+  const handleRejectAiDraft = $(async (messageId: string) => {
+    await socialRejectReplyDraft(messageId);
+    await handleRefreshThread();
+  });
+
+  const handleMatchCrm = $(async () => {
+    if (!selectedContact) return;
+    try {
+      await socialRunTriageNow(selectedContact.id);
+      await fetchConversations();
+    } catch (e: any) {
+      alert("CRM match check failed: " + String(e));
     }
   });
 
@@ -378,7 +437,11 @@ export default component$(() => {
                     onBack$={$(() => { selectedId.value = null; })}
                     onSendMessage$={handleSendMessage}
                     onRefresh$={handleRefreshThread}
+                    onDraftAiReply$={handleDraftAiReply}
+                    onApproveAiDraft$={handleApproveAiDraft}
+                    onRejectAiDraft$={handleRejectAiDraft}
                     isRefreshing={syncingMessages.value}
+                    draftingAi={draftingAiReply.value}
                   />
                 </div>
 
@@ -387,6 +450,7 @@ export default component$(() => {
                   <SocialInboxContactDetails
                     conversation={selectedContact}
                     onClose$={$(() => { showDetails.value = false; })}
+                    onMatchCrm$={handleMatchCrm}
                   />
                 </div>
               </>

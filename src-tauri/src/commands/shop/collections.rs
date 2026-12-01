@@ -116,10 +116,11 @@ pub async fn shop_create_collection(
         .unwrap_or_default()
         .as_micros();
     let id = format!("col-{}", ts);
-    let slug = data
+    let raw_slug = data
         .slug
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| make_slug(&data.name));
+    let slug = crate::commands::content::ensure_unique_collection_slug(&conn, &profile_id, &raw_slug, None).await?;
     let is_default = data.is_default.unwrap_or(0);
 
     if is_default == 1 {

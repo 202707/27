@@ -55,21 +55,43 @@ pub struct InboxMessage {
     pub screen_status: String,
     pub is_read: i64,
     pub has_attachments: i64,
+    pub contact_id: Option<String>,
     pub received_at: i64,
     pub created_at: i64,
 }
 
 #[derive(Debug, Deserialize)]
+pub struct DraftAttachmentInput {
+    pub filename: String,
+    pub url: String,
+    #[serde(alias = "contentType", alias = "mimeType", alias = "mime_type")]
+    pub content_type: Option<String>,
+    #[serde(alias = "sizeBytes")]
+    pub size_bytes: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SaveDraftData {
+    #[serde(alias = "mailboxId")]
     pub mailbox_id: String,
+    #[serde(alias = "toAddrs")]
     pub to_addrs: String,         // JSON array string e.g. '["user@example.com"]'
+    #[serde(alias = "ccAddrs")]
     pub cc_addrs: Option<String>,
     pub subject: Option<String>,
+    #[serde(alias = "bodyText")]
     pub body_text: Option<String>,
+    #[serde(alias = "bodyHtml")]
+    pub body_html: Option<String>,
+    #[serde(alias = "inReplyTo")]
     pub in_reply_to: Option<String>,
+    #[serde(alias = "threadId")]
     pub thread_id: Option<String>,
+    #[serde(alias = "userId")]
     pub user_id: Option<String>,
+    #[serde(alias = "staffId")]
     pub staff_id: Option<String>,
+    pub attachments: Option<Vec<DraftAttachmentInput>>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -107,8 +129,9 @@ fn row_to_message(row: &TursoRow) -> InboxMessage {
         screen_status:         row.get::<String>(28).unwrap_or_else(|_| "unscreened".into()),
         is_read:               row.get::<i64>(29).unwrap_or(0),
         has_attachments:       row.get::<i64>(30).unwrap_or(0),
-        received_at:           row.get::<i64>(31).unwrap_or(0),
-        created_at:            row.get::<i64>(32).unwrap_or(0),
+        contact_id:            row.get::<Option<String>>(31).unwrap_or(None),
+        received_at:           row.get::<i64>(32).unwrap_or(0),
+        created_at:            row.get::<i64>(33).unwrap_or(0),
     }
 }
 
@@ -120,7 +143,7 @@ const SELECT_MESSAGE: &str =
             to_addrs, cc_addrs, subject, snippet,
             body_text, body_html, body_status, raw_r2_key,
             send_status, send_after, send_error,
-            screen_status, is_read, has_attachments, received_at, created_at
+            screen_status, is_read, has_attachments, contact_id, received_at, created_at
      FROM inbox_messages";
 
 // ── inbox_list_messages ───────────────────────────────────────────────────────
@@ -188,23 +211,26 @@ pub async fn inbox_save_draft(
         .take(100)
         .collect();
 
+    let atts = data.attachments.unwrap_or_default();
+    let has_attachments: i64 = if atts.is_empty() { 0 } else { 1 };
+
     conn.execute(
         "INSERT INTO inbox_messages
          (id, profile_id, thread_id, mailbox_id, source_mailbox_id,
           user_id, staff_id, provider_message_id, message_id_header, in_reply_to,
           direction, author, from_addr, to_addrs, cc_addrs, subject, snippet,
-          body_text, body_status, send_status, screen_status,
+          body_text, body_html, body_status, send_status, screen_status,
           is_read, has_attachments, received_at, created_at)
          VALUES
-         (?,?,?,?,?,?,?,?,?,?,'out','human',?,?,?,?,?,?,'ready','draft','clean',1,0,?,?)",
+         (?,?,?,?,?,?,?,?,?,?,'out','human',?,?,?,?,?,?,?,'ready','draft','clean',1,?,?,?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
             data.thread_id,
             data.mailbox_id.clone(),
             data.mailbox_id,
-            data.user_id,
-            data.staff_id,
+            data.user_id.clone(),
+            data.staff_id.clone(),
             id.clone(),       // provider_message_id = id for drafts
             msg_id_header,
             data.in_reply_to,
@@ -214,12 +240,38 @@ pub async fn inbox_save_draft(
             data.subject,
             snippet,
             data.body_text,
+            data.body_html,
+            has_attachments,
             now,
             now
         ],
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    for att in atts {
+        let att_id = uuid::Uuid::new_v4().to_string();
+        let _ = conn
+            .execute(
+                "INSERT INTO inbox_attachments
+                 (id, profile_id, user_id, staff_id, message_id, filename, content_type,
+                  size_bytes, is_inline, storage, r2_key, created_at)
+                 VALUES (?,?,?,?,?,?,?,?,0,'r2',?,?)",
+                crate::turso_params![
+                    att_id,
+                    profile_id.clone(),
+                    data.user_id.clone(),
+                    data.staff_id.clone(),
+                    id.clone(),
+                    att.filename,
+                    att.content_type.unwrap_or_else(|| "application/octet-stream".into()),
+                    att.size_bytes.unwrap_or(0),
+                    att.url,
+                    now
+                ],
+            )
+            .await;
+    }
 
     let sel = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_MESSAGE);
     let mut rows = conn
@@ -275,9 +327,8 @@ pub async fn inbox_update_message_status(
 }
 
 // ── inbox_approve_draft ───────────────────────────────────────────────────────
-// Human approves an agent-proposed draft. Sets send_status='approved'.
-// The caller (UI) then triggers inbox_send to actually dispatch it.
-// Guards: message must be direction='out' AND send_status='draft' AND author='agent'.
+// Human approves an agent-proposed draft (keeping send_status='draft' so CHECK
+// stays valid and immediate inbox_send succeeds, while resolving any linked task).
 
 #[tauri::command]
 pub async fn inbox_approve_draft(
@@ -289,32 +340,41 @@ pub async fn inbox_approve_draft(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let now = Utc::now().timestamp();
-    let updated = conn
-        .execute(
-            "UPDATE inbox_messages SET send_status='approved', updated_at=? \
-             WHERE id=? AND profile_id=? AND direction='out' AND author='agent' \
-             AND send_status IN ('draft','pending_approval')",
-            crate::turso_params![now, message_id.clone(), profile_id.clone()],
-        )
+    let sel = format!(
+        "{} WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND author = 'agent' AND send_status = 'draft' LIMIT 1",
+        SELECT_MESSAGE
+    );
+    let mut rows = conn
+        .query(&sel, crate::turso_params![message_id.clone(), profile_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
+    let msg = match rows.next().await {
+        Ok(Some(row)) => row_to_message(&row),
+        _ => return Err("Draft not found or not in an approvable state (must be agent-authored outbound draft)".into()),
+    };
 
-    if updated == 0 {
-        return Err("Draft not found or not in an approvable state (must be agent-authored, direction=out, status=draft/pending_approval)".into());
-    }
+    let now = Utc::now().timestamp();
+    let _ = conn
+        .execute(
+            "UPDATE inbox_messages SET updated_at = ?1 WHERE id = ?2 AND profile_id = ?3",
+            crate::turso_params![now, message_id.clone(), profile_id.clone()],
+        )
+        .await;
+    let _ = conn
+        .execute(
+            "UPDATE agent_tasks SET status = 'approved', is_read = 1, updated_at = ?1 \
+             WHERE profile_id = ?2 AND agent_id = 'inbox' AND source_id = ?3 AND status = 'awaiting_approval'",
+            crate::turso_params![now, profile_id, message_id],
+        )
+        .await;
 
-    let sel = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_MESSAGE);
-    let mut rows = conn.query(&sel, crate::turso_params![message_id, profile_id]).await
-        .map_err(|e| e.to_string())?;
-    match rows.next().await {
-        Ok(Some(row)) => Ok(row_to_message(&row)),
-        _ => Err("Failed to fetch approved draft".into()),
-    }
+    Ok(msg)
 }
 
 // ── inbox_reject_draft ────────────────────────────────────────────────────────
-// Human rejects an agent-proposed draft. Sets send_status='rejected'.
+// Human rejects an agent-proposed draft: deletes the rejected draft row (since
+// send_status has no 'rejected' enum and 'failed' means delivery failure) and
+// records a 14-day cooldown so auto-draft does not immediately recreate it.
 
 #[tauri::command]
 pub async fn inbox_reject_draft(
@@ -327,30 +387,48 @@ pub async fn inbox_reject_draft(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let sel = format!(
+        "{} WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND author = 'agent' AND send_status = 'draft' LIMIT 1",
+        SELECT_MESSAGE
+    );
+    let mut rows = conn
+        .query(&sel, crate::turso_params![message_id.clone(), profile_id.clone()])
+        .await
+        .map_err(|e| e.to_string())?;
+    let msg = match rows.next().await {
+        Ok(Some(row)) => row_to_message(&row),
+        _ => return Err("Draft not found or not rejectable".into()),
+    };
+
     let now = Utc::now().timestamp();
     let err_note = reason.unwrap_or_else(|| "Rejected by human".into());
 
-    let updated = conn
-        .execute(
-            "UPDATE inbox_messages SET send_status='rejected', send_error=?, updated_at=? \
-             WHERE id=? AND profile_id=? AND direction='out' AND author='agent' \
-             AND send_status IN ('draft','pending_approval','approved')",
-            crate::turso_params![err_note, now, message_id.clone(), profile_id.clone()],
+    conn.execute(
+        "DELETE FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND author = 'agent' AND send_status = 'draft'",
+        crate::turso_params![message_id.clone(), profile_id.clone()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if let Some(ref tid) = msg.thread_id {
+        let _ = crate::commands::agents::tools::crm::record_rejection_cooldown(
+            &conn,
+            &profile_id,
+            &format!("inbox_draft_reject:{tid}"),
+            14,
         )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if updated == 0 {
-        return Err("Draft not found or not rejectable".into());
+        .await;
     }
 
-    let sel = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_MESSAGE);
-    let mut rows = conn.query(&sel, crate::turso_params![message_id, profile_id]).await
-        .map_err(|e| e.to_string())?;
-    match rows.next().await {
-        Ok(Some(row)) => Ok(row_to_message(&row)),
-        _ => Err("Failed to fetch rejected draft".into()),
-    }
+    let _ = conn
+        .execute(
+            "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, updated_at = ?2 \
+             WHERE profile_id = ?3 AND agent_id = 'inbox' AND source_id = ?4 AND status = 'awaiting_approval'",
+            crate::turso_params![err_note, now, profile_id, message_id],
+        )
+        .await;
+
+    Ok(msg)
 }
 
 // ── inbox_schedule_send ───────────────────────────────────────────────────────

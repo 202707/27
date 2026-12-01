@@ -1,6 +1,18 @@
-import { component$, useStylesScoped$, useContext } from "@builder.io/qwik";
+// Social Overview + Unified AI Review Queue (Post Drafts, Reply Drafts, CRM/Automation Proposals).
+import { $, component$, useContext, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead, Link } from "@builder.io/qwik-city";
 import { SocialContext } from "./layout";
+import {
+  socialApprovePostDraft,
+  socialApproveReplyDraft,
+  socialGetToday,
+  socialRejectPostDraft,
+  socialRejectReplyDraft,
+  socialResolveApproval,
+  socialRunTriageNow,
+  socialSetAgentConfig,
+} from "~/lib/ipc";
+import type { SocialTodayPayload } from "~/lib/types";
 import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
 import { svg as instagramSvg } from "thesvg/instagram";
 import { svg as facebookSvg } from "thesvg/facebook";
@@ -12,13 +24,15 @@ import { svg as threadsSvg } from "thesvg/threads";
 import { svg as redditSvg } from "thesvg/reddit";
 import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
+import { svg as whatsappSvg } from "thesvg/whatsapp";
+import googleBusinessLogo from "~/assets/google-business.svg?raw";
 
 const STYLES = `
   .account-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: 1rem;
-    margin-top: 1.5rem;
+    margin-top: 1rem;
   }
   .account-card {
     background: var(--surface-2);
@@ -51,63 +65,11 @@ const STYLES = `
   .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
   .status-dot.connected { background: #22c55e; }
   .status-dot.disconnected { background: #ef4444; }
-  .account-stats {
-    display: flex; gap: 1rem;
-  }
+  .account-stats { display: flex; gap: 1rem; }
   .account-stat { flex: 1; }
   .account-stat-value { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
   .account-stat-label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
   .account-actions { display: flex; gap: 0.5rem; margin-top: auto; }
-  .btn-sm {
-    padding: 0 1rem;
-    height: 2.625rem;
-    border-radius: 0.375rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 150ms ease, opacity 150ms ease;
-    text-decoration: none;
-    flex: 1;
-    box-sizing: border-box;
-  }
-  .btn-primary { 
-    background: var(--button-primary-bg); 
-    color: var(--button-primary-text); 
-    border: none; 
-  }
-  .btn-primary:hover { opacity: 0.88; }
-  .btn-ghost { 
-    background: transparent; 
-    color: var(--text-primary); 
-    border: 1px solid var(--border); 
-  }
-  .btn-ghost:hover { background: var(--surface-3); }
-  .btn-danger { background: #fee2e2; color: #991b1b; }
-  .empty-state {
-    text-align: center;
-    padding: 4rem 2rem;
-    color: var(--text-secondary);
-  }
-  .empty-icon { font-size: 3rem; margin-bottom: 1rem; }
-  .empty-title { font-size: 1.1rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.5rem; }
-  .section-title { font-size: 1rem; font-weight: 600; color: var(--text-primary); margin: 2rem 0 0.75rem; }
-  .quick-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 0.75rem;
-    margin-bottom: 1.5rem;
-  }
-  .stat-card {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 0.75rem;
-    padding: 1rem;
-  }
-  .stat-card-value { font-size: 1.5rem; font-weight: 700; color: var(--text-primary); }
-  .stat-card-label { font-size: 0.75rem; color: var(--text-secondary); margin-top: 0.25rem; }
   .connect-prompt {
     background: linear-gradient(145deg, var(--accent), var(--accent-hover));
     border-radius: 0.75rem;
@@ -121,6 +83,91 @@ const STYLES = `
   .connect-prompt-text { flex: 1; }
   .connect-prompt h3 { font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem; }
   .connect-prompt p { font-size: 0.85rem; opacity: 0.9; }
+  .section-title { font-size: 1rem; font-weight: 600; color: var(--text-primary); margin: 1.5rem 0 0.75rem; display: flex; align-items: center; gap: 0.5rem; }
+  .quick-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+  }
+  .stat-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    padding: 1rem;
+  }
+  .stat-card-value { font-size: 1.4rem; font-weight: 700; color: var(--text-primary); }
+  .stat-card-label { font-size: 0.72rem; color: var(--text-secondary); margin-top: 0.2rem; }
+  .review-panel {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    padding: 1rem;
+    margin-bottom: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .review-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .review-item {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+  .review-badges { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; font-size: 0.7rem; }
+  .chip {
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.35rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-weight: 600;
+  }
+  .chip-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: #f59e0b; }
+  .chip-accent { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.4); color: var(--accent); }
+  .btn-inline {
+    height: 1.9rem;
+    padding: 0 0.75rem;
+    border-radius: 0.375rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .btn-inline-primary {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    border: none;
+  }
+  .btn-inline:disabled { opacity: 0.5; cursor: not-allowed; }
+  .edit-box {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 76px;
+    background: var(--field-fill, var(--surface-2));
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.6rem;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.85rem;
+    line-height: 1.45;
+  }
   .skeleton { background:var(--surface-3); border-radius:0.25rem; animation:pulse 1.5s infinite; }
   @keyframes pulse { 0% { opacity:0.6; } 50% { opacity:1; } 100% { opacity:0.6; } }
 `;
@@ -131,170 +178,438 @@ const PLATFORM_ICONS: Record<string, string> = {
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
   pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
   bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
+  googlebusiness: wrapIcon(googleBusinessLogo), whatsapp: wrapIcon(whatsappSvg),
   default: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
 };
 
 export default component$(() => {
   useStylesScoped$(STYLES);
-  
   const store = useContext(SocialContext);
 
+  const today = useSignal<SocialTodayPayload | null>(null);
+  const runningTriage = useSignal(false);
+  const busyId = useSignal<string | null>(null);
+  const postEdits = useSignal<Record<string, string>>({});
+  const postScheduleInputs = useSignal<Record<string, string>>({});
+  const replyEdits = useSignal<Record<string, string>>({});
+  const statusBanner = useSignal("");
+
+  const loadToday = $(async () => {
+    const res = await socialGetToday();
+    today.value = res;
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    await loadToday();
+  });
+
+  const handleRunTriage = $(async () => {
+    runningTriage.value = true;
+    statusBanner.value = "";
+    try {
+      const res = await socialRunTriageNow();
+      statusBanner.value = res.skipped_disabled
+        ? "Social AI background jobs are paused."
+        : `Triage complete: scanned ${res.scanned}, drafted ${res.drafted} replies, matched ${res.crm_matched} CRM contacts.`;
+      await loadToday();
+    } catch (e: any) {
+      statusBanner.value = `Triage failed: ${String(e)}`;
+    } finally {
+      runningTriage.value = false;
+    }
+  });
+
+  const handleToggleJobs = $(async () => {
+    if (!today.value) return;
+    const next = !today.value.config.jobs_enabled;
+    await socialSetAgentConfig({ jobsEnabled: next });
+    await loadToday();
+  });
+
+  const handleApprovePost = $(async (postId: string, mode: "publish" | "schedule" | "queue", defaultScheduledFor: number | null) => {
+    busyId.value = postId;
+    statusBanner.value = "";
+    try {
+      const customText = postEdits.value[postId];
+      const schedInput = postScheduleInputs.value[postId];
+      let schedTs = defaultScheduledFor ?? undefined;
+      if (schedInput) {
+        const parsed = Math.floor(new Date(schedInput).getTime() / 1000);
+        if (!Number.isNaN(parsed)) schedTs = parsed;
+      }
+      await socialApprovePostDraft({
+        postId,
+        editedContent: customText,
+        mode,
+        scheduledFor: mode === "schedule" ? schedTs : undefined,
+      });
+      statusBanner.value = mode === "publish" ? "Draft approved & published." : `Draft approved & ${mode}d.`;
+      await loadToday();
+    } catch (e: any) {
+      const msg = String(e);
+      if (msg.includes("PAST_SCHEDULE_TIME")) {
+        statusBanner.value = "Scheduled time is in the past — click 'Publish Now' or pick a future time.";
+      } else {
+        statusBanner.value = `Action failed: ${msg}`;
+      }
+    } finally {
+      busyId.value = null;
+    }
+  });
+
+  const handleRejectPost = $(async (postId: string) => {
+    busyId.value = postId;
+    try {
+      await socialRejectPostDraft(postId);
+      statusBanner.value = "Draft rejected & archived.";
+      await loadToday();
+    } finally {
+      busyId.value = null;
+    }
+  });
+
+  const handleApproveReply = $(async (msgId: string) => {
+    busyId.value = msgId;
+    try {
+      await socialApproveReplyDraft(msgId, replyEdits.value[msgId]);
+      statusBanner.value = "Reply approved & sent.";
+      await loadToday();
+    } catch (e: any) {
+      statusBanner.value = `Failed to send reply: ${String(e)}`;
+    } finally {
+      busyId.value = null;
+    }
+  });
+
+  const handleRejectReply = $(async (msgId: string) => {
+    busyId.value = msgId;
+    try {
+      await socialRejectReplyDraft(msgId);
+      statusBanner.value = "Reply suggestion discarded.";
+      await loadToday();
+    } finally {
+      busyId.value = null;
+    }
+  });
+
+  const handleResolveTask = $(async (approvalId: string, approve: boolean) => {
+    busyId.value = approvalId;
+    try {
+      await socialResolveApproval(approvalId, approve);
+      statusBanner.value = approve ? "Proposal approved and applied." : "Proposal rejected.";
+      await loadToday();
+    } catch (e: any) {
+      statusBanner.value = `Failed: ${String(e)}`;
+    } finally {
+      busyId.value = null;
+    }
+  });
+
   const connected = store.accounts.filter((a) => a.isConnected);
-  const total     = store.accounts.length;
+  const total = store.accounts.length;
+  const reviewCount = today.value?.total_pending_review ?? 0;
 
   return (
     <>
       {store.loading ? (
-          <div class="account-grid">
-            {[1, 2, 3].map((i) => (
-              <div key={i} class="account-card">
-                <div class="account-card-header">
-                  <div class="skeleton" style="width:2.75rem;height:2.75rem;border-radius:0.5rem;" />
-                  <div style="flex:1;">
-                    <div class="skeleton" style="height:1rem;width:60%;margin-bottom:0.4rem;" />
-                    <div class="skeleton" style="height:0.8rem;width:40%;" />
-                  </div>
-                </div>
-                <div class="account-stats">
-                  <div class="skeleton" style="height:2rem;width:100%;" />
-                  <div class="skeleton" style="height:2rem;width:100%;" />
-                </div>
-                <div class="account-actions">
-                  <div class="skeleton" style="height:2.2rem;width:100%;border-radius:0.5rem;" />
-                  <div class="skeleton" style="height:2.2rem;width:100%;border-radius:0.5rem;" />
+        <div class="account-grid">
+          {[1, 2, 3].map((i) => (
+            <div key={i} class="account-card">
+              <div class="account-card-header">
+                <div class="skeleton" style="width:2.75rem;height:2.75rem;border-radius:0.5rem;" />
+                <div style="flex:1;">
+                  <div class="skeleton" style="height:1rem;width:60%;margin-bottom:0.4rem;" />
+                  <div class="skeleton" style="height:0.8rem;width:40%;" />
                 </div>
               </div>
-            ))}
+              <div class="account-stats">
+                <div class="skeleton" style="height:2rem;width:100%;" />
+                <div class="skeleton" style="height:2rem;width:100%;" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          {total === 0 && (
+            <div class="connect-prompt">
+              <div style="font-size:2.5rem;">📡</div>
+              <div class="connect-prompt-text">
+                <h3>Connect your social accounts</h3>
+                <p>Schedule posts, manage DMs & GBP reviews, and review AI drafts across all platforms.</p>
+              </div>
+              <Link href="/dashboard/social/accounts" style="padding:0 1rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;height:32px;background:var(--surface-1);color:var(--text-primary);flex-shrink:0;">
+                Connect Account
+              </Link>
+            </div>
+          )}
+
+          <div class="quick-stats">
+            <div class="stat-card">
+              <div class="stat-card-value">{connected.length} / {total}</div>
+              <div class="stat-card-label">Connected Accounts</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card-value">{reviewCount}</div>
+              <div class="stat-card-label">AI Review Queue</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card-value">{today.value?.unread_conversations ?? 0}</div>
+              <div class="stat-card-label">Unread Threads</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card-value">{today.value?.scheduled_upcoming ?? 0}</div>
+              <div class="stat-card-label">Scheduled / Queued</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card-value">
+                {connected.reduce((sum: number, a: any) => sum + (a.followerCount || 0), 0).toLocaleString()}
+              </div>
+              <div class="stat-card-label">Total Followers</div>
+            </div>
           </div>
-        ) : (
-          <>
-            {/* Connect prompt if no accounts */}
-            {total === 0 && (
-              <div class="connect-prompt">
-                <div style="font-size:2.5rem;">📡</div>
-                <div class="connect-prompt-text">
-                  <h3>Connect your social accounts</h3>
-                  <p>Schedule posts, manage DMs, and track analytics across all platforms from one place.</p>
-                </div>
-                <Link href="/dashboard/social/accounts" style="padding:0 1rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;height:32px;box-sizing:border-box;transition:background 0.15s;background:var(--surface-1);color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1);flex-shrink:0;">
-                  Connect Account
-                </Link>
+
+          {/* Unified AI Review Queue */}
+          <div class="review-panel">
+            <div class="review-header">
+              <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <span style="font-size:0.95rem; font-weight:700; color:var(--text-primary);">AI Review Queue</span>
+                <span class="chip chip-accent">{reviewCount} pending</span>
+                {today.value?.config && (
+                  <span class="chip">
+                    LLM today: {today.value.config.daily_llm_used}/{today.value.config.daily_llm_cap}
+                  </span>
+                )}
+              </div>
+              <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <Link href="/dashboard/social/posts/" class="btn-inline" style="text-decoration:none;">Draft with AI</Link>
+                <button class="btn-inline" onClick$={handleRunTriage} disabled={runningTriage.value}>
+                  {runningTriage.value ? "Running Triage…" : "Run AI Triage"}
+                </button>
+                {today.value?.config && (
+                  <button class="btn-inline" onClick$={handleToggleJobs}>
+                    Jobs: {today.value.config.jobs_enabled ? "On" : "Paused"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {statusBanner.value && (
+              <div style="font-size:0.8rem; color:var(--text-primary); background:var(--surface-3); border:1px solid var(--border); padding:0.5rem 0.75rem; border-radius:0.5rem;">
+                {statusBanner.value}
               </div>
             )}
 
-            {/* Quick stats */}
-            {total > 0 && (
+            {reviewCount === 0 ? (
+              <div style="font-size:0.84rem; color:var(--text-secondary); padding:0.5rem 0;">
+                All caught up — no pending AI post drafts, reply suggestions, or CRM proposals.
+              </div>
+            ) : (
               <>
-                <div class="quick-stats">
-                  <div class="stat-card">
-                    <div class="stat-card-value">{total}</div>
-                    <div class="stat-card-label">Accounts</div>
-                  </div>
-                  <div class="stat-card">
-                    <div class="stat-card-value">{connected.length}</div>
-                    <div class="stat-card-label">Connected</div>
-                  </div>
-                  <div class="stat-card">
-                    <div class="stat-card-value">
-                      {connected.reduce((sum: number, a: any) => sum + (a.followerCount || 0), 0).toLocaleString()}
-                    </div>
-                    <div class="stat-card-label">Total Followers</div>
-                  </div>
-                </div>
-
-                <div class="section-title">Connected Accounts</div>
-                <div class="account-grid">
-                  {store.accounts.map((account: any) => (
-                    <div class="account-card" key={account.id}>
-                      <div class="account-card-header">
-                        {account.avatarUrl ? (
-                          <img src={account.avatarUrl} alt="" class="account-avatar" width={44} height={44} style="padding:0;" referrerPolicy="no-referrer" />
-                        ) : (
-                          <div class="account-avatar">
-                            <div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
-                          </div>
+                {today.value?.pending_posts.map((p) => {
+                  const hasZernio = p.providers.some((pr) => pr.service === "zernio");
+                  return (
+                    <div class="review-item" key={p.id}>
+                      <div class="review-badges">
+                        <span class="chip" style="text-transform:capitalize;">{p.platform}</span>
+                        {p.account_username && <span class="chip">@{p.account_username}</span>}
+                        <span class="chip">Source: {p.source}</span>
+                        {p.providers.map((pr) => (
+                          <span key={pr.connection_id} class="chip">
+                            {pr.service}{pr.is_primary ? " (1st)" : " (2nd)"}
+                          </span>
+                        ))}
+                        <span class="chip">{p.weighted_char_count}/{p.max_chars} chars</span>
+                        {p.composio_only_schedule_warning && (
+                          <span class="chip chip-warn">Publishes only while BusinessKit is open</span>
                         )}
-                        <div class="account-meta">
-                          <div class="account-name">
-                            {account.displayName || account.username || account.platform}
-                          </div>
-                          <div class="account-platform" style="display:flex;align-items:center;gap:0.375rem;">
-                            <div class={`status-dot ${account.isConnected ? "connected" : "disconnected"}`} />
-                            {account.username ? `@${account.username}` : account.platform}
-                          </div>
-                        </div>
-                        <div style="width:1.25rem;height:1.25rem;margin-bottom:auto;margin-top:0.25rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
+                        {p.past_schedule_time && (
+                          <span class="chip chip-warn">Scheduled time passed — Publish Now or pick new time</span>
+                        )}
                       </div>
 
-                      <div class="account-stats">
-                        <div class="account-stat">
-                          <div class="account-stat-value">{(account.followerCount || 0).toLocaleString()}</div>
-                          <div class="account-stat-label">Followers</div>
-                        </div>
-                        <div class="account-stat">
-                          <div class="account-stat-value">{(account.followingCount || 0).toLocaleString()}</div>
-                          <div class="account-stat-label">Following</div>
-                        </div>
-                      </div>
+                      <textarea
+                        class="edit-box"
+                        value={postEdits.value[p.id] ?? p.content}
+                        onInput$={(e) => {
+                          postEdits.value = { ...postEdits.value, [p.id]: (e.target as HTMLTextAreaElement).value };
+                        }}
+                      />
 
-                      <div class="account-actions">
-                        <Link 
-                          href="/dashboard/social/posts" 
-                          style={{
-                            flex: 1,
-                            height: "2rem",
-                            background: "var(--surface-3)",
-                            color: "var(--text-primary)",
-                            border: "none",
-                            borderRadius: "0.375rem",
-                            fontSize: "0.8rem",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "0.5rem",
-                            transition: "background 150ms ease, opacity 150ms ease",
-                            textDecoration: "none",
+                      <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                        <input
+                          type="datetime-local"
+                          value={postScheduleInputs.value[p.id] ?? ""}
+                          onChange$={(e) => {
+                            postScheduleInputs.value = { ...postScheduleInputs.value, [p.id]: (e.target as HTMLInputElement).value };
                           }}
+                          style="height:1.9rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.375rem; color:var(--text-primary); font-size:0.75rem; padding:0 0.5rem;"
+                        />
+                        <button
+                          class="btn-inline btn-inline-primary"
+                          disabled={busyId.value === p.id}
+                          onClick$={() => handleApprovePost(p.id, "publish", p.scheduled_for)}
                         >
-                          Post
-                        </Link>
-                        <Link 
-                          href="/dashboard/social/analytics" 
-                          style={{
-                            flex: 1,
-                            height: "2rem",
-                            background: "transparent",
-                            color: "var(--text-primary)",
-                            border: "1px solid var(--border)",
-                            borderRadius: "0.375rem",
-                            fontSize: "0.8rem",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "0.5rem",
-                            transition: "background 150ms ease, opacity 150ms ease",
-                            textDecoration: "none",
-                          }}
+                          Approve & Publish Now
+                        </button>
+                        <button
+                          class="btn-inline"
+                          disabled={busyId.value === p.id}
+                          onClick$={() => handleApprovePost(p.id, "schedule", p.scheduled_for)}
                         >
-                          Analytics
-                        </Link>
+                          Approve & Schedule
+                        </button>
+                        {hasZernio && (
+                          <button
+                            class="btn-inline"
+                            disabled={busyId.value === p.id}
+                            onClick$={() => handleApprovePost(p.id, "queue", p.scheduled_for)}
+                          >
+                            Add to Queue
+                          </button>
+                        )}
+                        <button
+                          class="btn-inline"
+                          disabled={busyId.value === p.id}
+                          onClick$={() => handleRejectPost(p.id)}
+                        >
+                          Reject
+                        </button>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+
+                {today.value?.pending_replies.map((r) => (
+                  <div class="review-item" key={r.message_id}>
+                    <div class="review-badges">
+                      <span class="chip" style="text-transform:capitalize;">{r.platform} {r.message_type}</span>
+                      <span class="chip">{r.sender_name || r.sender_username || "Customer"}</span>
+                      {r.agent_sentiment && <span class="chip chip-accent">{r.agent_sentiment}</span>}
+                      {r.rating && <span class="chip">{r.rating}★</span>}
+                    </div>
+                    <div style="font-size:0.82rem; color:var(--text-secondary);">
+                      {r.review_title ? <strong>{r.review_title}: </strong> : null}
+                      {r.inbound_content}
+                    </div>
+                    <textarea
+                      class="edit-box"
+                      value={replyEdits.value[r.message_id] ?? r.agent_draft}
+                      onInput$={(e) => {
+                        replyEdits.value = { ...replyEdits.value, [r.message_id]: (e.target as HTMLTextAreaElement).value };
+                      }}
+                    />
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                      <button
+                        class="btn-inline btn-inline-primary"
+                        disabled={busyId.value === r.message_id}
+                        onClick$={() => handleApproveReply(r.message_id)}
+                      >
+                        Approve & Send Reply
+                      </button>
+                      <button
+                        class="btn-inline"
+                        disabled={busyId.value === r.message_id}
+                        onClick$={() => handleRejectReply(r.message_id)}
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {today.value?.pending_tasks.map((t) => (
+                  <div class="review-item" key={t.id}>
+                    <div class="review-badges">
+                      <span class="chip chip-accent">{t.task_type || "proposal"}</span>
+                      <span style="font-weight:600; font-size:0.85rem; color:var(--text-primary);">{t.title}</span>
+                    </div>
+                    <div style="display:flex; gap:0.5rem;">
+                      <button
+                        class="btn-inline btn-inline-primary"
+                        disabled={busyId.value === t.id}
+                        onClick$={() => handleResolveTask(t.id, true)}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        class="btn-inline"
+                        disabled={busyId.value === t.id}
+                        onClick$={() => handleResolveTask(t.id, false)}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </>
             )}
-          </>
-        )}
+          </div>
+
+          {total > 0 && (
+            <>
+              <div class="section-title">Connected Accounts</div>
+              <div class="account-grid">
+                {store.accounts.map((account: any) => (
+                  <div class="account-card" key={account.id}>
+                    <div class="account-card-header">
+                      {account.avatarUrl ? (
+                        <img src={account.avatarUrl} alt="" class="account-avatar" width={44} height={44} style="padding:0;" referrerPolicy="no-referrer" />
+                      ) : (
+                        <div class="account-avatar">
+                          <div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
+                        </div>
+                      )}
+                      <div class="account-meta">
+                        <div class="account-name">
+                          {account.displayName || account.username || account.platform}
+                        </div>
+                        <div class="account-platform" style="display:flex;align-items:center;gap:0.375rem;">
+                          <div class={`status-dot ${account.isConnected ? "connected" : "disconnected"}`} />
+                          {account.username ? `@${account.username}` : account.platform}
+                        </div>
+                      </div>
+                      <div style="width:1.25rem;height:1.25rem;margin-bottom:auto;margin-top:0.25rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
+                    </div>
+
+                    <div class="account-stats">
+                      <div class="account-stat">
+                        <div class="account-stat-value">{(account.followerCount || 0).toLocaleString()}</div>
+                        <div class="account-stat-label">Followers</div>
+                      </div>
+                      <div class="account-stat">
+                        <div class="account-stat-value">{(account.followingCount || 0).toLocaleString()}</div>
+                        <div class="account-stat-label">Following</div>
+                      </div>
+                    </div>
+
+                    <div class="account-actions">
+                      <Link
+                        href="/dashboard/social/posts"
+                        style="flex:1;height:2rem;background:var(--surface-3);color:var(--text-primary);border-radius:0.375rem;font-size:0.8rem;font-weight:600;display:flex;align-items:center;justify-content:center;text-decoration:none;"
+                      >
+                        Post
+                      </Link>
+                      <Link
+                        href="/dashboard/social/analytics"
+                        style="flex:1;height:2rem;background:transparent;color:var(--text-primary);border:1px solid var(--border);border-radius:0.375rem;font-size:0.8rem;font-weight:600;display:flex;align-items:center;justify-content:center;text-decoration:none;"
+                      >
+                        Analytics
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
     </>
   );
 });
 
 export const head: DocumentHead = {
   title: "Social — Dashboard",
-  meta: [{ name: "description", content: "Manage all your social media accounts, posts, and analytics." }],
+  meta: [{ name: "description", content: "Manage your social media accounts, AI review queue, posts, and analytics." }],
 };

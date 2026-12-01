@@ -659,6 +659,7 @@ export interface CmsRow {
   nav_active: number;
   menu_active: number;
   footer_active: number;
+  is_active?: number;
   subscribe_form: number;
   settings: string;
   sections?: string;
@@ -672,6 +673,7 @@ export interface UpdateCmsData {
   nav_active?: number;
   menu_active?: number;
   footer_active?: number;
+  is_active?: number;
   subscribe_form?: number;
   sections?: string;
 }
@@ -699,6 +701,7 @@ export interface ContentRow {
   hide_author: number;
   image_ads: string | null;
   ai_summary: string | null;
+  order_index?: number;
   created_at: string;
   updated_at: string;
 }
@@ -1502,6 +1505,165 @@ export interface CreateTemplateData {
   body: string;
   platform?: string | null;
   tags?: string | null;
+}
+
+export interface CrmActivityItem {
+  id: string;
+  profile_id: string;
+  contact_id: string;
+  contact_name: string | null;
+  deal_id: string | null;
+  activity_type: string;
+  direction: string;
+  author: string;
+  subject: string | null;
+  summary: string | null;
+  outcome: string | null;
+  source_thread_id: string | null;
+  approval_status: string | null;
+  occurred_at: number;
+  created_at: number;
+}
+
+export interface CrmTaskItem {
+  id: string;
+  profile_id: string;
+  contact_id: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  deal_id: string | null;
+  title: string;
+  description: string | null;
+  due_at: number | null;
+  is_overdue: boolean;
+  priority: string;
+  status: string;
+  completed_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CrmNoteItem {
+  id: string;
+  profile_id: string;
+  contact_id: string;
+  deal_id: string | null;
+  body: string;
+  pinned: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CrmApprovalItem {
+  id: string;
+  source_kind: string;
+  action: string;
+  title: string;
+  reason: string;
+  sources: string[];
+  payload: any;
+  status: string;
+  created_at: number;
+}
+
+export interface QuietItem {
+  kind: string;
+  id: string;
+  contact_id: string;
+  title: string;
+  subtitle: string | null;
+  days_silent: number;
+  last_activity_at: number;
+}
+
+export interface UnpaidInvoiceItem {
+  source: string;
+  id: string;
+  invoice_number: string;
+  contact_id: string | null;
+  contact_name: string;
+  contact_email: string | null;
+  amount_display: string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  due_at: number | null;
+  days_past_due: number;
+}
+
+export interface AgentDraftSummary {
+  message_id: string;
+  thread_id: string | null;
+  mailbox_id: string;
+  to_addrs: string;
+  subject: string | null;
+  snippet: string | null;
+  created_at: number;
+}
+
+export interface CrmConfigPayload {
+  stale_days: number;
+  jobs_enabled: boolean;
+  digest_day: number;
+  last_run_at: number | null;
+}
+
+export interface CrmTodayPayload {
+  due_followups: CrmTaskItem[];
+  gone_quiet: QuietItem[];
+  proposed_deals: CrmApprovalItem[];
+  unpaid_invoices: UnpaidInvoiceItem[];
+  pending_approvals: CrmApprovalItem[];
+  agent_drafts: AgentDraftSummary[];
+  config: CrmConfigPayload;
+}
+
+export interface CaptureSummary {
+  scanned: number;
+  activities_logged: number;
+  new_contact_proposals: number;
+  deal_proposals: number;
+  briefs_created: number;
+}
+
+export interface JobRunSummary {
+  job: string;
+  findings_count: number;
+  capture: CaptureSummary;
+  drafts_created: number;
+  tasks_created: number;
+  digest_created: boolean;
+  ran_at: number;
+}
+
+export interface MeetingNotesResult {
+  activity_id: string;
+  note_id: string;
+  tasks_created: number;
+  summary: string;
+}
+
+export interface AgentNotificationItem {
+  id: string;
+  sourceKind: string;
+  agentId: string;
+  title: string;
+  status: string;
+  taskType: string | null;
+  action: string | null;
+  reason: string | null;
+  sources: string[];
+  payload: any;
+  isRead: boolean;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AgentNotificationsSummary {
+  unreadCount: number;
+  pendingApprovalsCount: number;
+  items: AgentNotificationItem[];
 }
 
 // ── Visual Builder Types ────────────────────────────────────────────────────────
@@ -2325,9 +2487,16 @@ export interface InboxThread {
   agent_summary: string | null;
   created_at: number;
   updated_at: number;
-  // Optional: denormalised from latest message for fast filtering
+  // Enriched from latest messages & CRM contacts
+  sender_name?: string | null;
+  sender_email?: string | null;
+  sender_avatar_url?: string | null;
+  latest_snippet?: string | null;
   latest_screen_status?: InboxScreenStatus | null;
   latest_send_status?: InboxSendStatus | null;
+  participant_emails?: string[];
+  crm_contact_id?: string | null;
+  crm_contact_name?: string | null;
 }
 
 export interface InboxMessage {
@@ -2362,6 +2531,7 @@ export interface InboxMessage {
   screen_status: InboxScreenStatus;
   is_read: number;
   has_attachments: number;
+  contact_id?: string | null;
   received_at: number;
   created_at: number;
 }
@@ -2407,10 +2577,360 @@ export interface InboxDnsCheckResult {
   notes: string;
 }
 
+export interface CfSendingDnsRecord {
+  record_type: string;
+  name: string;
+  content: string;
+  priority: number | null;
+  exists_in_dns: boolean;
+  conflict_id: string | null;
+  conflict_content: string | null;
+}
+
 export interface InboxHostedSetupStatus {
   zone_found: boolean;
   email_routing_enabled: boolean;
   catch_all_configured: boolean;
+  catch_all_action?: string | null;
+  rule_configured?: boolean;
   zone_id: string | null;
+  workers?: string[];
+  destination_addresses?: string[];
+  email_sending_enabled?: boolean;
+  email_sending_note?: string | null;
+  sending_domain?: string;
+  sending_subdomain_id?: string | null;
+  sending_dns_records?: CfSendingDnsRecord[];
   notes: string;
+}
+
+// ── Inbox Agent types ─────────────────────────────────────────────────────────
+
+export interface InboxAgentDraftItem {
+  id: string;
+  thread_id: string | null;
+  mailbox_id: string;
+  from_addr: string;
+  to_addrs: string;
+  subject: string | null;
+  snippet: string | null;
+  body_text: string | null;
+  body_html: string | null;
+  send_status: string | null;
+  created_at: number;
+  thread_subject: string | null;
+  agent_summary: string | null;
+}
+
+export interface InboxApprovalItem {
+  id: string;
+  title: string;
+  task_type: string | null;
+  source_id: string | null;
+  input: string | null;
+  parsed_input: Record<string, unknown>;
+  created_at: number;
+}
+
+export interface InboxHeldMessageItem {
+  id: string;
+  thread_id: string | null;
+  mailbox_id: string;
+  from_addr: string;
+  from_name: string | null;
+  subject: string | null;
+  snippet: string | null;
+  screen_status: string;
+  received_at: number;
+}
+
+export interface InboxDigestItem {
+  id: string;
+  title: string;
+  output: string | null;
+  created_at: number;
+}
+
+export interface InboxAgentConfig {
+  jobs_enabled: boolean;
+  daily_llm_cap: number;
+  daily_llm_used: number;
+  schedule_note: string;
+}
+
+export interface InboxTodayPayload {
+  needs_reply_count: number;
+  awaiting_count: number;
+  snoozed_count: number;
+  agent_drafts: InboxAgentDraftItem[];
+  pending_approvals: InboxApprovalItem[];
+  held_messages: InboxHeldMessageItem[];
+  latest_digest: InboxDigestItem | null;
+  total_pending_review: number;
+  config: InboxAgentConfig;
+}
+
+export interface InboxTriageRunResult {
+  woken_snoozed: number;
+  scanned: number;
+  deterministic_triaged: number;
+  ai_triaged: number;
+  skipped_cap: number;
+  errors: string[];
+}
+
+export interface InboxRuleRunResult {
+  rule_id: string;
+  scanned: number;
+  matched: number;
+  actions_executed: number;
+  approvals_queued: number;
+  errors: string[];
+}
+
+export interface InboxRuleLastRun {
+  rule_id: string;
+  status: string;
+  output: string | null;
+  error: string | null;
+  created_at: number;
+}
+
+// ── Social Agent Types ────────────────────────────────────────────────────────
+
+export interface SocialAgentConfig {
+  jobs_enabled: boolean;
+  auto_draft_replies: boolean;
+  auto_repurpose: boolean;
+  daily_llm_cap: number;
+  daily_llm_used: number;
+  analytics_sync_hours: number;
+  schedule_note: string;
+}
+
+export interface SocialProviderBadge {
+  connection_id: string;
+  service: string;
+  is_primary: boolean;
+}
+
+export interface SocialPendingPostDraftItem {
+  id: string;
+  group_id: string | null;
+  account_id: string | null;
+  account_username: string | null;
+  platform: string;
+  content: string;
+  weighted_char_count: number;
+  max_chars: number;
+  media_items: Array<{ type?: string; url: string }>;
+  scheduled_for: number | null;
+  scheduled_via: string;
+  source: string;
+  source_id: string | null;
+  ai_label: string | null;
+  providers: SocialProviderBadge[];
+  composio_only_schedule_warning: boolean;
+  past_schedule_time: boolean;
+  created_at: number;
+}
+
+export interface SocialPendingReplyDraftItem {
+  message_id: string;
+  conversation_id: string;
+  account_id: string;
+  platform: string;
+  message_type: string;
+  sender_name: string | null;
+  sender_username: string | null;
+  crm_contact_id: string | null;
+  rating: number | null;
+  review_title: string | null;
+  inbound_content: string;
+  agent_draft: string;
+  agent_sentiment: string | null;
+  agent_suggested_action: string | null;
+  received_at: number;
+}
+
+export interface SocialApprovalTaskItem {
+  id: string;
+  title: string;
+  task_type: string | null;
+  source_id: string | null;
+  input: Record<string, any>;
+  created_at: number;
+}
+
+export interface SocialDigestBrief {
+  id: string;
+  title: string;
+  output: string | null;
+  created_at: number;
+}
+
+export interface SocialTodayPayload {
+  pending_post_drafts: number;
+  pending_reply_drafts: number;
+  pending_agent_tasks: number;
+  total_pending_review: number;
+  unread_conversations: number;
+  scheduled_upcoming: number;
+  unhealthy_accounts: number;
+  pending_posts: SocialPendingPostDraftItem[];
+  pending_replies: SocialPendingReplyDraftItem[];
+  pending_tasks: SocialApprovalTaskItem[];
+  latest_brief: SocialDigestBrief | null;
+  config: SocialAgentConfig;
+}
+
+export interface SocialTriageRunResult {
+  skipped_disabled: boolean;
+  scanned: number;
+  skipped_prefilter: number;
+  drafted: number;
+  opted_out_marked: number;
+  crm_matched: number;
+  skipped_cap: number;
+  errors: string[];
+}
+
+export interface SocialQueueSlotRow {
+  id: string;
+  profile_id: string;
+  account_id: string;
+  platform: string | null;
+  username: string | null;
+  zernio_slot_id: string | null;
+  day_of_week: number;
+  time_of_day: string;
+  timezone: string;
+  is_active: boolean;
+  last_used_at: number | null;
+  next_scheduled_for: number | null;
+  created_at: number;
+}
+
+export interface SocialCompetitorRow {
+  id: string;
+  profileId: string;
+  platform: string;
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  platformUrl: string | null;
+  website: string | null;
+  category: string | null;
+  followerCount: number;
+  followingCount: number;
+  platformPostCount: number;
+  avgEngagementRate: number;
+  relationship: string;
+  tags: string;
+  niche: string | null;
+  analysisNotes: string | null;
+  lastAnalyzedAt: number | null;
+  isActive: boolean;
+  trackPosts: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SocialCompetitorPostRow {
+  id: string;
+  profileId: string;
+  competitorId: string;
+  platform: string;
+  platformPostId: string;
+  platformPostUrl: string | null;
+  contentPreview: string | null;
+  mediaType: string | null;
+  postType: string;
+  postedAt: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  views: number;
+  saves: number;
+  engagementRate: number;
+  aiAnalyzed: boolean;
+  aiTopic: string | null;
+  aiHook: string | null;
+  aiCta: string | null;
+  aiNotes: string | null;
+  aiScore: number;
+  isBookmarked: boolean;
+  isArchived: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SocialSequenceStepRow {
+  id: string;
+  sequenceId: string;
+  stepOrder: number;
+  delayMinutes: number;
+  messageText: string;
+  mediaUrls: string;
+  conditionType: string | null;
+  conditionValue: string | null;
+  onConditionTrue: string | null;
+  onConditionFalse: string | null;
+  createdAt: number;
+}
+
+export interface SocialSequenceRow {
+  id: string;
+  profileId: string;
+  accountId: string;
+  name: string;
+  description: string | null;
+  platform: string;
+  status: string;
+  isActive: boolean;
+  totalEnrolled: number;
+  totalCompleted: number;
+  totalUnsubscribed: number;
+  totalReplied: number;
+  optedOutCount: number;
+  steps: SocialSequenceStepRow[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SocialSequenceEnrollmentRow {
+  id: string;
+  sequenceId: string;
+  contactPlatformId: string;
+  contactUsername: string | null;
+  contactDisplayName: string | null;
+  crmContactId: string | null;
+  status: string;
+  currentStep: number;
+  optedOut: boolean;
+  optedOutReason: string | null;
+  optedOutAt: number | null;
+  enrolledAt: number;
+}
+
+export interface SocialBroadcastRow {
+  id: string;
+  profileId: string;
+  accountId: string;
+  name: string;
+  platform: string;
+  messageText: string;
+  status: string;
+  scheduledFor: number | null;
+  sentAt: number | null;
+  recipientCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  replyCount: number;
+  campaignId: string | null;
+  crmGroupId: string | null;
+  segmentConfig: string | null;
+  createdAt: number;
+  updatedAt: number;
 }

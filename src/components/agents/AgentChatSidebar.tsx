@@ -32,6 +32,10 @@ import {
   LuSettings,
   LuRotateCcw,
   LuAlertTriangle,
+  LuShare2,
+  LuMail,
+  LuLaptop,
+  LuCpu,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -83,6 +87,9 @@ import type {
 } from "~/lib/types";
 import {
   SLASH_CATEGORIES,
+  SLASH_COMMANDS,
+  DOMAIN_OPTIONS,
+  DOMAIN_STARTER_COMMANDS,
   FOLLOWUP_CHIPS,
   getCommandInputText,
   resolveCommandIdFromText,
@@ -225,6 +232,25 @@ const STYLES = `
   }
 
   .agent-body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .agent-starter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 100%;
+    max-height: 22.375rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    box-sizing: border-box;
+  }
+
+  .agent-starter-list::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
@@ -1937,57 +1963,159 @@ export const AgentChatSidebar = component$(() => {
           class="agent-body"
           style={`display:${sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0 ? "none" : "flex"};`}
         >
-          {messages.value.length === 0 && !isStreaming.value && (
-            <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1.5rem 0.5rem;gap:0.5rem;margin:auto 0;box-sizing:border-box;">
-              <div style="width:2.75rem;height:2.75rem;border-radius:0.625rem;background:transparent;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.05);margin-bottom:0.25rem;">
-                <LuBot style="width:1.375rem;height:1.375rem;" />
-              </div>
-              <h3 style="font-size:0.9375rem;font-weight:600;color:var(--text-primary);margin:0;">
-                BusinessKit Agent
-              </h3>
-              <p style="font-size:0.8125rem;color:var(--text-secondary);margin:0 0 1rem 0;line-height:1.5;max-width:320px;">
-                Manage your private inventory, invoices, contacts, and content using natural commands.
-              </p>
+          {messages.value.length === 0 && !isStreaming.value && (() => {
+            const activeDom = selectedDomain.value || "all";
+            const domainMeta = DOMAIN_OPTIONS.find((d) => d.id === activeDom);
+            const domainSubtitle =
+              activeDom === "social"
+                ? "Draft platform-native posts, repurpose assets, triage DMs/reviews, and analyze social metrics."
+                : activeDom === "inbox"
+                ? "Summarize unread mail, triage threads, extract OTPs, and prepare grounded reply drafts."
+                : activeDom === "crm"
+                ? "Search leads and deals, compile contact briefs, and draft follow-ups or payment chases."
+                : activeDom === "content"
+                ? "Write and audit structured blog articles, newsletters, docs, and step-by-step guides."
+                : activeDom === "pages"
+                ? "Create, edit, and publish landing pages and bespoke HTML/CSS page components."
+                : activeDom === "shop"
+                ? "Restock from invoices, adjust inventory levels, create bills, and manage catalog pricing."
+                : activeDom === "system"
+                ? "Inspect active domains, connected capabilities, and toolbelt specifications."
+                : "Manage your private inventory, invoices, contacts, social, and content using natural commands.";
 
-              {/* Quick Starter Action Cards (5 cards, stroke-only / no fill, card icon no fill, click inserts /command) */}
-              <div style="display:flex;flex-direction:column;gap:0.5rem;width:100%;box-sizing:border-box;">
-                {STARTER_ACTIONS.map((item) => (
-                  <button
-                    key={item.title}
-                    type="button"
-                    onClick$={$(() => {
-                      setComposerText(getCommandInputText(item.cmd), item.id);
-                    })}
-                    class="agent-card-hover"
-                    style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.625rem 0.875rem;border-radius:0.5rem;background:transparent !important;border:1px solid var(--border);cursor:pointer;text-align:left;width:100%;box-sizing:border-box;"
-                  >
-                    <div style="display:flex;align-items:center;gap:0.625rem;min-width:0;flex:1;">
-                      <div style="width:1.75rem;height:1.75rem;border-radius:0.375rem;background:transparent !important;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);flex-shrink:0;">
-                        {item.icon === "invoice_stock" || item.icon === "invoice" ? (
-                          <LuFileText style="width:0.875rem;height:0.875rem;" />
-                        ) : item.icon === "package" ? (
-                          <LuPackage style="width:0.875rem;height:0.875rem;" />
-                        ) : item.icon === "contact" ? (
-                          <LuUserCheck style="width:0.875rem;height:0.875rem;" />
-                        ) : (
-                          <LuPenTool style="width:0.875rem;height:0.875rem;" />
-                        )}
+            const installed = appCtx.installedApps.value;
+            const starterItems: Array<{
+              id: string;
+              title: string;
+              desc: string;
+              cmd: string;
+              icon: string;
+              domainId: string;
+            }> = [];
+            const seenCmd = new Set<string>();
+            const pushUnique = (item: {
+              id: string;
+              title: string;
+              desc: string;
+              cmd: string;
+              icon: string;
+              domainId: string;
+            }) => {
+              const key = item.cmd.trim().toLowerCase();
+              if (!key || seenCmd.has(key)) return;
+              seenCmd.add(key);
+              starterItems.push(item);
+            };
+
+            const cachedCmds = getCachedCommandsList() || [];
+            for (const lc of cachedCmds) {
+              const cat = lc.cmsId || lc.cmsSlug ? "content" : (lc.domainTags[0] || "crm").toLowerCase();
+              if (activeDom === "all" ? !isDomainAvailable(cat, installed) : cat !== activeDom) continue;
+              pushUnique({
+                id: lc.id,
+                title: lc.name,
+                desc: lc.description || `Run ${lc.slash}`,
+                cmd: lc.promptTemplate && lc.promptTemplate.trim() ? lc.promptTemplate : lc.slash,
+                icon: cat,
+                domainId: cat,
+              });
+            }
+
+            const domainStarters = DOMAIN_STARTER_COMMANDS[activeDom];
+            if (Array.isArray(domainStarters)) {
+              for (const s of domainStarters) {
+                const cat = activeDom === "all" ? (SLASH_COMMANDS.find((x) => x.id === s.id)?.category || "crm") : activeDom;
+                if (activeDom === "all" && !isDomainAvailable(cat, installed)) continue;
+                pushUnique({
+                  id: s.id,
+                  title: s.name,
+                  desc: s.desc,
+                  cmd: s.cmd,
+                  icon: activeDom === "all" ? s.iconType : activeDom,
+                  domainId: cat,
+                });
+              }
+            }
+
+            if (activeDom !== "all") {
+              for (const sc of SLASH_COMMANDS) {
+                if (sc.category !== activeDom) continue;
+                pushUnique({
+                  id: sc.id,
+                  title: sc.name,
+                  desc: sc.desc,
+                  cmd: sc.promptTemplate && sc.promptTemplate.trim() ? sc.promptTemplate : sc.slash,
+                  icon: sc.category,
+                  domainId: sc.category,
+                });
+              }
+            }
+
+            const visibleStarters =
+              starterItems.length > 0
+                ? starterItems
+                : STARTER_ACTIONS.map((a) => ({ ...a, domainId: activeDom }));
+
+            return (
+              <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1.5rem 0.5rem;gap:0.5rem;margin:auto 0;box-sizing:border-box;">
+                <div style="width:2.75rem;height:2.75rem;border-radius:0.625rem;background:transparent;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.05);margin-bottom:0.25rem;">
+                  <LuBot style="width:1.375rem;height:1.375rem;" />
+                </div>
+                <h3 style="font-size:0.9375rem;font-weight:600;color:var(--text-primary);margin:0;">
+                  {activeDom === "all" ? "BusinessKit Agent" : `${domainMeta?.shortName || activeDom} Agent`}
+                </h3>
+                <p style="font-size:0.8125rem;color:var(--text-secondary);margin:0 0 1rem 0;line-height:1.5;max-width:320px;">
+                  {domainSubtitle}
+                </p>
+
+                {/* Domain Starter Command Cards (max 6 visible cleanly, smooth hidden-scrollbar scroll for more) */}
+                <div class="agent-starter-list">
+                  {visibleStarters.map((item) => (
+                    <button
+                      key={`${activeDom}-${item.id}`}
+                      type="button"
+                      onClick$={$(() => {
+                        setComposerText(getCommandInputText(item.cmd), item.id);
+                      })}
+                      class="agent-card-hover"
+                      style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.625rem 0.875rem;border-radius:0.5rem;background:transparent !important;border:1px solid var(--border);cursor:pointer;text-align:left;width:100%;flex-shrink:0;box-sizing:border-box;"
+                    >
+                      <div style="display:flex;align-items:center;gap:0.625rem;min-width:0;flex:1;">
+                        <div style="width:1.75rem;height:1.75rem;border-radius:0.375rem;background:transparent !important;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);flex-shrink:0;">
+                          {item.domainId === "social" || item.icon === "social" ? (
+                            <LuShare2 style="width:0.875rem;height:0.875rem;" />
+                          ) : item.domainId === "inbox" || item.icon === "inbox" ? (
+                            <LuMail style="width:0.875rem;height:0.875rem;" />
+                          ) : item.domainId === "pages" || item.icon === "pages" ? (
+                            <LuLaptop style="width:0.875rem;height:0.875rem;" />
+                          ) : item.domainId === "system" || item.icon === "system" || item.icon === "sparkles" ? (
+                            <LuCpu style="width:0.875rem;height:0.875rem;" />
+                          ) : item.icon === "invoice_stock" || item.icon === "invoice" ? (
+                            <LuFileText style="width:0.875rem;height:0.875rem;" />
+                          ) : item.icon === "package" || item.domainId === "shop" ? (
+                            <LuPackage style="width:0.875rem;height:0.875rem;" />
+                          ) : item.icon === "contact" || item.domainId === "crm" ? (
+                            <LuUserCheck style="width:0.875rem;height:0.875rem;" />
+                          ) : (
+                            <LuPenTool style="width:0.875rem;height:0.875rem;" />
+                          )}
+                        </div>
+                        <div style="display:flex;flex-direction:column;min-width:0;">
+                          <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                            {item.title}
+                          </span>
+                          <span style="font-size:0.6875rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                            {item.desc}
+                          </span>
+                        </div>
                       </div>
-                      <div style="display:flex;flex-direction:column;min-width:0;">
-                        <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                          {item.title}
-                        </span>
-                        <span style="font-size:0.6875rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                          {item.desc}
-                        </span>
-                      </div>
-                    </div>
-                    <LuArrowRight style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;opacity:0.6;" />
-                  </button>
-                ))}
+                      <LuArrowRight style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;opacity:0.6;" />
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {messages.value.map((msg, idx) => (
             <div

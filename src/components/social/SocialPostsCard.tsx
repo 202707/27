@@ -1,9 +1,10 @@
-import { component$, useStylesScoped$, useSignal, useContext, type PropFunction, useTask$ } from "@builder.io/qwik";
-import { LuExternalLink, LuPencil, LuTrash2, LuBarChart2 } from "@qwikest/icons/lucide";
+import { component$, $, useStylesScoped$, useSignal, useContext, type PropFunction, useTask$ } from "@builder.io/qwik";
+import { LuExternalLink, LuPencil, LuTrash2, LuBarChart2, LuCheck, LuX } from "@qwikest/icons/lucide";
 import { SocialContext } from "~/routes/dashboard/social/layout";
 import { SlideOver } from "~/components/SlideOver";
 import { SocialPostAnalytics } from "~/components/social/analytics/SocialPostAnalytics";
 import { invoke } from "@tauri-apps/api/core";
+import { socialApprovePostDraft, socialRejectPostDraft } from "~/lib/ipc";
 
 export const STYLES = `
   .media-preview-container { width:100%; height:160px; border-radius:0.75rem 0.75rem 0 0; overflow:hidden; background:var(--surface-3); display:flex; align-items:center; justify-content:center; position:relative; }
@@ -103,6 +104,7 @@ export interface SocialPostsCardProps {
   isEditing?: boolean;
   onEdit$?: PropFunction<(post: any) => void>;
   onDelete$?: PropFunction<(post: any) => void>;
+  onRefresh$?: PropFunction<() => void>;
 }
 
 export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
@@ -116,6 +118,32 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
   const media = getMediaPreview(post);
   const isPublished = post.status?.toLowerCase() === "published";
   const isScheduled = post.status?.toLowerCase() === "scheduled";
+  const isPendingApproval = post.approvalStatus === "pending";
+  const actionBusy = useSignal(false);
+
+  const handleQuickApprove = $(async (e: Event) => {
+    e.stopPropagation();
+    actionBusy.value = true;
+    try {
+      await socialApprovePostDraft({ postId: String(post.id), mode: "publish" });
+      await props.onRefresh$?.();
+    } catch (err) {
+      alert("Publish failed: " + String(err));
+    } finally {
+      actionBusy.value = false;
+    }
+  });
+
+  const handleQuickReject = $(async (e: Event) => {
+    e.stopPropagation();
+    actionBusy.value = true;
+    try {
+      await socialRejectPostDraft(String(post.id));
+      await props.onRefresh$?.();
+    } finally {
+      actionBusy.value = false;
+    }
+  });
 
   useTask$(async ({ track }) => {
     const isOpen = track(() => showAnalytics.value);
@@ -178,11 +206,39 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
       
       <div class="post-card-body">
         {!media && (
-          <div class="post-card-header">
+          <div class="post-card-header" style="justify-content:flex-start; gap:0.35rem; flex-wrap:wrap;">
             <span class="post-status-pill">{post.status}</span>
+            {isPendingApproval && (
+              <span class="post-status-pill" style="background:rgba(245,158,11,0.14); border-color:rgba(245,158,11,0.4); color:#f59e0b;">
+                Pending Approval
+              </span>
+            )}
+            {(post.aiGenerated || (post.source && post.source !== "manual")) && (
+              <span class="post-status-pill">{post.source && post.source !== "manual" ? post.source : "AI"}</span>
+            )}
           </div>
         )}
         <div class="post-content">{post.content}</div>
+        {isPendingApproval && (
+          <div style="display:flex; gap:0.4rem; margin-bottom:0.35rem;" onClick$={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              disabled={actionBusy.value}
+              onClick$={handleQuickApprove}
+              style="display:inline-flex; align-items:center; gap:0.25rem; font-size:0.72rem; font-weight:600; padding:0.25rem 0.55rem; border-radius:0.35rem; border:none; background:var(--button-primary-bg); color:var(--button-primary-text); cursor:pointer;"
+            >
+              <LuCheck style="width:0.75rem;height:0.75rem;" /> Approve
+            </button>
+            <button
+              type="button"
+              disabled={actionBusy.value}
+              onClick$={handleQuickReject}
+              style="display:inline-flex; align-items:center; gap:0.25rem; font-size:0.72rem; font-weight:600; padding:0.25rem 0.55rem; border-radius:0.35rem; border:1px solid var(--border); background:var(--surface-3); color:var(--text-secondary); cursor:pointer;"
+            >
+              <LuX style="width:0.75rem;height:0.75rem;" /> Reject
+            </button>
+          </div>
+        )}
         <div class="post-meta">
           <div style="display: flex; gap: 0.5rem; align-items: center;">
             {post.platformPostUrl ? (

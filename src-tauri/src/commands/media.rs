@@ -242,7 +242,7 @@ fn sign_s3_request(
 }
 
 /// Uploads object bytes directly to Cloudflare R2 bucket via S3 API / Cloudflare REST API
-async fn upload_bytes_to_r2(
+pub(crate) async fn upload_bytes_to_r2(
     r2_cfg: &R2Config,
     object_key: &str,
     bytes: &[u8],

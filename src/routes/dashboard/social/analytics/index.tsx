@@ -12,8 +12,10 @@ import { svg as threadsSvg } from "thesvg/threads";
 import { svg as redditSvg } from "thesvg/reddit";
 import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
+import { svg as whatsappSvg } from "thesvg/whatsapp";
 
 import composioLogo from "~/assets/composio.svg?raw";
+import googleBusinessLogo from "~/assets/google-business.svg?raw";
 
 import { SocialProfileAnalytics } from "~/components/social/analytics/SocialProfileAnalytics";
 import { SocialPostAnalytics } from "~/components/social/analytics/SocialPostAnalytics";
@@ -25,6 +27,7 @@ const PLATFORM_ICONS: Record<string, string> = {
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
   pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
   bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
+  googlebusiness: wrapIcon(googleBusinessLogo), whatsapp: wrapIcon(whatsappSvg),
   composio: wrapIcon(composioLogo),
   default: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
 };
@@ -135,6 +138,37 @@ export default component$(() => {
           </div>
         </div>
       </div>
+
+      {/* AI Strategy Brief */}
+      {(() => {
+        const filteredPosts = (postData.value || []).filter((p: any) => !platformFilter.value || p.platform === platformFilter.value);
+        const topRanked = [...filteredPosts].sort((a: any, b: any) => {
+          const scoreA = (a.saves || 0) + (a.shares || 0);
+          const scoreB = (b.saves || 0) + (b.shares || 0);
+          if (scoreA !== scoreB) return scoreB - scoreA;
+          return (b.engagement_rate || 0) - (a.engagement_rate || 0);
+        })[0];
+        if (!topRanked) return null;
+        return (
+          <div style="background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1rem 1.25rem; display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+            <div style="display:flex; flex-direction:column; gap:0.25rem; min-width:0; flex:1;">
+              <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; color:var(--accent);">AI Strategy Brief — Top Performer</div>
+              <div style="font-size:0.875rem; font-weight:600; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                {topRanked.content || "Top post"}
+              </div>
+              <div style="font-size:0.78rem; color:var(--text-secondary); text-transform:capitalize;">
+                {topRanked.platform} • {(topRanked.saves || 0) + (topRanked.shares || 0)} saves+shares • {(((topRanked.engagement_rate || 0) / 100)).toFixed(2)}% engagement
+              </div>
+            </div>
+            <a
+              href="/dashboard/social/posts/"
+              style="padding:0.45rem 0.9rem; border-radius:0.5rem; background:var(--button-primary-bg); color:var(--button-primary-text); font-size:0.8rem; font-weight:600; text-decoration:none; white-space:nowrap;"
+            >
+              Draft Similar Post
+            </a>
+          </div>
+        );
+      })()}
 
       {/* Content */}
       <div style="flex: 1; min-height: 0;">

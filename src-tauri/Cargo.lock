@@ -1076,7 +1076,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "businesskit"
-version = "0.0.25"
+version = "0.0.26"
 dependencies = [
  "aes-gcm",
  "ammonia",
@@ -1106,6 +1106,7 @@ dependencies = [
  "ravif",
  "reqwest 0.12.28",
  "rgb",
+ "rustls 0.23.41",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1122,8 +1123,11 @@ dependencies = [
  "tiny_http",
  "tokio",
  "tokio-cron-scheduler",
+ "tokio-rustls 0.26.4",
+ "unicode-segmentation",
  "urlencoding",
  "uuid",
+ "webpki-roots 0.26.11",
  "zip-extract",
 ]
 

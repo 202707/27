@@ -26,6 +26,8 @@ import {
   LuSparkles,
   LuUserCheck,
   LuArrowRight,
+  LuShare2,
+  LuMail,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { listAgentCommands, listCms } from "~/lib/ipc";
@@ -316,6 +318,10 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
                 <LuPenTool style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "pages" ? (
                 <LuLaptop style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+              ) : c.id === "social" ? (
+                <LuShare2 style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+              ) : c.id === "inbox" ? (
+                <LuMail style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "system" ? (
                 <LuCpu style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : (
@@ -391,6 +397,10 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
                       )
                     ) : cmd.category === "pages" ? (
                       <LuLaptop style="width:0.875rem;height:0.875rem;" />
+                    ) : cmd.category === "social" ? (
+                      <LuShare2 style="width:0.875rem;height:0.875rem;" />
+                    ) : cmd.category === "inbox" ? (
+                      <LuMail style="width:0.875rem;height:0.875rem;" />
                     ) : cmd.category === "system" ? (
                       <LuCpu style="width:0.875rem;height:0.875rem;" />
                     ) : (

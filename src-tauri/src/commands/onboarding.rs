@@ -1406,17 +1406,19 @@ pub async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> a
             }
         }
     } else {
-        // ── Step 4.5: Lightweight migration if schema is outdated ──
+        // ── Step 4.5: Lightweight versioned migration if schema is older than app ──
         let current_version = crate::db::schema_version::SCHEMA_VERSION;
         let db_version = schema_version.unwrap_or_default();
-        if db_version != current_version {
+        if crate::db::schema_version::should_run_migrations(&db_version, current_version) {
             log::info!(
-                "UserDB schema outdated ({} != {}) — running migrations for profile {}",
+                "UserDB schema outdated ({} < {}) — running versioned migrations for profile {}",
                 db_version,
                 current_version,
                 profile_id
             );
-            if let Err(e) = crate::db::provision::run_migrations(&user_db).await {
+            if let Err(e) =
+                crate::db::provision::run_versioned_migrations(&user_db, Some(&db_version)).await
+            {
                 log::warn!("Migration error for profile {}: {}", profile_id, e);
             } else {
                 if let Err(e) = db.update_schema_version(profile_id, current_version).await {

@@ -264,11 +264,17 @@ export const getContent = (contentId: string) =>
 export const createContent = (data: import("./types").CreateContentData) =>
   invoke<import("./types").ContentRow>("create_content", { data });
 
-export const createCollection = (data: { title: string; description?: string; icon?: string; category_id?: string; parent_id?: string; }) =>
+export const createCollection = (data: { title: string; slug?: string; description?: string; icon?: string; category_id?: string; parent_id?: string; }) =>
   invoke<any>("create_collection", { data });
+
+export const updateCollection = (collectionId: string, data: { title: string; slug?: string; description?: string; icon?: string; category_id?: string; parent_id?: string; }) =>
+  invoke<any>("update_collection", { collectionId, data });
 
 export const listCollections = () =>
   invoke<any[]>("list_collections");
+
+export const reorderCollections = (updates: { id: string; order_index: number }[]) =>
+  invoke<void>("reorder_collections", { updates });
 
 export const listCategories = () =>
   invoke<any[]>("list_categories");
@@ -287,6 +293,9 @@ export const unpublishContent = (contentId: string) =>
 
 export const archiveContent = (contentId: string) =>
   invoke<void>("archive_content", { contentId });
+
+export const reorderContent = (updates: { id: string; order_index: number }[]) =>
+  invoke<void>("reorder_content", { updates });
 
 // ── Content Analytics ─────────────────────────────────────────────────────────
 export const getContentAnalytics = () =>
@@ -747,6 +756,12 @@ export const inboxConnectGmail = () =>
 export const inboxConnectOutlook = () =>
   invoke<string>('inbox_connect_outlook', {});
 
+export const inboxConnectFromConnection = (connectionId: string, purpose?: string) =>
+  invoke<InboxMailbox>('inbox_connect_from_connection', {
+    connectionId,
+    purpose: purpose ?? null,
+  });
+
 export const inboxSetupHostedMailbox = (domain: string, cfAccountId: string, cfApiToken: string) =>
   invoke<import('./types').InboxHostedSetupStatus>('inbox_setup_hosted_mailbox', { domain, cfAccountId, cfApiToken });
 
@@ -815,9 +830,20 @@ export const inboxUnlinkEntity = (threadId: string) =>
 export const inboxRunRuleAgent = (threadId: string, ruleId: string) =>
   invoke<string>('inbox_run_rule_agent', { threadId, ruleId });
 
-// P2 — Gmail IMAP app-password
+// P2 — Gmail IMAP app-password & generic Custom IMAP/SMTP
 export const inboxConnectGmailImap = (email: string, appPassword: string) =>
   invoke<string>('inbox_connect_gmail_imap', { email, appPassword });
+
+export const inboxConnectCustomImap = (payload: {
+  email: string;
+  displayName?: string | null;
+  imapHost: string;
+  imapPort?: number;
+  smtpHost: string;
+  smtpPort?: number;
+  username?: string | null;
+  password: string;
+}) => invoke<InboxMailbox>('inbox_connect_custom_imap', payload);
 
 // P3 — Warmup ramp
 export const inboxSetWarmupSchedule = (
@@ -837,3 +863,459 @@ export const inboxExtractVerificationCode = (threadId: string) =>
 // P3 — Automation app hook
 export const inboxFireAutomationHook = (threadId: string, ruleId: string) =>
   invoke<number>('inbox_fire_automation_hook', { threadId, ruleId });
+
+// ── Inbox Agent IPC wrappers ──────────────────────────────────────────────────
+
+export const inboxGetToday = () =>
+  safeInvoke<import('./types').InboxTodayPayload | null>('inbox_get_today', {}, null, 5000);
+
+export const inboxGetAgentConfig = () =>
+  safeInvoke<import('./types').InboxAgentConfig | null>('inbox_get_agent_config', {}, null, 5000);
+
+export const inboxSetAgentConfig = (jobsEnabled: boolean, dailyLlmCap: number) =>
+  invoke<import('./types').InboxAgentConfig>('inbox_set_agent_config', { jobsEnabled, dailyLlmCap });
+
+export const inboxListApprovals = () =>
+  safeInvoke<import('./types').InboxApprovalItem[]>('inbox_list_approvals', {}, [], 5000);
+
+export const inboxResolveApproval = (approvalId: string, approve: boolean, reason?: string) =>
+  invoke<Record<string, unknown>>('inbox_resolve_approval', {
+    approvalId,
+    approve,
+    reason: reason ?? null,
+  });
+
+export const inboxRunTriageNow = () =>
+  invoke<import('./types').InboxTriageRunResult>('inbox_run_triage_now', {});
+
+export const inboxDraftWithAgent = (threadId: string, instructions?: string) =>
+  invoke<{ message_id: string; thread_id: string; body: string; status: string }>(
+    'inbox_draft_with_agent',
+    { threadId, instructions: instructions ?? null },
+  );
+
+export const inboxRunRuleNow = (ruleId: string) =>
+  invoke<import('./types').InboxRuleRunResult>('inbox_run_rule_now', { ruleId });
+
+export const inboxListRuleRuns = () =>
+  safeInvoke<import('./types').InboxRuleLastRun[]>('inbox_list_rule_runs', {}, [], 3000);
+
+export const inboxExtractProposalsNow = (threadId?: string) =>
+  invoke<{ scanned: number; proposals_queued: number }>('inbox_extract_proposals_now', {
+    threadId: threadId ?? null,
+  });
+
+// ── Social Agent IPC wrappers ─────────────────────────────────────────────────
+
+export const socialGetToday = () =>
+  safeInvoke<import('./types').SocialTodayPayload | null>('social_get_today', {}, null, 5000);
+
+export const socialGetAgentConfig = () =>
+  safeInvoke<import('./types').SocialAgentConfig | null>('social_get_agent_config', {}, null, 5000);
+
+export const socialSetAgentConfig = (opts: {
+  jobsEnabled: boolean;
+  autoDraftReplies?: boolean;
+  autoRepurpose?: boolean;
+  dailyLlmCap?: number;
+  analyticsSyncHours?: number;
+}) =>
+  invoke<import('./types').SocialAgentConfig>('social_set_agent_config', {
+    jobsEnabled: opts.jobsEnabled,
+    autoDraftReplies: opts.autoDraftReplies ?? null,
+    autoRepurpose: opts.autoRepurpose ?? null,
+    dailyLlmCap: opts.dailyLlmCap ?? null,
+    analyticsSyncHours: opts.analyticsSyncHours ?? null,
+  });
+
+export const socialDraftPostWithAgent = (opts: {
+  prompt?: string;
+  sourceType?: string;
+  sourceId?: string;
+  targetPlatforms?: string[];
+  targetAccountIds?: string[];
+  mediaItems?: string[];
+  scheduledFor?: number;
+}) =>
+  invoke<Record<string, any>>('social_draft_post_with_agent', {
+    prompt: opts.prompt ?? null,
+    sourceType: opts.sourceType ?? null,
+    sourceId: opts.sourceId ?? null,
+    targetPlatforms: opts.targetPlatforms ?? null,
+    targetAccountIds: opts.targetAccountIds ?? null,
+    mediaItems: opts.mediaItems ?? null,
+    scheduledFor: opts.scheduledFor ?? null,
+  });
+
+export const socialApprovePostDraft = (opts: {
+  postId: string;
+  editedContent?: string;
+  mode?: 'publish' | 'schedule' | 'queue';
+  scheduledFor?: number;
+  connectionId?: string;
+}) =>
+  invoke<Record<string, any>>('social_approve_post_draft', {
+    postId: opts.postId,
+    editedContent: opts.editedContent ?? null,
+    mode: opts.mode ?? 'publish',
+    scheduledFor: opts.scheduledFor ?? null,
+    connectionId: opts.connectionId ?? null,
+  });
+
+export const socialRejectPostDraft = (postId: string, reason?: string) =>
+  invoke<Record<string, any>>('social_reject_post_draft', {
+    postId,
+    reason: reason ?? null,
+  });
+
+export const socialDraftReplyWithAgent = (conversationId: string, messageId?: string, instructions?: string) =>
+  invoke<{ conversation_id: string; message_id: string; agent_draft: string; approval_status: string }>(
+    'social_draft_reply_with_agent',
+    {
+      conversationId,
+      messageId: messageId ?? null,
+      instructions: instructions ?? null,
+    },
+  );
+
+export const socialApproveReplyDraft = (messageId: string, editedText?: string) =>
+  invoke<Record<string, any>>('social_approve_reply_draft', {
+    messageId,
+    editedText: editedText ?? null,
+  });
+
+export const socialRejectReplyDraft = (messageId: string) =>
+  invoke<Record<string, any>>('social_reject_reply_draft', { messageId });
+
+export const socialRunTriageNow = (conversationId?: string) =>
+  invoke<import('./types').SocialTriageRunResult>('social_run_triage_now', {
+    conversationId: conversationId ?? null,
+  });
+
+export const socialListApprovals = () =>
+  safeInvoke<import('./types').SocialApprovalTaskItem[]>('social_list_approvals', {}, [], 5000);
+
+export const socialResolveApproval = (approvalId: string, approve: boolean, reason?: string) =>
+  invoke<Record<string, any>>('social_resolve_approval', {
+    approvalId,
+    approve,
+    reason: reason ?? null,
+  });
+
+export const socialListQueueSlots = () =>
+  safeInvoke<import('./types').SocialQueueSlotRow[]>('social_list_queue_slots', {}, [], 5000);
+
+export const socialSaveQueueSlot = (opts: {
+  id?: string;
+  accountId: string;
+  dayOfWeek: number;
+  timeOfDay: string;
+  timezone?: string;
+  isActive?: boolean;
+}) =>
+  invoke<Record<string, any>>('social_save_queue_slot', {
+    id: opts.id ?? null,
+    accountId: opts.accountId,
+    dayOfWeek: opts.dayOfWeek,
+    timeOfDay: opts.timeOfDay,
+    timezone: opts.timezone ?? 'UTC',
+    isActive: opts.isActive ?? true,
+  });
+
+export const socialDeleteQueueSlot = (id: string) =>
+  invoke<void>('social_delete_queue_slot', { id });
+
+export const socialSyncQueueSlots = () =>
+  invoke<{ synced_slots: number }>('social_sync_queue_slots', {});
+
+export interface SocialRepurposeSourceItem {
+  id: string;
+  source_type: string;
+  title: string;
+  subtitle?: string | null;
+  has_image: boolean;
+}
+
+export const socialListRepurposeSources = (sourceType: string, search?: string) =>
+  safeInvoke<SocialRepurposeSourceItem[]>(
+    'social_list_repurpose_sources',
+    { sourceType, search: search ?? null },
+    [],
+    3000,
+  );
+
+// ── Social P3 (Competitors, Sequences, Broadcasts) ───────────────────────────
+export const socialListCompetitors = (platform?: string, relationship?: string) =>
+  safeInvoke<import('./types').SocialCompetitorRow[]>(
+    'social_list_competitors',
+    { platform: platform ?? null, relationship: relationship ?? null },
+    [],
+    3000,
+  );
+
+export const socialUpsertCompetitor = (input: {
+  id?: string;
+  platform: string;
+  username: string;
+  displayName?: string;
+  website?: string;
+  niche?: string;
+  relationship?: string;
+  followerCount?: number;
+  analysisNotes?: string;
+  isActive?: boolean;
+  trackPosts?: boolean;
+}) => invoke<import('./types').SocialCompetitorRow>('social_upsert_competitor', { input });
+
+export const socialDeleteCompetitor = (id: string) =>
+  invoke<void>('social_delete_competitor', { id });
+
+export const socialListCompetitorPosts = (competitorId?: string, bookmarkedOnly?: boolean, limit?: number) =>
+  safeInvoke<import('./types').SocialCompetitorPostRow[]>(
+    'social_list_competitor_posts',
+    { competitorId: competitorId ?? null, bookmarkedOnly: bookmarkedOnly ?? false, limit: limit ?? 50 },
+    [],
+    3000,
+  );
+
+export const socialUpsertCompetitorPost = (input: {
+  id?: string;
+  competitorId: string;
+  platformPostId?: string;
+  platformPostUrl?: string;
+  contentPreview: string;
+  mediaType?: string;
+  postedAt?: number;
+  likes?: number;
+  comments?: number;
+  shares?: number;
+  views?: number;
+  saves?: number;
+}) => invoke<import('./types').SocialCompetitorPostRow>('social_upsert_competitor_post', { input });
+
+export const socialAnalyzeCompetitorPost = (postId: string) =>
+  invoke<import('./types').SocialCompetitorPostRow>('social_analyze_competitor_post', { postId });
+
+export const socialListSequences = () =>
+  safeInvoke<import('./types').SocialSequenceRow[]>('social_list_sequences', {}, [], 3000);
+
+export const socialUpsertSequence = (input: {
+  id?: string;
+  accountId: string;
+  name: string;
+  description?: string;
+  platform?: string;
+}) => invoke<string>('social_upsert_sequence', { input });
+
+export const socialSetSequenceStatus = (id: string, status: 'draft' | 'active' | 'paused' | 'archived') =>
+  invoke<void>('social_set_sequence_status', { id, status });
+
+export const socialDeleteSequence = (id: string) =>
+  invoke<void>('social_delete_sequence', { id });
+
+export const socialSaveSequenceStep = (input: {
+  id?: string;
+  sequenceId: string;
+  stepOrder: number;
+  delayMinutes?: number;
+  messageText: string;
+  conditionType?: string;
+  conditionValue?: string;
+  onConditionTrue?: string;
+  onConditionFalse?: string;
+}) => invoke<string>('social_save_sequence_step', { input });
+
+export const socialDeleteSequenceStep = (id: string) =>
+  invoke<void>('social_delete_sequence_step', { id });
+
+export const socialListSequenceEnrollments = (sequenceId: string) =>
+  safeInvoke<import('./types').SocialSequenceEnrollmentRow[]>(
+    'social_list_sequence_enrollments',
+    { sequenceId },
+    [],
+    3000,
+  );
+
+export const socialOptOutSequenceEnrollment = (enrollmentId: string, reason?: string) =>
+  invoke<void>('social_opt_out_sequence_enrollment', { enrollmentId, reason: reason ?? null });
+
+export const socialListBroadcasts = () =>
+  safeInvoke<import('./types').SocialBroadcastRow[]>('social_list_broadcasts', {}, [], 3000);
+
+export const socialUpsertBroadcast = (input: {
+  id?: string;
+  accountId: string;
+  name: string;
+  platform?: string;
+  messageText: string;
+  scheduledFor?: number;
+  campaignId?: string;
+  crmGroupId?: string;
+  segmentConfig?: string;
+}) => invoke<import('./types').SocialBroadcastRow>('social_upsert_broadcast', { input });
+
+export const socialApproveBroadcast = (id: string) =>
+  invoke<import('./types').SocialBroadcastRow>('social_approve_broadcast', { id });
+
+export const socialDeleteBroadcast = (id: string) =>
+  invoke<void>('social_delete_broadcast', { id });
+
+// ── CRM Agent IPC (1500ms safeInvoke timeout helper) ─────────────────────────
+export async function safeInvoke<T>(
+  cmd: string,
+  args?: Record<string, unknown>,
+  fallback?: T,
+  timeoutMs = 1500,
+): Promise<T> {
+  try {
+    const res = await Promise.race([
+      invoke<T>(cmd, args),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`IPC timeout: ${cmd}`)), timeoutMs)
+      ),
+    ]);
+    return res;
+  } catch (err) {
+    if (fallback !== undefined) return fallback;
+    throw err;
+  }
+}
+
+export const crmListActivities = (contactId?: string, limit?: number) =>
+  safeInvoke<import('./types').CrmActivityItem[]>('crm_list_activities', {
+    contactId: contactId ?? null,
+    limit: limit ?? 50,
+  }, []);
+
+export const crmListTasks = (opts?: { status?: string; contactId?: string; overdueOnly?: boolean }) =>
+  safeInvoke<import('./types').CrmTaskItem[]>('crm_list_tasks', {
+    status: opts?.status ?? null,
+    contactId: opts?.contactId ?? null,
+    overdueOnly: opts?.overdueOnly ?? false,
+  }, []);
+
+export const crmUpdateTask = (
+  taskId: string,
+  data: { status?: string; title?: string; priority?: string; dueAt?: number }
+) =>
+  safeInvoke<void>('crm_update_task', {
+    taskId,
+    status: data.status ?? null,
+    title: data.title ?? null,
+    priority: data.priority ?? null,
+    dueAt: data.dueAt ?? null,
+  });
+
+export const crmListNotes = (contactId?: string) =>
+  safeInvoke<import('./types').CrmNoteItem[]>('crm_list_notes', {
+    contactId: contactId ?? null,
+  }, []);
+
+export const crmListApprovals = () =>
+  safeInvoke<import('./types').CrmApprovalItem[]>('crm_list_approvals', {}, []);
+
+export const crmResolveApproval = (approvalId: string, approve: boolean, reason?: string) =>
+  safeInvoke<any>('crm_resolve_approval', {
+    approvalId,
+    approve,
+    reason: reason ?? null,
+  }, null, 5000);
+
+export const crmGetToday = () =>
+  safeInvoke<import('./types').CrmTodayPayload | null>('crm_get_today', {}, null, 2000);
+
+export const crmLogMeetingNotes = (data: {
+  contactId: string;
+  dealId?: string;
+  title?: string;
+  notesText: string;
+}) =>
+  safeInvoke<import('./types').MeetingNotesResult>('crm_log_meeting_notes', {
+    contactId: data.contactId,
+    dealId: data.dealId ?? null,
+    title: data.title ?? null,
+    notesText: data.notesText,
+  }, undefined, 3000);
+
+export const crmRunJobNow = (job?: string) =>
+  safeInvoke<import('./types').JobRunSummary | null>('crm_run_job_now', {
+    job: job ?? 'all',
+  }, null, 5000);
+
+export const crmGetConfig = () =>
+  safeInvoke<import('./types').CrmConfigPayload | null>('crm_get_config', {}, null);
+
+export const crmSetConfig = (data: {
+  staleDays?: number;
+  jobsEnabled?: boolean;
+  digestDay?: number;
+}) =>
+  safeInvoke<import('./types').CrmConfigPayload | null>('crm_set_config', {
+    staleDays: data.staleDays ?? null,
+    jobsEnabled: data.jobsEnabled ?? null,
+    digestDay: data.digestDay ?? null,
+  }, null);
+
+export const listAgentNotifications = (filter?: string, limit?: number) =>
+  safeInvoke<import('./types').AgentNotificationsSummary>('list_agent_notifications', {
+    filter: filter ?? null,
+    limit: limit ?? null,
+  }, { unreadCount: 0, pendingApprovalsCount: 0, items: [] }, 2500);
+
+export const markAgentNotificationRead = (opts: { notificationId?: string; markAll?: boolean }) =>
+  safeInvoke<void>('mark_agent_notification_read', {
+    notificationId: opts.notificationId ?? null,
+    markAll: opts.markAll ?? false,
+  });
+
+export const resolveAgentApproval = (approvalId: string, approve: boolean, reason?: string) =>
+  safeInvoke<any>('resolve_agent_approval', {
+    approvalId,
+    approve,
+    reason: reason ?? null,
+  }, null, 5000);
+
+// ── Composio Platform API IPC ─────────────────────────────────────────────────
+export interface ComposioLinkResult {
+  redirectUrl: string;
+  connectedAccountId?: string | null;
+}
+
+export interface ComposioSyncedAccount {
+  connectionId: string;
+  parentId: string;
+  service: string;
+  externalAccountId: string;
+  externalUserId?: string | null;
+  email?: string | null;
+  displayName?: string | null;
+  action: string;
+}
+
+export interface ComposioSyncResult {
+  totalFetched: number;
+  synced: number;
+  skipped: number;
+  accounts: ComposioSyncedAccount[];
+  errors: string[];
+}
+
+export const composioCreateLink = (
+  connectionId: string,
+  toolkitSlug: string,
+  callbackUrl?: string
+) =>
+  invoke<ComposioLinkResult>('composio_create_link', {
+    connectionId,
+    toolkitSlug,
+    callbackUrl: callbackUrl ?? null,
+  });
+
+export const composioSyncConnections = (
+  connectionId: string,
+  toolkits?: string[]
+) =>
+  invoke<ComposioSyncResult>('composio_sync_connections', {
+    connectionId,
+    toolkits: toolkits ?? null,
+  });

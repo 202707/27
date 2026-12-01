@@ -1,6 +1,6 @@
 import { component$, useStyles$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuUsers, LuBarChart3, LuKanban, LuCheckSquare, LuInbox } from "@qwikest/icons/lucide";
+import { LuUsers, LuBarChart3, LuKanban, LuCheckSquare, LuInbox, LuSun } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 
 const TAB_STYLES = `
@@ -25,6 +25,7 @@ export const CrmTabs = component$(() => {
   const path = loc.url.pathname;
 
   const tabs = [
+    { label: "Today", href: "/dashboard/crm/today/", icon: LuSun },
     { label: "Contacts", href: "/dashboard/crm/", icon: LuUsers },
     { label: "Inbox", href: "/dashboard/crm/inbox/", icon: LuInbox },
     { label: "Deals", href: "/dashboard/crm/deals/", icon: LuKanban },
@@ -33,7 +34,10 @@ export const CrmTabs = component$(() => {
   ];
 
   const getIsActive = (href: string) => {
-    return path === href || (path.startsWith(href) && href !== '/dashboard/crm/');
+    if (href === "/dashboard/crm/") {
+      return path === "/dashboard/crm/" || path === "/dashboard/crm";
+    }
+    return path === href || path.startsWith(href);
   };
 
   const tabStyle = (isActive: boolean) =>

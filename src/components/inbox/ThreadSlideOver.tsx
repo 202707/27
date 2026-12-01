@@ -1,197 +1,455 @@
 // src/components/inbox/ThreadSlideOver.tsx
 //
-// WHAT: Slide-over detail panel for a single email thread.
-//       Lists all messages (author chip, body, timestamp).
-//       Inline quick-reply textarea at the bottom of the panel.
-//       Uses the shared SlideOver component from src/components/SlideOver.tsx.
+// WHAT: Slide-over detail panel (40% screen width) for viewing and replying to an email thread.
+//       - Top sender bar: avatar image, sender name, email address, CRM redirect link, time on right end.
+//       - Compact state/action controls with no extra dividers or Linked Entity box.
+//       - Bounded scrollable email body box rendering HTML emails inside a clean Gmail-style
+//         sandboxed iframe (white canvas, isolated CSS, zero scripts).
+//       - Bottom Gmail-style EmailRichEditor with Aa formatting toolbar + pop-out expand.
 //
-// HOW:  Pure Qwik — useSignal for reply text, useStylesScoped$ for styles.
-//       CSS-only hover states. Mobile-first layout.
-//       P2: action bar (cold email, unsubscribe) + entity linking panel.
-//
-// RULES: No routeLoader$, no server$. PropFunction callbacks. SSG-safe.
-//        safeInvoke 1500ms on all IPC. CSS-only hover states only.
+// HOW:  Pure Qwik + SlideOver component + EmailRichEditor. SSG-safe.
 
 import {
   component$,
   useSignal,
+  useTask$,
   useStylesScoped$,
   type PropFunction,
   type Signal,
 } from "@builder.io/qwik";
+import { useNavigate } from "@builder.io/qwik-city";
+import { LuExternalLink, LuReply, LuPaperclip, LuSparkles, LuShieldAlert } from "@qwikest/icons/lucide";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { SlideOver } from "../SlideOver";
 import type { InboxThread, InboxMessage } from "../../lib/types";
+import { inboxAddAddressRule, inboxDraftWithAgent, inboxExtractProposalsNow, inboxReleaseHeld } from "../../lib/ipc";
 import { safeInvoke } from "../insights/types";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { EmailRichEditor, type DraftAttachment } from "./EmailRichEditor";
 
 export interface ThreadSlideOverProps {
   open: Signal<boolean>;
   thread: InboxThread | null;
   messages: InboxMessage[];
   loadingMessages: boolean;
-  onReply$: PropFunction<(body: string) => void>;
+  onReply$: PropFunction<(payload: {
+    text: string;
+    html: string;
+    mode: "send" | "draft" | "schedule";
+    sendAfter?: number;
+    attachments?: DraftAttachment[];
+  }) => void>;
   onStateChange$: PropFunction<(state: string) => void>;
+  onMoveFolder$?: PropFunction<(folder: "spam" | "trash") => void>;
+  onExpandReply$?: PropFunction<(payload: { html: string; text: string }) => void>;
   onClose$?: PropFunction<() => void>;
   onRefresh$?: PropFunction<() => void>;
 }
 
 const AUTHOR_COLORS: Record<string, string> = {
-  sender:  "#6366F1",
-  agent:   "#10B981",
-  staff:   "#F59E0B",
-  system:  "#6B7280",
+  external: "#6366F1",
+  human:    "#10B981",
+  agent:    "#0A7BC7",
+  rule:     "#F59E0B",
 };
 
 function formatTs(ts: number): string {
+  if (!ts) return "";
   return new Date(ts * 1000).toLocaleString(undefined, {
-    month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   });
 }
 
-const STATES = ["needs_reply", "awaiting", "done", "snoozed", "archived", "spam"];
+function sanitizeEmailHtml(raw?: string | null): string {
+  if (!raw) return "";
+  return raw
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, "")
+    .replace(/<object[\s\S]*?>[\s\S]*?<\/object>/gi, "")
+    .replace(/<embed[\s\S]*?>/gi, "")
+    .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "")
+    // Strip 1x1 / 0x0 tracking pixels and empty spacer blocks that cause huge blank gaps
+    .replace(/<img\b[^>]*\b(?:width|height)\s*=\s*["']?[01]["']?[^>]*>/gi, "")
+    .replace(/<(?:p|div)(?:\s[^>]*)?>\s*(?:&nbsp;|&#160;|<br\s*\/?>|\s)*<\/(?:p|div)>/gi, "")
+    .replace(/(?:<br\s*\/?>\s*){3,}/gi, "<br><br>")
+    .replace(/^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi, "");
+}
+
+function buildEmailSrcDoc(html: string): string {
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<base target="_blank" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #1f2937;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    word-break: break-word;
+    overflow-x: hidden;
+  }
+  .bk-email-root {
+    padding: 12px 14px;
+    box-sizing: border-box;
+    max-width: 100%;
+    display: flow-root;
+  }
+  .bk-email-root > *:first-child { margin-top: 0; }
+  .bk-email-root > *:last-child { margin-bottom: 0; }
+  p:empty, div:empty { display: none; }
+  td p:last-child { margin-bottom: 0; }
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+  table {
+    max-width: 100% !important;
+    border-collapse: collapse;
+  }
+  a {
+    color: #1a73e8;
+  }
+  p {
+    margin: 0 0 8px 0;
+  }
+  ul, ol {
+    margin: 6px 0 10px 20px;
+    padding: 0;
+  }
+  li {
+    margin-bottom: 3px;
+  }
+  blockquote {
+    border-left: 3px solid #d1d5db;
+    padding-left: 12px;
+    margin: 8px 0;
+    color: #4b5563;
+  }
+</style>
+</head>
+<body>
+  <div class="bk-email-root">${html}</div>
+</body>
+</html>`;
+}
+
+const STATE_OPTIONS: { value: string; label: string }[] = [
+  { value: "none",        label: "State: None" },
+  { value: "needs_reply", label: "State: Needs Reply" },
+  { value: "awaiting",    label: "State: Awaiting" },
+  { value: "done",        label: "State: Done" },
+  { value: "snoozed",     label: "State: Snoozed" },
+];
 
 const STYLES = `
   .thread-detail {
     display: flex;
     flex-direction: column;
     height: 100%;
-    gap: 0;
+    min-height: 0;
+    gap: 0.75rem;
   }
 
-  .thread-meta {
-    padding: 0.5rem 0 1rem;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 1rem;
+  .sender-top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-shrink: 0;
   }
 
-  .thread-subject {
-    font-size: 1rem;
+  .sender-identity {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .sender-pic {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 999px;
+    object-fit: cover;
+    background: var(--field-fill);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .sender-text {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .sender-name-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .sender-name {
+    font-size: 0.875rem;
     font-weight: 600;
     color: var(--text-primary);
-    margin: 0 0 0.4rem;
-  }
-
-  .thread-controls {
-    display: flex;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-  }
-
-  .state-btn {
-    font-size: 0.65rem;
-    padding: 0.2rem 0.5rem;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text-secondary);
-    cursor: pointer;
-    text-transform: capitalize;
     white-space: nowrap;
-    transition: background 0.12s;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .state-btn:hover {
-    background: var(--surface-2, rgba(0,0,0,0.06));
+  .sender-email {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 0.05rem;
+  }
+
+  .crm-open-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--field-fill);
+    color: var(--text-primary);
+    font-size: 0.68rem;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .crm-open-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .top-time {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .controls-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .state-select {
+    height: 2rem;
+    padding: 0 1.75rem 0 0.65rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 0.85rem;
+  }
+  .state-select:focus { border-color: var(--accent); }
+
+  .btn-action {
+    height: 2rem;
+    font-size: 0.78rem;
+    padding: 0 0.75rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .btn-action:hover {
+    background: var(--field-fill);
+    border-color: var(--text-secondary);
+  }
+  .btn-action:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .agent-summary-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+  }
+
+  .held-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.5rem;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    font-size: 0.78rem;
     color: var(--text-primary);
   }
 
-  .messages {
-    flex: 1;
+  .held-banner-text {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 500;
+  }
+
+  .held-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .btn-reply {
+    height: 2rem;
+    font-size: 0.78rem;
+    padding: 0 0.75rem;
+    border-radius: 0.375rem;
+    border: 1px solid transparent;
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    cursor: pointer;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+    transition: opacity 120ms ease;
+  }
+  .btn-reply:hover { opacity: 0.9; }
+
+  .msg-att-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.4rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+  }
+
+  /* Scrollable Email Body Box — guaranteed minimum height so reply box never crushes it */
+  .messages-box {
+    flex: 1 1 auto;
+    min-height: 260px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    padding-bottom: 0.5rem;
+    gap: 0.875rem;
+    padding: 0.875rem;
+    background: var(--field-fill);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
   }
 
   .message-bubble {
-    background: var(--surface-2, rgba(0,0,0,0.04));
-    border-radius: 8px;
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--border);
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+  }
+  .message-bubble + .message-bubble {
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--border);
   }
 
   .msg-header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 0.5rem;
     margin-bottom: 0.5rem;
   }
 
+  .msg-from-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
   .author-chip {
-    font-size: 0.65rem;
+    font-size: 0.625rem;
     font-weight: 700;
-    padding: 0.15rem 0.45rem;
+    padding: 0.1rem 0.4rem;
     border-radius: 4px;
     color: #fff;
     text-transform: capitalize;
-  }
-
-  .msg-time {
-    font-size: 0.65rem;
-    color: var(--text-secondary);
-    margin-left: auto;
-  }
-
-  .msg-from {
-    font-size: 0.72rem;
-    color: var(--text-secondary);
-  }
-
-  .msg-body {
-    font-size: 0.82rem;
-    color: var(--text-primary);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-
-  .reply-box {
-    border-top: 1px solid var(--border);
-    padding-top: 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
     flex-shrink: 0;
   }
 
-  .reply-textarea {
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 80px;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
+  .msg-from {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .msg-time {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .msg-body-plain {
+    font-size: 0.85rem;
     color: var(--text-primary);
-    font-size: 0.82rem;
-    resize: vertical;
-    outline: none;
-    font-family: inherit;
+    line-height: 1.6;
+    word-break: break-word;
+    white-space: pre-wrap;
   }
 
-  .reply-textarea:focus { border-color: var(--accent); }
-
-  .reply-actions {
-    display: flex;
-    gap: 0.5rem;
-    justify-content: flex-end;
-  }
-
-  .btn-primary {
-    font-size: 0.8rem;
-    padding: 0.4rem 1rem;
-    border-radius: 6px;
-    background: var(--accent);
-    color: #fff;
+  .email-frame {
+    width: 100%;
+    height: 48px;
+    min-height: 0;
     border: none;
-    cursor: pointer;
-    font-weight: 600;
-    transition: opacity 0.15s;
+    border-radius: 0.375rem;
+    background: #ffffff;
+    display: block;
   }
-
-  .btn-primary:hover { opacity: 0.85; }
 
   .empty-messages {
     display: flex;
@@ -204,311 +462,416 @@ const STYLES = `
 
   .loading-messages { opacity: 0.5; }
 
-  /* P2 — Action bar (cold email / unsubscribe) */
-  .action-bar {
-    display: flex;
-    gap: 0.5rem;
-    padding: 0.5rem 1rem;
-    border-top: 1px solid var(--border);
-    flex-shrink: 0;
-    flex-wrap: wrap;
-  }
-
-  .btn-action {
-    font-size: 0.75rem;
-    padding: 0.3rem 0.7rem;
-    border-radius: 5px;
+  .reply-box {
     border: 1px solid var(--border);
-    background: var(--surface-2, rgba(0,0,0,0.04));
-    color: var(--text-secondary);
-    cursor: pointer;
-    font-weight: 500;
-    transition: background 0.12s, color 0.12s;
-  }
-
-  .btn-action:hover {
-    background: var(--surface-3, rgba(0,0,0,0.09));
-    color: var(--text-primary);
-  }
-
-  /* P2 — Entity panel */
-  .entity-panel {
-    margin: 0.75rem 0 0;
+    border-radius: 0.5rem;
+    background: var(--surface-2);
     padding: 0.75rem;
-    background: var(--surface-2, rgba(0,0,0,0.04));
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    font-size: 0.8125rem;
-  }
-
-  .entity-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-bottom: 0.5rem;
-  }
-
-  .entity-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    background: var(--surface-3, rgba(0,0,0,0.08));
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 0.2rem 0.5rem;
-    font-size: 0.8125rem;
-    color: var(--text-primary);
-  }
-
-  .entity-unlink-btn {
-    font-size: 0.7rem;
-    padding: 0.15rem 0.4rem;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-  }
-
-  .entity-unlink-btn:hover {
-    background: var(--surface-3, rgba(0,0,0,0.08));
-    color: var(--text-primary);
-  }
-
-  .entity-form {
     display: flex;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
+    flex-shrink: 0;
+    max-height: 44%;
+    min-height: 0;
   }
-
-  .entity-select,
-  .entity-input {
-    font-size: 0.8125rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--surface);
-    color: var(--text-primary);
-    outline: none;
-  }
-
-  .entity-select:focus,
-  .entity-input:focus { border-color: var(--accent); }
-
-  .entity-link-btn {
-    font-size: 0.75rem;
-    padding: 0.3rem 0.6rem;
-    border-radius: 5px;
-    border: none;
-    background: var(--accent);
-    color: #fff;
-    cursor: pointer;
-    font-weight: 600;
-    transition: opacity 0.15s;
-  }
-
-  .entity-link-btn:hover { opacity: 0.85; }
 
   .toast-banner {
-    font-size: 0.75rem;
-    padding: 0.4rem 0.75rem;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-    border-radius: 6px;
-    color: var(--text-primary);
-    margin-top: 0.4rem;
+    font-size: 0.72rem;
+    padding: 0.2rem 0.5rem;
+    background: var(--success-soft);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    border-radius: 0.375rem;
+    color: var(--success);
   }
 `;
 
 export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
   useStylesScoped$(STYLES);
-  const replyText = useSignal("");
-  // P2 state
+  const nav = useNavigate();
   const toast = useSignal("");
-  const entityType = useSignal<"customer" | "contact" | "vendor">("customer");
-  const entityId = useSignal("");
-  const entityBusy = useSignal(false);
+  const showReply = useSignal(false);
+  const draftingAi = useSignal(false);
+  const extractingProp = useSignal(false);
+  const releasingHeld = useSignal(false);
+  const aiDraftHtml = useSignal<string | undefined>(undefined);
+  const aiDraftVersion = useSignal(0);
+
+  // Collapse inline reply composer when switching threads or closing panel
+  useTask$(({ track }) => {
+    const isOpen = track(() => props.open.value);
+    track(() => props.thread?.id);
+    if (!isOpen || props.thread?.id) {
+      showReply.value = false;
+      aiDraftHtml.value = undefined;
+    }
+  });
+
+  const heldMessages = props.messages.filter(
+    (m) => m.screen_status === "suspicious" || m.screen_status === "blocked",
+  );
+  const hasHeld = heldMessages.length > 0;
+  const firstHeld = heldMessages[0] ?? null;
+
+  const latestMsg = props.messages.length > 0 ? props.messages[props.messages.length - 1] : null;
+  const senderName =
+    props.thread?.sender_name?.trim() ||
+    props.thread?.crm_contact_name?.trim() ||
+    latestMsg?.from_name?.trim() ||
+    props.thread?.sender_email ||
+    latestMsg?.from_addr ||
+    "Unknown";
+  const senderEmail = props.thread?.sender_email || latestMsg?.from_addr || "";
+  const headerTime = formatTs(props.thread?.last_message_at || latestMsg?.received_at || 0);
+  const initial = (senderName || senderEmail || "?").trim().charAt(0).toUpperCase();
 
   return (
     <SlideOver
       open={props.open}
       title={props.thread?.subject ?? "Thread"}
       subtitle={props.thread ? `${props.thread.message_count} message${props.thread.message_count !== 1 ? "s" : ""}` : ""}
-      width="520px"
-      icon="book"
+      width="50vw"
+      onClose$={props.onClose$}
     >
       {props.thread && (
         <div class="thread-detail">
-          {/* State controls */}
-          <div class="thread-meta">
-            <div class="thread-controls">
-              {STATES.map((s) => (
-                <button
-                  key={s}
-                  class="state-btn"
-                  onClick$={() => props.onStateChange$(s)}
-                >
-                  {s.replace("_", " ")}
-                </button>
-              ))}
-            </div>
-
-            {/* P2 — Entity linking panel */}
-            <div class="entity-panel">
-              <div class="entity-label">Linked Entity</div>
-              {props.thread.linked_entity_type ? (
-                <div class="entity-chip">
-                  <span>{props.thread.linked_entity_type}</span>
-                  <span style={{ color: "var(--text-secondary)" }}>·</span>
-                  <span>{props.thread.linked_entity_id}</span>
-                  <button
-                    class="entity-unlink-btn"
-                    disabled={entityBusy.value}
-                    onClick$={async () => {
-                      if (!props.thread) return;
-                      entityBusy.value = true;
-                      await safeInvoke<void>("inbox_unlink_entity", { threadId: props.thread.id }, undefined, 1500)
-                        .catch(() => {});
-                      entityBusy.value = false;
-                      if (props.onRefresh$) props.onRefresh$();
-                    }}
-                  >
-                    Unlink
-                  </button>
-                </div>
+          {/* Sender header: image, name, email, and time on right end */}
+          <div class="sender-top-bar">
+            <div class="sender-identity">
+              {props.thread.sender_avatar_url ? (
+                <img
+                  src={props.thread.sender_avatar_url}
+                  alt={senderName}
+                  width={36}
+                  height={36}
+                  class="sender-pic"
+                />
               ) : (
-                <div class="entity-form">
-                  <select
-                    class="entity-select"
-                    value={entityType.value}
-                    onChange$={(e) => {
-                      entityType.value = (e.target as HTMLSelectElement).value as "customer" | "contact" | "vendor";
-                    }}
-                  >
-                    <option value="customer">Customer</option>
-                    <option value="contact">Contact</option>
-                    <option value="vendor">Vendor</option>
-                  </select>
-                  <input
-                    class="entity-input"
-                    type="text"
-                    placeholder="Entity ID"
-                    value={entityId.value}
-                    onInput$={(e) => { entityId.value = (e.target as HTMLInputElement).value; }}
-                  />
-                  <button
-                    class="entity-link-btn"
-                    disabled={entityBusy.value || !entityId.value.trim()}
-                    onClick$={async () => {
-                      if (!props.thread || !entityId.value.trim()) return;
-                      entityBusy.value = true;
-                      await safeInvoke<void>("inbox_link_entity", {
-                        threadId: props.thread.id,
-                        entityType: entityType.value,
-                        entityId: entityId.value.trim(),
-                      }, undefined, 1500).catch(() => {});
-                      entityBusy.value = false;
-                      entityId.value = "";
-                      if (props.onRefresh$) props.onRefresh$();
-                    }}
-                  >
-                    Link
-                  </button>
-                </div>
+                <div class="sender-pic">{initial}</div>
               )}
+              <div class="sender-text">
+                <div class="sender-name-line">
+                  <span class="sender-name">{senderName}</span>
+                  {props.thread.crm_contact_id && (
+                    <button
+                      type="button"
+                      class="crm-open-btn"
+                      title="Open in CRM"
+                      onClick$={() => {
+                        const cid = props.thread?.crm_contact_id;
+                        if (!cid) return;
+                        window.sessionStorage.setItem("__bk_view_contact_id", cid);
+                        window.sessionStorage.setItem("__bk_last_view_contact_id", cid);
+                        nav(`/dashboard/crm/default/?id=${encodeURIComponent(cid)}`);
+                      }}
+                    >
+                      CRM
+                      <LuExternalLink style="width:0.68rem;height:0.68rem;" />
+                    </button>
+                  )}
+                </div>
+                {senderEmail && senderEmail.toLowerCase() !== senderName.toLowerCase() && (
+                  <div class="sender-email">{senderEmail}</div>
+                )}
+              </div>
             </div>
+            {headerTime && <span class="top-time">{headerTime}</span>}
           </div>
 
-          {/* P2 — Action bar: cold email + unsubscribe */}
-          {props.thread.category !== "cold_email" && (
-            <div class="action-bar">
-              <button
-                class="btn-action"
-                onClick$={async () => {
-                  if (!props.thread) return;
-                  await safeInvoke<void>("inbox_mark_cold_email", { threadId: props.thread.id }, undefined, 1500)
-                    .catch(() => {});
-                  if (props.onClose$) props.onClose$();
-                }}
-              >
-                🧊 Cold Email
-              </button>
-              <button
-                class="btn-action"
-                onClick$={async () => {
-                  if (!props.thread) return;
-                  const latestMsg = props.messages[props.messages.length - 1];
-                  if (!latestMsg) return;
-                  const url = await safeInvoke<string>("inbox_unsubscribe", { messageId: latestMsg.id }, "", 1500)
-                    .catch(() => "");
-                  if (url) {
-                    try { await openUrl(url); } catch { /* ignore */ }
-                  }
-                  toast.value = "Unsubscribe request sent ✓";
-                  setTimeout(() => { toast.value = ""; }, 3000);
-                }}
-              >
-                🔕 Unsubscribe
-              </button>
-              {toast.value && <span class="toast-banner">{toast.value}</span>}
+          {/* AI Summary & Screening Gate Banners */}
+          {props.thread.agent_summary && (
+            <div class="agent-summary-banner">
+              <LuSparkles style="width:0.85rem;height:0.85rem;flex-shrink:0;margin-top:0.1rem;color:var(--accent);" />
+              <span>{props.thread.agent_summary}</span>
             </div>
           )}
 
-          {/* Messages */}
-          <div class={`messages${props.loadingMessages ? " loading-messages" : ""}`}>
+          {firstHeld && (
+            <div class="held-banner">
+              <div class="held-banner-text">
+                <LuShieldAlert style="width:0.9rem;height:0.9rem;color:#d97706;flex-shrink:0;" />
+                <span>
+                  Held ({firstHeld.screen_status}): AI drafting is paused until reviewed.
+                </span>
+              </div>
+              <div class="held-banner-actions">
+                <button
+                  type="button"
+                  class="btn-action"
+                  disabled={releasingHeld.value}
+                  onClick$={async () => {
+                    releasingHeld.value = true;
+                    try {
+                      await inboxReleaseHeld(firstHeld.id);
+                      toast.value = "Message released.";
+                      await props.onRefresh$?.();
+                    } catch (e: any) {
+                      toast.value = e?.message || "Failed to release held message.";
+                    } finally {
+                      releasingHeld.value = false;
+                    }
+                  }}
+                >
+                  Release
+                </button>
+                <button
+                  type="button"
+                  class="btn-action"
+                  disabled={releasingHeld.value}
+                  onClick$={async () => {
+                    releasingHeld.value = true;
+                    try {
+                      await inboxAddAddressRule({
+                        mailboxId: firstHeld.mailbox_id,
+                        pattern: firstHeld.from_addr,
+                        direction: "in",
+                        action: "block",
+                        reason: "policy",
+                        source: "manual",
+                      });
+                      await inboxReleaseHeld(firstHeld.id).catch(() => {});
+                      toast.value = `Blocked sender ${firstHeld.from_addr}`;
+                      await props.onRefresh$?.();
+                    } catch (e: any) {
+                      toast.value = e?.message || "Failed to block sender.";
+                    } finally {
+                      releasingHeld.value = false;
+                    }
+                  }}
+                >
+                  Block Sender
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* State & quick actions — no divider below */}
+          <div class="controls-row">
+            <button
+              type="button"
+              class="btn-reply"
+              onClick$={() => { showReply.value = !showReply.value; }}
+            >
+              <LuReply style="width:0.85rem;height:0.85rem;" stroke-width="1.5" />
+              {showReply.value ? "Close Reply" : "Reply"}
+            </button>
+
+            <button
+              type="button"
+              class="btn-action"
+              disabled={hasHeld || draftingAi.value}
+              title={hasHeld ? "Release held message before AI drafting" : "Generate grounded AI draft"}
+              onClick$={async () => {
+                if (!props.thread?.id) return;
+                draftingAi.value = true;
+                try {
+                  const res = await inboxDraftWithAgent(props.thread.id);
+                  const escHtml = res.body
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .split(/\n{2,}/)
+                    .map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`)
+                    .join("");
+                  aiDraftHtml.value = escHtml;
+                  aiDraftVersion.value += 1;
+                  showReply.value = true;
+                  toast.value = "AI draft saved to composer.";
+                  await props.onRefresh$?.();
+                } catch (e: any) {
+                  toast.value = e?.message || "Failed to draft with AI.";
+                } finally {
+                  draftingAi.value = false;
+                }
+              }}
+            >
+              <LuSparkles style="width:0.82rem;height:0.82rem;" />
+              {draftingAi.value ? "Drafting…" : "Draft with AI"}
+            </button>
+
+            <button
+              type="button"
+              class="btn-action"
+              disabled={hasHeld || extractingProp.value}
+              title={hasHeld ? "Release held message before scanning" : "Extract Shop bill, sales invoice, or CRM deal into Review"}
+              onClick$={async () => {
+                if (!props.thread?.id) return;
+                extractingProp.value = true;
+                try {
+                  const res = await inboxExtractProposalsNow(props.thread.id);
+                  toast.value = res.proposals_queued > 0
+                    ? `Queued ${res.proposals_queued} proposal(s) in Review.`
+                    : "No bill or deal signal detected in this thread.";
+                  await props.onRefresh$?.();
+                } catch (e: any) {
+                  toast.value = e?.message || "Failed to extract proposals.";
+                } finally {
+                  extractingProp.value = false;
+                }
+              }}
+            >
+              {extractingProp.value ? "Scanning…" : "Extract Bill / Deal"}
+            </button>
+
+            <select
+              class="state-select"
+              aria-label="Thread state"
+              value={props.thread.state || "none"}
+              onChange$={(e) => props.onStateChange$((e.target as HTMLSelectElement).value)}
+            >
+              {STATE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            {props.onMoveFolder$ && (
+              <>
+                <button
+                  type="button"
+                  class="btn-action"
+                  onClick$={() => props.onMoveFolder$!("spam")}
+                >
+                  Spam
+                </button>
+                <button
+                  type="button"
+                  class="btn-action"
+                  onClick$={() => props.onMoveFolder$!("trash")}
+                >
+                  Trash
+                </button>
+              </>
+            )}
+
+            {props.thread.category !== "cold_email" && (
+              <>
+                <button
+                  type="button"
+                  class="btn-action"
+                  onClick$={async () => {
+                    if (!props.thread) return;
+                    await safeInvoke<void>("inbox_mark_cold_email", { threadId: props.thread.id }, undefined, 1500)
+                      .catch(() => {});
+                    if (props.onClose$) props.onClose$();
+                  }}
+                >
+                  Cold Email
+                </button>
+                <button
+                  type="button"
+                  class="btn-action"
+                  onClick$={async () => {
+                    if (!props.thread) return;
+                    const last = props.messages[props.messages.length - 1];
+                    if (!last) return;
+                    const url = await safeInvoke<string>("inbox_unsubscribe", { messageId: last.id }, "", 1500)
+                      .catch(() => "");
+                    if (url) {
+                      try { await openUrl(url); } catch { /* ignore */ }
+                    }
+                    toast.value = "Unsubscribe request sent";
+                    setTimeout(() => { toast.value = ""; }, 3000);
+                  }}
+                >
+                  Unsubscribe
+                </button>
+              </>
+            )}
+            {toast.value && <span class="toast-banner">{toast.value}</span>}
+          </div>
+
+          {/* Scrollable Email Body Box */}
+          <div class={`messages-box${props.loadingMessages ? " loading-messages" : ""}`}>
             {props.messages.length === 0 && !props.loadingMessages && (
               <div class="empty-messages">No messages loaded</div>
             )}
-            {props.messages.map((msg) => (
-              <div key={msg.id} class="message-bubble">
-                <div class="msg-header">
-                  <span
-                    class="author-chip"
-                    style={{ background: AUTHOR_COLORS[msg.author] ?? "#6B7280" }}
-                  >
-                    {msg.author}
-                  </span>
-                  {msg.from_addr && (
-                    <span class="msg-from">{msg.from_addr}</span>
+            {props.messages.map((msg) => {
+              const safeHtml = sanitizeEmailHtml(msg.body_html);
+              return (
+                <div key={msg.id} class="message-bubble">
+                  <div class="msg-header">
+                    <div class="msg-from-wrap">
+                      <span
+                        class="author-chip"
+                        style={{ background: AUTHOR_COLORS[msg.author] ?? "#6B7280" }}
+                      >
+                        {msg.author}
+                      </span>
+                      <span class="msg-from">
+                        {msg.from_name ? `${msg.from_name} <${msg.from_addr}>` : msg.from_addr}
+                      </span>
+                    </div>
+                    <span class="msg-time">{formatTs(msg.received_at || msg.created_at)}</span>
+                  </div>
+                  {safeHtml ? (
+                    <iframe
+                      class="email-frame"
+                      title={msg.subject || "Email content"}
+                      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                      srcdoc={buildEmailSrcDoc(safeHtml)}
+                      onLoad$={(_, el) => {
+                        const frame = el as HTMLIFrameElement;
+                        const resizeFrame = () => {
+                          try {
+                            const doc = frame.contentDocument;
+                            const root = doc?.querySelector(".bk-email-root") as HTMLElement | null;
+                            if (!doc || !root) return;
+                            frame.style.height = "1px";
+                            const h = Math.ceil(root.scrollHeight || doc.body?.scrollHeight || 48);
+                            frame.style.height = `${Math.min(Math.max(h + 4, 48), 2400)}px`;
+                          } catch {
+                            // ignore cross-origin restrictions
+                          }
+                        };
+                        resizeFrame();
+                        setTimeout(resizeFrame, 150);
+                      }}
+                    />
+                  ) : (
+                    <div class="msg-body-plain selectable">
+                      {msg.body_text ?? msg.snippet ?? msg.subject ?? "(empty)"}
+                    </div>
                   )}
-                  <span class="msg-time">{formatTs(msg.created_at)}</span>
+                  {Boolean(msg.has_attachments) && (
+                    <div class="msg-att-pill">
+                      <LuPaperclip style="width:0.7rem;height:0.7rem;" />
+                      Attachment included
+                    </div>
+                  )}
                 </div>
-                <div class="msg-body">
-                  {msg.body_text ?? msg.subject ?? "(empty)"}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
-          {/* Quick reply */}
-          <div class="reply-box">
-            <textarea
-              class="reply-textarea"
-              placeholder="Type a reply…"
-              value={replyText.value}
-              onInput$={(e) => {
-                replyText.value = (e.currentTarget as HTMLTextAreaElement).value;
-              }}
-            />
-            <div class="reply-actions">
-              <button
-                class="btn-primary"
-                onClick$={() => {
-                  if (!replyText.value.trim()) return;
-                  props.onReply$(replyText.value);
-                  replyText.value = "";
+          {/* Bottom Rich Reply Box — shown only when Reply is clicked */}
+          {showReply.value && (
+            <div class="reply-box">
+              <EmailRichEditor
+                key={`reply-${aiDraftVersion.value}`}
+                initialHtml={aiDraftHtml.value}
+                placeholder="Write a reply…"
+                sendLabel="Reply"
+                compact
+                minHeight="76px"
+                maxHeight="180px"
+                showExpand={Boolean(props.onExpandReply$)}
+                onExpand$={props.onExpandReply$}
+                onDiscard$={() => { showReply.value = false; }}
+                onSubmit$={(payload) => {
+                  props.onReply$({
+                    text: payload.text,
+                    html: payload.html,
+                    mode: payload.mode,
+                    sendAfter: payload.sendAfter,
+                    attachments: payload.attachments,
+                  });
+                  showReply.value = false;
                 }}
-              >
-                Send Reply
-              </button>
+              />
             </div>
-          </div>
+          )}
         </div>
       )}
     </SlideOver>
   );
 });
-

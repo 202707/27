@@ -97,6 +97,17 @@ Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on fronten
 - System prompt generation in `src-tauri/src/commands/agents/prompts/` avoids monolithic context dumps by dynamically injecting only the instructions required for the active domain and slash command.
 - Content commands are scoped to specific publication hubs (**Blog**, **Newsletter**, **Docs**, **Guides**, and custom hubs) rather than a monolithic "CMS", generating semantic HTML compatible with TipTap custom blocks (`info-card`, `steps-list`, `accordion-item`, `tech-kbd`, `<pre data-filename="..."><code>`) and strictly forbidding raw Markdown or top-level `<h1>` headings.
 
+### 13. Untrusted Email Boundary & Inbox R2 Attachment Lifecycle
+
+- **Prompt Injection Defense**: All Inbox tools wrap untrusted sender fields (`subject`, `snippet`, `body_text`, `body_html`, `from_name`) inside `<untrusted_email_data>` delimiters. Messages marked `suspicious` or `blocked` (`held`) cannot trigger replies, compose drafts, or sends until explicitly approved via `inbox_tool_release_held`.
+- **R2 `.eml` vs `businesskit-media`**: Cloudflare Email Routing streams raw `.eml` files temporarily into the `businesskit-inbox` bucket; `inbox_sync_mailbox` parses them, uploads attachments (for hosted `.eml`, Gmail Composio, Outlook Composio, and IMAP) into `businesskit-media` (`att/<msg_id>/...`, `storage = 'r2'`), and deletes the raw `.eml`. R2 public URL lookup reads `connections.url` + `connections.extra` (`public_url` / `custom_domain`).
+
+### 14. Social Dual-Provider Routing, Unicode & Untrusted Social Boundaries
+
+- **Composio (1st) + Zernio (2nd):** Immediate `publish` resolves active Composio first (including synced child rows where `connections.provider = 'composio'`, inheriting the parent Composio key via `parent_id`, supporting Instagram, Twitter/X, LinkedIn, Facebook, Google Business Profile, and WhatsApp) with automatic Zernio failover when dual-linked. `schedule` and `queue` route to Zernio for off-device execution; Composio-only schedules flush locally while BusinessKit is open.
+- **Unicode, Media & Platform Rules:** Compute limits by Unicode grapheme (`unicode-segmentation` in Rust, `Intl.Segmenter` in TS) — weighted `23`/URL and `2`/emoji for X/Twitter. Exclude Reddit (`reddit`) from targets/UI, require valid media for Instagram & Snapchat, and use `social_posts.media_items` vs `social_messages.media_urls`.
+- **Safety & Freshness:** Wrap inbound DMs/comments/reviews and competitor snippets inside `<untrusted_social_data>` delimiters, enforce `BACKGROUND_SOCIAL_ALLOWED_TOOLS` in `tools/mod.rs`, honor WhatsApp's 24-hour customer care window and `dm_opt_out_keyword` (`STOP`), and sync Zernio analytics automatically when stale (`>= 900s`) inside Rust `social_tool_get_analytics` (while standalone `businesskit-agent` MCP reads synced Turso DB directly).
+
 ---
 
 ## Build, Run & Deploy Commands

@@ -21,6 +21,8 @@ import {
   LuCpu,
   LuLaptop,
   LuGlobe,
+  LuMail,
+  LuShare2,
   LuZap,
   LuSearch,
   LuChevronDown,
@@ -32,7 +34,7 @@ import {
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  domain: "shop" | "crm" | "content" | "pages" | "domains" | "system" | (string & {});
+  domain: "shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "system" | (string & {});
   description: string;
   tokens: number;
   inputSchema?: any;
@@ -103,6 +105,167 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     domain: "crm",
     description: "Update client details, phone, tags, and lifecycle stages",
     tokens: 87,
+  },
+  {
+    name: "crm_search_contacts",
+    label: "Search CRM Contacts",
+    domain: "crm",
+    description: "Search CRM contacts by name, email, company, tag, status, or last-contacted range",
+    tokens: 120,
+  },
+  {
+    name: "crm_get_contact",
+    label: "Get CRM Contact",
+    domain: "crm",
+    description: "Get full contact context: deals, activities, notes, tasks, billing & Inbox threads",
+    tokens: 110,
+  },
+  {
+    name: "crm_list_deals",
+    label: "List CRM Deals",
+    domain: "crm",
+    description: "List CRM pipeline deals filtered by contact, stage, or open status",
+    tokens: 105,
+  },
+  {
+    name: "crm_get_deal",
+    label: "Get CRM Deal",
+    domain: "crm",
+    description: "Get a single deal with its linked activities and proposals",
+    tokens: 90,
+  },
+  {
+    name: "crm_list_tasks",
+    label: "List CRM Tasks",
+    domain: "crm",
+    description: "List CRM follow-up tasks (due, overdue, or by contact)",
+    tokens: 95,
+  },
+  {
+    name: "crm_list_stale",
+    label: "List Stale Contacts & Deals",
+    domain: "crm",
+    description: "Find contacts and open deals that have gone quiet without recent activity",
+    tokens: 95,
+  },
+  {
+    name: "crm_get_client_billing",
+    label: "Get Client Billing Summary",
+    domain: "crm",
+    description: "Read-only billing summary across CRM invoices, proposals, and shop documents",
+    tokens: 100,
+  },
+  {
+    name: "crm_log_activity",
+    label: "Log CRM Activity",
+    domain: "crm",
+    description: "Log an email, call, meeting, note, or DM summary on a contact timeline",
+    tokens: 115,
+  },
+  {
+    name: "crm_add_note",
+    label: "Add CRM Note",
+    domain: "crm",
+    description: "Add a CRM note on a contact and optionally a linked deal",
+    tokens: 95,
+  },
+  {
+    name: "crm_create_task",
+    label: "Create CRM Task",
+    domain: "crm",
+    description: "Create a follow-up task with due date and priority",
+    tokens: 105,
+  },
+  {
+    name: "crm_add_tag",
+    label: "Add CRM Tag",
+    domain: "crm",
+    description: "Append a tag to a CRM contact idempotently",
+    tokens: 85,
+  },
+  {
+    name: "crm_create_contact_from_mail",
+    label: "Propose Contact from Mail",
+    domain: "crm",
+    description: "Propose creating a CRM contact from an Inbox sender (queued for approval)",
+    tokens: 110,
+  },
+  {
+    name: "crm_propose_deal",
+    label: "Propose CRM Deal",
+    domain: "crm",
+    description: "Propose a new pipeline deal for human approval",
+    tokens: 115,
+  },
+  {
+    name: "crm_update_deal_stage",
+    label: "Propose Deal Stage Move",
+    domain: "crm",
+    description: "Propose moving a deal to a new pipeline stage (queued for approval)",
+    tokens: 105,
+  },
+  {
+    name: "crm_merge_contacts",
+    label: "Propose Contact Merge",
+    domain: "crm",
+    description: "Propose merging a duplicate contact into a primary contact (queued for approval)",
+    tokens: 105,
+  },
+  {
+    name: "crm_create_proposal_draft",
+    label: "Propose Client Proposal",
+    domain: "crm",
+    description: "Propose creating a client proposal draft (queued for approval)",
+    tokens: 115,
+  },
+  {
+    name: "crm_draft_followup",
+    label: "Draft Follow-up Email",
+    domain: "crm",
+    description: "Save an email follow-up draft in Inbox without sending",
+    tokens: 110,
+  },
+  {
+    name: "crm_draft_payment_chase",
+    label: "Draft Payment Reminder",
+    domain: "crm",
+    description: "Save an unpaid/overdue invoice payment reminder draft in Inbox",
+    tokens: 110,
+  },
+  {
+    name: "crm_list_stages",
+    label: "List Pipeline Stages",
+    domain: "crm",
+    description: "List configured CRM deal pipeline stages",
+    tokens: 80,
+  },
+  {
+    name: "crm_set_stages",
+    label: "Set Pipeline Stages",
+    domain: "crm",
+    description: "Configure CRM deal pipeline stage names and order",
+    tokens: 90,
+  },
+  {
+    name: "crm_create_group",
+    label: "Create Contact Group",
+    domain: "crm",
+    description: "Create a named CRM contact group (Clients, VIP, Retainers)",
+    tokens: 95,
+  },
+  {
+    name: "crm_add_to_group",
+    label: "Add Contact to Group",
+    domain: "crm",
+    description: "Add a CRM contact to a named contact group",
+    tokens: 90,
+  },
+  {
+    name: "crm_create_template",
+    label: "Create CRM Template",
+    domain: "crm",
+    description: "Create a reusable outreach or follow-up template",
+    tokens: 100,
   },
   // Content tools
   {
@@ -212,6 +375,91 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     description: "Record agent analysis, recommendation, or renewal reminders into agent_notes",
     tokens: 112,
   },
+  // Inbox tools
+  {
+    name: "inbox_tool_set_category",
+    label: "Classify Inbox Thread",
+    domain: "inbox",
+    description: "Classify an email thread into a category bucket (billing, support, sales)",
+    tokens: 95,
+  },
+  {
+    name: "inbox_tool_set_state",
+    label: "Transition Inbox Thread State",
+    domain: "inbox",
+    description: "Transition an email thread state between open, snoozed, closed, and archived",
+    tokens: 95,
+  },
+  {
+    name: "inbox_tool_add_label",
+    label: "Add Inbox Label",
+    domain: "inbox",
+    description: "Append a label tag to an email thread",
+    tokens: 90,
+  },
+  {
+    name: "inbox_tool_link_entity",
+    label: "Link Thread to CRM Entity",
+    domain: "inbox",
+    description: "Link an email thread to a CRM contact, deal, or order",
+    tokens: 95,
+  },
+  {
+    name: "inbox_tool_draft_reply",
+    label: "Draft Inbox Reply",
+    domain: "inbox",
+    description: "Save an agent email reply draft for review before sending",
+    tokens: 105,
+  },
+  {
+    name: "inbox_tool_schedule_send",
+    label: "Schedule Draft Send",
+    domain: "inbox",
+    description: "Schedule a draft message to send at a future timestamp",
+    tokens: 90,
+  },
+  {
+    name: "inbox_tool_archive",
+    label: "Archive Inbox Thread",
+    domain: "inbox",
+    description: "Archive a resolved email thread",
+    tokens: 85,
+  },
+  {
+    name: "inbox_tool_extract_verification_code",
+    label: "Extract Verification Code",
+    domain: "inbox",
+    description: "Extract an OTP, PIN, or verification code from the latest inbound message",
+    tokens: 90,
+  },
+  {
+    name: "inbox_tool_save_attachments",
+    label: "Save Message Attachments",
+    domain: "inbox",
+    description: "Flag attachments on a message to file into the media library",
+    tokens: 95,
+  },
+  // Social tools
+  { name: "social_tool_list_accounts", label: "List Social Accounts", domain: "social", description: "List connected social accounts and Composio/Zernio providers", tokens: 90 },
+  { name: "social_tool_list_posts", label: "List Social Posts", domain: "social", description: "Filter social drafts, scheduled, queued, and published posts", tokens: 100 },
+  { name: "social_tool_get_post", label: "Get Social Post", domain: "social", description: "Inspect a post, analytics, sibling posts, and comments", tokens: 95 },
+  { name: "social_tool_list_queue", label: "List Queue Slots", domain: "social", description: "Inspect recurring weekly queue slots and queued posts", tokens: 90 },
+  { name: "social_tool_list_conversations", label: "List Social Inbox", domain: "social", description: "Filter DMs, comments, and Google Business reviews", tokens: 105 },
+  { name: "social_tool_get_conversation", label: "Get Social Thread", domain: "social", description: "Inspect a social conversation thread and linked CRM contact", tokens: 110 },
+  { name: "social_tool_get_analytics", label: "Get Social Analytics", domain: "social", description: "Read social analytics views, top posts by saves+shares, and best posting times", tokens: 115 },
+  { name: "social_tool_get_digest", label: "Get Social Digest", domain: "social", description: "Summarize pending drafts, unread threads, and upcoming posts", tokens: 95 },
+  { name: "social_tool_label_post", label: "Label Social Post", domain: "social", description: "Update AI labels or campaign tags on a social post", tokens: 80 },
+  { name: "social_tool_tag_conversation", label: "Tag Social Thread", domain: "social", description: "Update status, pin, snooze, or labels on a social thread", tokens: 85 },
+  { name: "social_tool_link_crm_contact", label: "Link CRM Contact", domain: "social", description: "Link a social thread to an exact CRM match", tokens: 85 },
+  { name: "social_tool_create_post_draft", label: "Create Social Draft", domain: "social", description: "Create a local pending draft obeying weighted limits & media gates", tokens: 110 },
+  { name: "social_tool_repurpose", label: "Repurpose to Social", domain: "social", description: "Turn blog posts, shop items, or products into platform-native drafts", tokens: 130 },
+  { name: "social_tool_save_reply_draft", label: "Save Reply Draft", domain: "social", description: "Save an AI reply draft on a DM, comment, or review", tokens: 100 },
+  { name: "social_tool_propose_action", label: "Propose Social Action", domain: "social", description: "Queue a CRM lead or automation rule approval task", tokens: 95 },
+  { name: "social_tool_manage_queue_slot", label: "Manage Queue Slot", domain: "social", description: "Create, update, toggle, or delete a queue slot", tokens: 90 },
+  { name: "social_tool_list_competitors", label: "List Competitors", domain: "social", description: "Read tracked competitor profiles and captured posts", tokens: 100 },
+  { name: "social_tool_analyze_competitor", label: "Analyze Competitor", domain: "social", description: "Save AI topic, hook, CTA, and score onto competitor items", tokens: 95 },
+  { name: "social_tool_list_sequences", label: "List DM Sequences", domain: "social", description: "List branching DM drip sequences and broadcasts", tokens: 95 },
+  { name: "social_tool_draft_broadcast", label: "Draft DM Broadcast", domain: "social", description: "Save a draft DM broadcast requiring human approval", tokens: 100 },
   // System tools
   {
     name: "system_get_capabilities",
@@ -231,6 +479,8 @@ export const TOOL_DOMAIN_INFO: Record<
   content: { label: "Blog, Docs & Guides", shortLabel: "Content", color: "#8B5CF6", bg: "rgba(139,92,246,0.1)",  icon: LuFileText },
   pages:   { label: "Website & Pages",     shortLabel: "Pages",   color: "#0EA5E9", bg: "rgba(14,165,233,0.1)",  icon: LuLaptop },
   domains: { label: "Domains & Renewal",   shortLabel: "Domains", color: "#F59E0B", bg: "rgba(245,158,11,0.1)",  icon: LuGlobe },
+  inbox:   { label: "Inbox & Triage",      shortLabel: "Inbox",   color: "#EC4899", bg: "rgba(236,72,153,0.1)",  icon: LuMail },
+  social:  { label: "Social Media",        shortLabel: "Social",  color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuShare2 },
   system:  { label: "System",              shortLabel: "System",  color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
 };
 
@@ -510,6 +760,14 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
     });
   });
 
+  const orderedPickerTools = useComputed$(() => {
+    const ctxDomain = (props.domainContext || "").toLowerCase().trim();
+    if (!ctxDomain) return catalog.value;
+    const primary = catalog.value.filter((t) => t.domain.toLowerCase() === ctxDomain);
+    const others = catalog.value.filter((t) => t.domain.toLowerCase() !== ctxDomain);
+    return [...primary, ...others];
+  });
+
   const mode = props.mode || "picker";
 
   // ── PICKER MODE (Used inside AddCommand slideover) ──
@@ -587,7 +845,7 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
             background: "var(--surface-1)",
           }}
         >
-          {catalog.value.map((tool) => {
+          {orderedPickerTools.value.map((tool) => {
             const isSelected = selectedList ? selectedList.value.includes(tool.name) : false;
             const dInfo = TOOL_DOMAIN_INFO[tool.domain] || TOOL_DOMAIN_INFO.shop;
 

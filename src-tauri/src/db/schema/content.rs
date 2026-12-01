@@ -144,6 +144,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     nav_active INTEGER DEFAULT 1,
     menu_active INTEGER DEFAULT 1,
     footer_active INTEGER DEFAULT 1,
+    is_active INTEGER NOT NULL DEFAULT 1,
     section TEXT,
     subscribe_form INTEGER DEFAULT 1,
     ads_code_sidebar TEXT,

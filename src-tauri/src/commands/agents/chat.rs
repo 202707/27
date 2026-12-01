@@ -495,6 +495,109 @@ async fn resolve_provider(
     )
 }
 
+/// Non-streaming single-turn text completion using the profile's active AI provider.
+pub(crate) async fn complete_text_with_profile_ai(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+) -> Result<String, String> {
+    let provider = resolve_provider(conn, profile_id, None, None).await?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    match provider {
+        ResolvedProvider::OpenAICompatible {
+            api_key,
+            base_url,
+            model,
+            is_openrouter,
+        } => {
+            let body = json!({
+                "model": model,
+                "messages": [
+                    { "role": "system", "content": system_prompt },
+                    { "role": "user", "content": user_prompt }
+                ],
+                "stream": false
+            });
+            let mut req = client
+                .post(&base_url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Content-Type", "application/json");
+            if base_url.contains("generativelanguage.googleapis.com") {
+                req = req.header("x-goog-api-key", &api_key);
+            }
+            if is_openrouter {
+                req = req
+                    .header("HTTP-Referer", "https://businesskit.ai")
+                    .header("X-Title", "BusinessKit");
+            }
+            let resp = req
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("AI request failed: {e}"))?;
+            if !resp.status().is_success() {
+                let err_text = resp.text().await.unwrap_or_else(|_| "Unknown error".into());
+                return Err(format!("AI Provider error: {err_text}"));
+            }
+            let val: Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("Invalid AI response JSON: {e}"))?;
+            let text = val["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if text.is_empty() {
+                return Err("AI provider returned an empty response.".to_string());
+            }
+            Ok(text)
+        }
+        ResolvedProvider::Anthropic { api_key, model } => {
+            let body = json!({
+                "model": model,
+                "max_tokens": 2048,
+                "system": system_prompt,
+                "messages": [{ "role": "user", "content": user_prompt }],
+                "stream": false
+            });
+            let resp = client
+                .post("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", &api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Anthropic request failed: {e}"))?;
+            if !resp.status().is_success() {
+                let err_text = resp.text().await.unwrap_or_else(|_| "Unknown error".into());
+                return Err(format!("Anthropic API error: {err_text}"));
+            }
+            let val: Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("Invalid Anthropic response JSON: {e}"))?;
+            let text = val["content"]
+                .as_array()
+                .and_then(|arr| arr.iter().find(|b| b["type"] == "text"))
+                .and_then(|b| b["text"].as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if text.is_empty() {
+                return Err("Anthropic returned an empty response.".to_string());
+            }
+            Ok(text)
+        }
+    }
+}
+
 // ── System Prompt Builder ──────────────────────────────────────────────────────
 
 pub(crate) async fn build_system_prompt_with_command(

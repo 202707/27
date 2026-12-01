@@ -58,6 +58,7 @@ struct DeployProgress {
 pub struct CfAccountInfo {
     pub account_name: String,
     pub zones: Vec<crate::deploy::cloudflare::CfZone>,
+    pub workers: Vec<String>,
 }
 
 #[tauri::command]
@@ -65,11 +66,10 @@ pub async fn validate_cloudflare_connection(
     cf_account_id: String,
     cf_api_token: String,
 ) -> Result<CfAccountInfo, String> {
+    let acc_id = cf_account_id.trim().to_string();
+    let token = cf_api_token.trim().to_string();
     // Validate the token against CF API
-    let cf = CloudflareClient::new(
-        cf_account_id.trim().to_string(),
-        cf_api_token.trim().to_string(),
-    );
+    let cf = CloudflareClient::new(acc_id.clone(), token.clone());
     let valid = cf.verify_token().await.map_err(|e| e.to_string())?;
     if !valid {
         return Err("Cloudflare token is invalid or inactive".to_string());
@@ -78,9 +78,35 @@ pub async fn validate_cloudflare_connection(
     // Fetch the actual zones for the custom domain dropdown
     let zones = cf.list_zones().await.map_err(|e| e.to_string())?;
 
+    // Best-effort fetch of deployed Worker script names on the account
+    let mut workers: Vec<String> = Vec::new();
+    if !acc_id.is_empty() {
+        let http = crate::db::turso::create_shared_http_client();
+        if let Ok(resp) = http
+            .get(&format!(
+                "https://api.cloudflare.com/client/v4/accounts/{}/workers/scripts",
+                acc_id
+            ))
+            .bearer_auth(&token)
+            .send()
+            .await
+        {
+            if let Ok(body) = resp.json::<serde_json::Value>().await {
+                if let Some(arr) = body["result"].as_array() {
+                    for w in arr {
+                        if let Some(id) = w["id"].as_str() {
+                            workers.push(id.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Ok(CfAccountInfo {
         account_name: "Connected Account".to_string(),
         zones,
+        workers,
     })
 }
 
@@ -205,6 +231,76 @@ pub async fn get_deployment_status(
             deployment_id: None,
         }),
     }
+}
+
+/// Ensures the `businesskit-inbox` R2 bucket exists on the Cloudflare account.
+/// Returns `true` when verified/created so `INBOX_BUCKET` can be bound on the Worker,
+/// or `false` if R2 isn't enabled/permitted (allowing regular site deploys to proceed).
+async fn ensure_inbox_r2_bucket(http: &reqwest::Client, account_id: &str, api_token: &str) -> bool {
+    ensure_inbox_r2_bucket_at(http, "https://api.cloudflare.com/client/v4", account_id, api_token).await
+}
+
+async fn ensure_inbox_r2_bucket_at(
+    http: &reqwest::Client,
+    api_base: &str,
+    account_id: &str,
+    api_token: &str,
+) -> bool {
+    let bucket = "businesskit-inbox";
+    let base = api_base.trim_end_matches('/');
+    let check_url = format!("{base}/accounts/{}/r2/buckets/{}", account_id.trim(), bucket);
+    if let Ok(resp) = http.get(&check_url).bearer_auth(api_token).send().await {
+        if resp.status().is_success() {
+            return true;
+        }
+    }
+
+    let create_url = format!("{base}/accounts/{}/r2/buckets", account_id.trim());
+    if let Ok(resp) = http
+        .post(&create_url)
+        .bearer_auth(api_token)
+        .json(&serde_json::json!({ "name": bucket }))
+        .send()
+        .await
+    {
+        let status = resp.status();
+        if status.is_success() || status.as_u16() == 409 {
+            return true;
+        }
+        let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        if body["errors"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|e| e["code"].as_i64())
+            == Some(10004)
+        {
+            return true;
+        }
+        log::warn!(
+            "[deploy_frontend] Could not create/verify R2 bucket '{}' (HTTP {}): {} — deploying without INBOX_BUCKET binding",
+            bucket,
+            status,
+            body
+        );
+    }
+    false
+}
+
+#[cfg(debug_assertions)]
+fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| format!("Failed to create dir {}: {e}", dst.display()))?;
+    for entry in std::fs::read_dir(src).map_err(|e| format!("Failed to read dir {}: {e}", src.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)
+                .map_err(|e| format!("Failed to copy {} -> {}: {e}", entry.path().display(), target.display()))?;
+        }
+    }
+    Ok(())
 }
 
 // ── deploy_frontend ───────────────────────────────────────────────────────────
@@ -429,27 +525,9 @@ pub async fn deploy_frontend(
     };
     let worker_name = format!("businesskit-{}", slug);
 
-    // ── Step 4: Fetch latest release from GitHub ──────────────────────────────
-    emit_progress(&app, "checking_update", 15, "Checking for latest release…");
-
     let http = reqwest::Client::builder()
         .user_agent("BusinessKit-Desktop/1.0")
         .build()
-        .map_err(|e| e.to_string())?;
-
-    let (version_tag, download_url, _) =
-        get_latest_release(&http).await.map_err(|e| e.to_string())?;
-
-    // ── Step 5: Download the Worker bundle ────────────────────────────────────
-    emit_progress(
-        &app,
-        "downloading",
-        30,
-        &format!("Downloading bundle {}…", version_tag),
-    );
-
-    let bundle_bytes = download_asset(&http, &download_url)
-        .await
         .map_err(|e| e.to_string())?;
 
     // Check if deployment row exists already
@@ -470,17 +548,62 @@ pub async fn deploy_frontend(
         uuid::Uuid::new_v4().to_string()
     };
 
-    // ── Step 6: Extract ZIP and generate wrangler.json ────────────────────────
-    emit_progress(&app, "extracting", 40, "Extracting Worker bundle…");
-
     let temp_dir =
         std::env::temp_dir().join(format!("businesskit-deploy-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
 
-    let cursor = std::io::Cursor::new(bundle_bytes);
-    #[allow(deprecated)]
-    zip_extract::extract(cursor, &temp_dir, false)
-        .map_err(|e| format!("Failed to extract zip: {}", e))?;
+    #[allow(unused_mut)]
+    let mut version_tag: Option<String> = None;
+
+    #[cfg(debug_assertions)]
+    {
+        if let Some(web_dir) = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .map(|p| p.join("businesskit-web"))
+        {
+            let server_dir = web_dir.join("server");
+            let dist_dir = web_dir.join("dist");
+            if server_dir.join("entry.cloudflare-pages.js").exists() && dist_dir.exists() {
+                emit_progress(&app, "extracting", 40, "Packaging local businesskit-web bundle…");
+                copy_dir_all(&server_dir, &temp_dir.join("server"))?;
+                copy_dir_all(&dist_dir, &temp_dir.join("dist"))?;
+                version_tag = Some("dev-local".to_string());
+            }
+        }
+    }
+
+    let version_tag = match version_tag {
+        Some(tag) => tag,
+        None => {
+            // ── Step 4: Fetch latest release from GitHub ──────────────────────
+            emit_progress(&app, "checking_update", 15, "Checking for latest release…");
+
+            let (tag, download_url, _) =
+                get_latest_release(&http).await.map_err(|e| e.to_string())?;
+
+            // ── Step 5: Download the Worker bundle ────────────────────────────
+            emit_progress(
+                &app,
+                "downloading",
+                30,
+                &format!("Downloading bundle {}…", tag),
+            );
+
+            let bundle_bytes = download_asset(&http, &download_url)
+                .await
+                .map_err(|e| e.to_string())?;
+
+            // ── Step 6: Extract ZIP ───────────────────────────────────────────
+            emit_progress(&app, "extracting", 40, "Extracting Worker bundle…");
+
+            let cursor = std::io::Cursor::new(bundle_bytes);
+            #[allow(deprecated)]
+            zip_extract::extract(cursor, &temp_dir, false)
+                .map_err(|e| format!("Failed to extract zip: {}", e))?;
+
+            tag
+        }
+    };
 
     emit_progress(
         &app,
@@ -506,7 +629,9 @@ pub async fn deploy_frontend(
 
     let deploy_url = format!("https://{}", cf_worker_host);
 
-    let wrangler_config = serde_json::json!({
+    let r2_ready = ensure_inbox_r2_bucket(&http, &cf_account_id, &cf_api_token).await;
+
+    let mut wrangler_config = serde_json::json!({
         "name": worker_name,
         "main": "./server/entry.cloudflare-pages.js",
         "compatibility_date": "2025-09-27",
@@ -527,6 +652,14 @@ pub async fn deploy_frontend(
             "APP_VERSION": version_tag.clone()
         }
     });
+    if r2_ready {
+        wrangler_config["r2_buckets"] = serde_json::json!([
+            {
+                "binding": "INBOX_BUCKET",
+                "bucket_name": "businesskit-inbox"
+            }
+        ]);
+    }
 
     std::fs::write(
         temp_dir.join("wrangler.json"),
@@ -1294,4 +1427,94 @@ pub async fn delete_deployment(
         .map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn spawn_mock_cf(responses: Vec<(u16, String)>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            for (status, body) in responses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]);
+                if let Some(first_line) = req_str.lines().next() {
+                    seen.push(first_line.to_string());
+                }
+                let reason = match status {
+                    200 => "OK",
+                    403 => "Forbidden",
+                    404 => "Not Found",
+                    409 => "Conflict",
+                    _ => "Error",
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+            seen
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[tokio::test]
+    async fn test_ensure_inbox_r2_bucket_existing_and_create() {
+        let http = reqwest::Client::new();
+
+        // 1. Already exists on GET -> 200 (no POST needed)
+        let (base1, h1) = spawn_mock_cf(vec![(200, r#"{"success":true}"#.into())]).await;
+        assert!(ensure_inbox_r2_bucket_at(&http, &base1, "acc_1", "tok_1").await);
+        let reqs1 = h1.await.unwrap();
+        assert_eq!(reqs1.len(), 1);
+        assert!(reqs1[0].starts_with("GET /accounts/acc_1/r2/buckets/businesskit-inbox "));
+
+        // 2. Missing on GET (404) -> created on POST (200)
+        let (base2, h2) = spawn_mock_cf(vec![
+            (404, r#"{"success":false}"#.into()),
+            (200, r#"{"success":true}"#.into()),
+        ]).await;
+        assert!(ensure_inbox_r2_bucket_at(&http, &base2, "acc_1", "tok_1").await);
+        let reqs2 = h2.await.unwrap();
+        assert_eq!(reqs2.len(), 2);
+        assert!(reqs2[1].starts_with("POST /accounts/acc_1/r2/buckets "));
+
+        // 3. Already exists race error code 10004 -> still true
+        let (base3, h3) = spawn_mock_cf(vec![
+            (404, r#"{"success":false}"#.into()),
+            (400, r#"{"success":false,"errors":[{"code":10004}]}"#.into()),
+        ]).await;
+        assert!(ensure_inbox_r2_bucket_at(&http, &base3, "acc_1", "tok_1").await);
+        let _ = h3.await;
+
+        // 4. R2 disabled (403) -> returns false gracefully without failing deploy
+        let (base4, h4) = spawn_mock_cf(vec![
+            (403, r#"{"success":false}"#.into()),
+            (403, r#"{"success":false}"#.into()),
+        ]).await;
+        assert!(!ensure_inbox_r2_bucket_at(&http, &base4, "acc_1", "tok_1").await);
+        let _ = h4.await;
+    }
+
+    #[test]
+    fn test_copy_dir_all_copies_nested_bundle() {
+        let base = std::env::temp_dir().join(format!("bk_copy_test_{}", uuid::Uuid::new_v4()));
+        let src = base.join("src");
+        let dst = base.join("dst");
+        std::fs::create_dir_all(src.join("server")).unwrap();
+        std::fs::write(src.join("server").join("entry.cloudflare-pages.js"), "export default {};").unwrap();
+        copy_dir_all(&src, &dst).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dst.join("server").join("entry.cloudflare-pages.js")).unwrap(),
+            "export default {};"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

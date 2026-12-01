@@ -4,7 +4,7 @@
 // HOW:  Pure Qwik SSG. All data in useVisibleTask$, module-level cache.
 //       safeInvoke (1500ms) on all IPC. CSS-only hover via data-* attrs.
 // RULES: No server$, no routeLoader$, no routeAction$. Tracks ctx.activeProfileId.
-//        Design tokens: var(--surface), var(--surface-2), var(--surface-3),
+//        Design tokens: var(--surface-1), var(--surface-2), var(--surface-3),
 //                       var(--border), var(--accent), var(--text-primary), var(--text-secondary).
 
 import {
@@ -13,7 +13,9 @@ import {
 import type { InboxRule } from "~/lib/types";
 import {
   inboxListRules, inboxCreateRule, inboxUpdateRule, inboxDeleteRule,
+  inboxRunRuleNow, inboxListRuleRuns,
 } from "~/lib/ipc";
+import type { InboxRuleLastRun } from "~/lib/types";
 import { useAppContext } from "~/lib/app-context";
 
 // ── Module-level session cache ─────────────────────────────────────────────────
@@ -34,7 +36,7 @@ const CSS = `
 .rul-btn-add { padding: 0.375rem 1rem; border-radius: 0.5rem; font-size: 0.8125rem; font-weight: 500; background: var(--accent); color: #fff; border: none; cursor: pointer; transition: opacity 0.15s; }
 .rul-btn-add:hover { opacity: 0.85; }
 .rul-list { display: flex; flex-direction: column; gap: 0.75rem; }
-.rul-card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; display: flex; align-items: flex-start; gap: 1rem; }
+.rul-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; display: flex; align-items: flex-start; gap: 1rem; }
 .rul-card[data-hover]:hover { background: var(--surface-3); }
 .rul-drag { color: var(--text-secondary); cursor: grab; font-size: 1rem; }
 .rul-info { flex: 1; min-width: 0; }
@@ -48,7 +50,8 @@ const CSS = `
 .rul-toggle { width: 2.25rem; height: 1.25rem; border-radius: 999px; border: none; cursor: pointer; transition: background 0.2s; position: relative; flex-shrink: 0; }
 .rul-toggle-on { background: var(--accent); }
 .rul-toggle-off { background: var(--border); }
-.rul-form { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.rul-form { background: var(--surface-1); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.rul-status { margin: 0.35rem 0 0; font-size: 0.75rem; color: var(--text-secondary); }
 .rul-form-title { font-size: 0.9375rem; font-weight: 600; color: var(--text-primary); margin: 0; }
 .rul-label { font-size: 0.8125rem; font-weight: 500; color: var(--text-secondary); }
 .rul-input { width: 100%; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); font-size: 0.875rem; box-sizing: border-box; }
@@ -68,11 +71,19 @@ export default component$(() => {
   const newName = useSignal("");
   const newPrompt = useSignal("");
   const saving = useSignal(false);
+  const runningId = useSignal<string | null>(null);
+  const runNotice = useSignal<string | null>(null);
+  const lastRuns = useSignal<Record<string, InboxRuleLastRun>>({});
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const pid = track(() => ctx.activeProfileId.value);
     if (!pid) return;
+    inboxListRuleRuns().then((runs) => {
+      const map: Record<string, InboxRuleLastRun> = {};
+      for (const r of runs) map[r.rule_id] = r;
+      lastRuns.value = map;
+    }).catch(() => {});
     if (rulesSessionCache.data && rulesSessionCache.profileId === pid) {
       rules.value = rulesSessionCache.data;
       loading.value = false;
@@ -129,6 +140,23 @@ export default component$(() => {
     }
   });
 
+  const handleRunNow = $(async (ruleId: string) => {
+    runningId.value = ruleId;
+    runNotice.value = null;
+    try {
+      const res = await inboxRunRuleNow(ruleId);
+      runNotice.value = `Scanned ${res.scanned} threads: ${res.matched} matched, ${res.actions_executed} actions, ${res.approvals_queued} approvals.`;
+      const runs = await inboxListRuleRuns();
+      const map: Record<string, InboxRuleLastRun> = {};
+      for (const r of runs) map[r.rule_id] = r;
+      lastRuns.value = map;
+    } catch (e: any) {
+      runNotice.value = e?.message ?? "Failed to run rule.";
+    } finally {
+      runningId.value = null;
+    }
+  });
+
   return (
     <div class="rul-page">
       <div class="rul-header">
@@ -170,19 +198,38 @@ export default component$(() => {
 
       {loading.value && <div class="rul-empty">Loading rules…</div>}
       {error.value && <div class="rul-empty" style="color:#ef4444">{error.value}</div>}
+      {runNotice.value && (
+        <div style="padding:0.65rem 0.9rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);font-size:0.8125rem;color:var(--text-primary);">
+          {runNotice.value}
+        </div>
+      )}
 
       {!loading.value && !error.value && (
         <div class="rul-list">
           {rules.value.length === 0
             ? <div class="rul-empty">No rules yet. Create one to automate triage.</div>
-            : rules.value.map(rule => (
+            : rules.value.map(rule => {
+              const lr = lastRuns.value[rule.id];
+              return (
               <div key={rule.id} class="rul-card" data-hover>
                 <span class="rul-drag">⠿</span>
                 <div class="rul-info">
                   <p class="rul-name">{rule.name ?? "Unnamed Rule"}</p>
                   <p class="rul-prompt">{rule.prompt}</p>
+                  {lr && (
+                    <p class="rul-status">
+                      Last run ({lr.status} · {new Date(lr.created_at * 1000).toLocaleString()}): {lr.output || lr.error || ""}
+                    </p>
+                  )}
                 </div>
                 <div class="rul-actions">
+                  <button
+                    class="rul-btn"
+                    disabled={runningId.value === rule.id}
+                    onClick$={() => handleRunNow(rule.id)}
+                  >
+                    {runningId.value === rule.id ? "Running…" : "Run rule now"}
+                  </button>
                   <button
                     class={`rul-toggle ${rule.is_enabled ? "rul-toggle-on" : "rul-toggle-off"}`}
                     title={rule.is_enabled ? "Enabled — click to disable" : "Disabled — click to enable"}
@@ -194,7 +241,8 @@ export default component$(() => {
                   >Delete</button>
                 </div>
               </div>
-            ))
+              );
+            })
           }
         </div>
       )}

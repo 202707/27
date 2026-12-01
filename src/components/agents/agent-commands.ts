@@ -40,6 +40,7 @@ export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "accounts", name: "Accounting & Books", shortName: "Accounts" },
   { id: "payroll", name: "Payroll & Staff", shortName: "Payroll" },
   { id: "social", name: "Social Media", shortName: "Social" },
+  { id: "inbox", name: "Inbox & Triage", shortName: "Inbox" },
   { id: "community", name: "Community", shortName: "Community" },
   { id: "chat", name: "Chat Agent", shortName: "Chat" },
 ];
@@ -76,6 +77,8 @@ export const getDomainIcon = (id: string) => {
       return LuFileText;
     case "social":
       return LuShare2;
+    case "inbox":
+      return LuMessageSquare;
     case "chat":
       return LuMessageSquare;
     default:
@@ -112,10 +115,13 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_list_components", cmd: "/list-components", name: "List Custom Components", desc: "List all saved custom HTML/CSS component blocks", iconType: "package", requiredTools: ["component_list"] },
   ],
   crm: [
+    { id: "cmd_crm_overview", cmd: "/crm", name: "CRM Today & Overview", desc: "Review contacts, open deals, due follow-ups & stale items", iconType: "contact", requiredTools: ["crm_search_contacts", "crm_list_deals", "crm_list_tasks", "crm_list_stale"] },
+    { id: "cmd_crm_followups", cmd: "/followups", name: "Due Follow-ups & Nudges", desc: "Review due/overdue tasks and draft follow-up emails", iconType: "contact", requiredTools: ["crm_list_tasks", "crm_list_stale", "crm_draft_followup"] },
+    { id: "cmd_crm_pipeline", cmd: "/pipeline", name: "Pipeline Review", desc: "Inspect deals, stages, and propose stage updates", iconType: "contact", requiredTools: ["crm_list_deals", "crm_get_deal", "crm_list_stages", "crm_update_deal_stage"] },
+    { id: "cmd_crm_brief", cmd: "/brief", name: "Contact Brief", desc: "Compile contact context, billing history & save a brief note", iconType: "contact", requiredTools: ["crm_search_contacts", "crm_get_contact", "crm_get_client_billing", "crm_add_note"] },
+    { id: "cmd_crm_chase", cmd: "/chase", name: "Chase Unpaid Invoices", desc: "Find unpaid/overdue invoices and draft payment reminders", iconType: "invoice", requiredTools: ["crm_search_contacts", "crm_get_client_billing", "crm_draft_payment_chase"] },
     { id: "cmd_add_contact", cmd: "/add-contact", name: "Add CRM Contact", desc: "Register a new client, vendor, or lead with email/phone", iconType: "contact", requiredTools: ["contact_create"] },
     { id: "cmd_update_contact", cmd: "/update-contact", name: "Update Contact", desc: "Update details, tags, or company info for a contact", iconType: "contact", requiredTools: ["contact_update"] },
-    { id: "cmd_view_customer", cmd: "/view-customer", name: "Customer Overview", desc: "Fetch customer profile, billing history & invoices", iconType: "contact" },
-    { id: "cmd_crm_summary", cmd: "/crm-summary", name: "Pipeline Summary", desc: "Summarize recent deals, interactions & prospects", iconType: "contact" },
   ],
   content: [
     { id: "cmd_draft_post", cmd: "/write-blog", name: "Write Blog Post", desc: "Draft or publish a formatted blog article with clean HTML", iconType: "post", requiredTools: ["blog_post_create"], cmsId: "cc55cc55-0001-4000-8000-000000000035", cmsSlug: "blog" },
@@ -138,6 +144,23 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_send_invoice", cmd: "/send-invoice", name: "Send Invoice", desc: "Send an existing invoice to customer via email or link", iconType: "invoice", requiredTools: ["invoice_send"] },
     { id: "cmd_update_pricing", cmd: "/update-price", name: "Update Product Pricing", desc: "Modify cost price or selling price of an item", iconType: "package", requiredTools: ["product_update_pricing"] },
   ],
+  social: [
+    { id: "cmd_social_today", cmd: "/social", name: "Social Briefing", desc: "Review pending drafts, unread DMs/reviews, and 7d performance highlights", iconType: "sparkles", requiredTools: ["social_tool_get_digest", "social_tool_list_accounts"] },
+    { id: "cmd_social_post", cmd: "/post", name: "Draft Social Post", desc: "Create platform-native pending social drafts from a prompt or brief", iconType: "post", requiredTools: ["social_tool_list_accounts", "social_tool_create_post_draft"] },
+    { id: "cmd_social_repurpose", cmd: "/repurpose", name: "Repurpose Asset to Social", desc: "Turn a blog post, shop item, or digital product into social drafts", iconType: "post", requiredTools: ["content_list", "content_get", "social_tool_list_accounts", "social_tool_repurpose"] },
+    { id: "cmd_social_inbox", cmd: "/social-inbox", name: "Triage Social Inbox", desc: "Review unread DMs, comments, & reviews and save reply drafts", iconType: "contact", requiredTools: ["social_tool_list_conversations", "social_tool_get_conversation", "social_tool_save_reply_draft"] },
+    { id: "cmd_social_reply", cmd: "/social-reply", name: "Draft Social Reply", desc: "Draft a grounded DM, comment, or review reply with CRM context", iconType: "contact", requiredTools: ["social_tool_get_conversation", "crm_get_contact", "social_tool_save_reply_draft"] },
+    { id: "cmd_social_analytics", cmd: "/social-analytics", name: "Social Analytics & Strategy", desc: "Analyze top posts by saves/shares, best posting times & queue slots", iconType: "sparkles", requiredTools: ["social_tool_get_analytics", "social_tool_list_queue"] },
+    { id: "cmd_social_competitors", cmd: "/competitors", name: "Analyze Competitors", desc: "Score tracked competitor hooks/CTAs and draft inspired posts", iconType: "sparkles", requiredTools: ["social_tool_list_competitors", "social_tool_analyze_competitor", "social_tool_create_post_draft"] },
+  ],
+  inbox: [
+    { id: "cmd_inbox_today", cmd: "/inbox", name: "Inbox Digest", desc: "Summarize unread threads, held mail, and pending drafts", iconType: "sparkles", requiredTools: ["inbox_tool_get_digest", "inbox_tool_list_mailboxes", "inbox_tool_list_held"] },
+    { id: "cmd_inbox_triage", cmd: "/triage", name: "Triage Inbox Threads", desc: "Categorize threads, label priorities, and summarize long chains", iconType: "sparkles", requiredTools: ["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_set_category"] },
+    { id: "cmd_inbox_reply", cmd: "/reply", name: "Draft Email Reply", desc: "Draft a contextual reply with CRM and invoice history", iconType: "post", requiredTools: ["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_draft_reply"] },
+    { id: "cmd_inbox_drafts", cmd: "/drafts", name: "Review Pending Drafts", desc: "Inspect unsent drafts and propose approved sends", iconType: "post", requiredTools: ["inbox_tool_list_drafts", "inbox_tool_propose_send"] },
+    { id: "cmd_inbox_otp", cmd: "/otp", name: "Extract OTP Code", desc: "Find latest verification codes or login links in inbox", iconType: "sparkles", requiredTools: ["inbox_tool_search_threads", "inbox_tool_extract_verification_code"] },
+    { id: "cmd_inbox_rules", cmd: "/inbox-rules", name: "Manage Inbox Rules", desc: "Inspect or create plain-English triage & address rules", iconType: "sparkles", requiredTools: ["inbox_tool_list_rules", "inbox_tool_create_rule"] },
+  ],
 };
 
 export interface SlashCommandItem {
@@ -156,6 +179,8 @@ export const SLASH_CATEGORIES: { id: string; name: string }[] = [
   { id: "crm", name: "CRM" },
   { id: "content", name: "Content" },
   { id: "pages", name: "Pages" },
+  { id: "social", name: "Social" },
+  { id: "inbox", name: "Inbox" },
   { id: "shop", name: "Shop" },
   { id: "system", name: "System" },
 ];
@@ -213,6 +238,46 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
 
   // ── CRM Domain (Default) ──
   {
+    id: "cmd_crm_overview",
+    slash: "/crm",
+    name: "CRM Today & Overview",
+    desc: "Review contacts, open deals, due follow-ups, and stale items",
+    category: "crm",
+    requiredTools: ["crm_search_contacts", "crm_list_deals", "crm_list_tasks", "crm_list_stale"],
+  },
+  {
+    id: "cmd_crm_followups",
+    slash: "/followups",
+    name: "Due Follow-ups & Nudges",
+    desc: "Review due/overdue tasks and draft follow-up nudges",
+    category: "crm",
+    requiredTools: ["crm_list_tasks", "crm_list_stale", "crm_draft_followup"],
+  },
+  {
+    id: "cmd_crm_pipeline",
+    slash: "/pipeline",
+    name: "CRM Pipeline Review",
+    desc: "Inspect pipeline deals, stages, and propose stage updates",
+    category: "crm",
+    requiredTools: ["crm_list_deals", "crm_get_deal", "crm_list_stages", "crm_update_deal_stage"],
+  },
+  {
+    id: "cmd_crm_brief",
+    slash: "/brief",
+    name: "Contact Brief",
+    desc: "Compile contact context, billing history, and save a brief note",
+    category: "crm",
+    requiredTools: ["crm_search_contacts", "crm_get_contact", "crm_get_client_billing", "crm_add_note"],
+  },
+  {
+    id: "cmd_crm_chase",
+    slash: "/chase",
+    name: "Chase Unpaid Invoices",
+    desc: "Find unpaid/overdue client invoices and save payment reminder drafts",
+    category: "crm",
+    requiredTools: ["crm_search_contacts", "crm_get_client_billing", "crm_draft_payment_chase"],
+  },
+  {
     id: "cmd_add_contact",
     slash: "/add-contact",
     name: "Add CRM Contact",
@@ -227,20 +292,6 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     desc: "Update tags, phone number, company, or lifecycle stage",
     category: "crm",
     requiredTools: ["contact_update"],
-  },
-  {
-    id: "cmd_view_customer",
-    slash: "/view-customer",
-    name: "Customer Overview",
-    desc: "Fetch customer profile, billing history & invoices",
-    category: "crm",
-  },
-  {
-    id: "cmd_crm_summary",
-    slash: "/crm-summary",
-    name: "CRM Pipeline Summary",
-    desc: "Summarize recent deals, interactions & follow-up tasks",
-    category: "crm",
   },
 
   // ── Content Domain (Default) ──
@@ -376,6 +427,114 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     category: "shop",
     requiredTools: ["product_update_pricing"],
   },
+
+  // ── Social Media Domain (On Demand / If Installed) ──
+  {
+    id: "cmd_social_today",
+    slash: "/social",
+    name: "Social Digest & Briefing",
+    desc: "Review pending drafts, unread DMs/comments/reviews, and 7d highlights",
+    category: "social",
+    requiredTools: ["social_tool_get_digest", "social_tool_list_accounts", "social_tool_list_posts"],
+  },
+  {
+    id: "cmd_social_post",
+    slash: "/post",
+    name: "Draft Social Post",
+    desc: "Draft brand-voiced social posts saved for review (never live-publishes)",
+    category: "social",
+    requiredTools: ["social_tool_list_accounts", "social_tool_create_post_draft"],
+  },
+  {
+    id: "cmd_social_repurpose",
+    slash: "/repurpose",
+    name: "Repurpose Asset to Social",
+    desc: "Turn a blog article, shop item, or digital product into platform-native drafts",
+    category: "social",
+    requiredTools: ["content_list", "content_get", "social_tool_list_accounts", "social_tool_repurpose"],
+  },
+  {
+    id: "cmd_social_inbox",
+    slash: "/social-inbox",
+    name: "Triage Social Inbox",
+    desc: "Review unread DMs, comments & Google Business reviews and save reply drafts",
+    category: "social",
+    requiredTools: ["social_tool_list_conversations", "social_tool_get_conversation", "social_tool_save_reply_draft", "social_tool_link_crm_contact"],
+  },
+  {
+    id: "cmd_social_reply",
+    slash: "/social-reply",
+    name: "Draft Social Reply",
+    desc: "Draft a grounded reply for a DM, comment, or review using CRM context",
+    category: "social",
+    requiredTools: ["social_tool_get_conversation", "crm_get_contact", "social_tool_save_reply_draft"],
+  },
+  {
+    id: "cmd_social_analytics",
+    slash: "/social-analytics",
+    name: "Social Analytics & Strategy",
+    desc: "Analyze top posts by saves/shares, best posting times, and queue slots",
+    category: "social",
+    requiredTools: ["social_tool_get_analytics", "social_tool_list_queue"],
+  },
+  {
+    id: "cmd_social_competitors",
+    slash: "/competitors",
+    name: "Analyze Social Competitors",
+    desc: "Score tracked competitor hooks/CTAs and draft inspired original posts",
+    category: "social",
+    requiredTools: ["social_tool_list_competitors", "social_tool_analyze_competitor", "social_tool_create_post_draft"],
+  },
+
+  // ── Unified Inbox Domain (On Demand / If Installed) ──
+  {
+    id: "cmd_inbox_today",
+    slash: "/inbox",
+    name: "Inbox Digest",
+    desc: "Summarize unread threads, held mail, and pending drafts",
+    category: "inbox",
+    requiredTools: ["inbox_tool_get_digest", "inbox_tool_list_mailboxes", "inbox_tool_list_held"],
+  },
+  {
+    id: "cmd_inbox_triage",
+    slash: "/triage",
+    name: "Triage Inbox Threads",
+    desc: "Categorize, label, and summarize active email threads",
+    category: "inbox",
+    requiredTools: ["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_set_category"],
+  },
+  {
+    id: "cmd_inbox_reply",
+    slash: "/reply",
+    name: "Draft Email Reply",
+    desc: "Draft a contextual reply grounded in thread & CRM history",
+    category: "inbox",
+    requiredTools: ["inbox_tool_search_threads", "inbox_tool_get_thread", "inbox_tool_draft_reply"],
+  },
+  {
+    id: "cmd_inbox_drafts",
+    slash: "/drafts",
+    name: "Review Email Drafts",
+    desc: "Inspect unsent email drafts and propose approved sends",
+    category: "inbox",
+    requiredTools: ["inbox_tool_list_drafts", "inbox_tool_propose_send"],
+  },
+  {
+    id: "cmd_inbox_otp",
+    slash: "/otp",
+    name: "Extract OTP Code",
+    desc: "Find recent verification codes or login links in inbox",
+    category: "inbox",
+    requiredTools: ["inbox_tool_search_threads", "inbox_tool_extract_verification_code"],
+  },
+  {
+    id: "cmd_inbox_rules",
+    slash: "/inbox-rules",
+    name: "Manage Inbox Rules",
+    desc: "List or create plain-English email triage rules",
+    category: "inbox",
+    requiredTools: ["inbox_tool_list_rules", "inbox_tool_create_rule"],
+  },
 ];
 
 export interface FollowupChip {
@@ -400,6 +559,11 @@ export function getCommandInputText(cmdStr: string): string {
 }
 
 export const FOLLOWUP_CHIPS: FollowupChip[] = [
+  { id: "cmd_crm_overview", label: "CRM Today", text: "/crm ", requiredTools: ["crm_search_contacts", "crm_list_deals", "crm_list_tasks", "crm_list_stale"] },
+  { id: "cmd_crm_followups", label: "Due follow-ups", text: "/followups ", requiredTools: ["crm_list_tasks", "crm_list_stale", "crm_draft_followup"] },
+  { id: "cmd_crm_pipeline", label: "Pipeline review", text: "/pipeline ", requiredTools: ["crm_list_deals", "crm_get_deal", "crm_list_stages", "crm_update_deal_stage"] },
+  { id: "cmd_crm_brief", label: "Contact brief", text: "/brief ", requiredTools: ["crm_search_contacts", "crm_get_contact", "crm_get_client_billing", "crm_add_note"] },
+  { id: "cmd_crm_chase", label: "Chase invoices", text: "/chase ", requiredTools: ["crm_search_contacts", "crm_get_client_billing", "crm_draft_payment_chase"] },
   { id: "cmd_create_page", label: "Create website page", text: "/create-page ", requiredTools: ["page_create"] },
   { id: "cmd_add_contact", label: "Add contact", text: "/add-contact ", requiredTools: ["contact_create"] },
   { id: "cmd_draft_post", label: "Write blog post", text: "/write-blog ", requiredTools: ["blog_post_create"] },
@@ -411,6 +575,9 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_check_stock", label: "Check inventory", text: "/check-stock ", requiredTools: ["inventory_get_levels"] },
   { id: "cmd_create_invoice", label: "Create invoice", text: "/create-invoice ", requiredTools: ["invoice_create"] },
   { id: "cmd_create_new_bill", label: "New sale bill", text: NEW_BILL_TEMPLATE, requiredTools: ["shop_create_new_bill"] },
+  { id: "cmd_social_today", label: "Social Digest", text: "/social ", requiredTools: ["social_tool_get_digest", "social_tool_list_accounts"] },
+  { id: "cmd_social_post", label: "Draft social post", text: "/post ", requiredTools: ["social_tool_list_accounts", "social_tool_create_post_draft"] },
+  { id: "cmd_social_repurpose", label: "Repurpose to social", text: "/repurpose ", requiredTools: ["social_tool_repurpose"] },
 ];
 
 export function resolveCommandIdFromText(
@@ -473,16 +640,39 @@ export function detectDomainFromCommand(
 
   // 2. Check crm commands
   if (
+    trimmed.startsWith("/crm") ||
+    trimmed.startsWith("/followups") ||
+    trimmed.startsWith("/pipeline") ||
+    trimmed.startsWith("/brief") ||
+    trimmed.startsWith("/chase") ||
     trimmed.startsWith("/add-contact") ||
     trimmed.startsWith("/update-contact") ||
     trimmed.startsWith("/create-lead") ||
-    trimmed.startsWith("/view-customer") ||
-    trimmed.startsWith("/crm-summary") ||
-    trimmed.startsWith("/crm") ||
     trimmed.startsWith("/lead") ||
     trimmed.startsWith("/contact")
   ) {
     return "crm";
+  }
+
+  // 2.5 Check social commands before content (so /post routes to social)
+  if (
+    trimmed.startsWith("/social") ||
+    trimmed.startsWith("/post") ||
+    trimmed.startsWith("/repurpose") ||
+    trimmed.startsWith("/competitors")
+  ) {
+    return "social";
+  }
+
+  // 2.6 Check inbox commands
+  if (
+    trimmed.startsWith("/inbox") ||
+    trimmed.startsWith("/triage") ||
+    trimmed.startsWith("/reply") ||
+    trimmed.startsWith("/drafts") ||
+    trimmed.startsWith("/otp")
+  ) {
+    return "inbox";
   }
 
   // 3. Check content commands
@@ -497,7 +687,6 @@ export function detectDomainFromCommand(
     trimmed.startsWith("/list-content") ||
     trimmed.startsWith("/get-content") ||
     trimmed.startsWith("/seo-audit") ||
-    trimmed.startsWith("/post") ||
     trimmed.startsWith("/blog") ||
     trimmed.startsWith("/article") ||
     trimmed.startsWith("/docs") ||
@@ -556,6 +745,12 @@ export function detectDomainFromCommand(
  */
 export function detectDomainFromRoute(pathname: string): string | null {
   const p = (pathname || "").toLowerCase();
+  if (p.includes("/social")) {
+    return "social";
+  }
+  if (p.includes("/inbox")) {
+    return "inbox";
+  }
   if (p.includes("/pages") || p.includes("/website")) {
     return "pages";
   }

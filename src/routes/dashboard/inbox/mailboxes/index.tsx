@@ -4,7 +4,7 @@
 // HOW:  Pure Qwik SSG. All data in useVisibleTask$, module-level cache.
 //       safeInvoke (1500ms) on all IPC. CSS-only hover states via data-* attrs.
 // RULES: No server$, no routeLoader$, no routeAction$. Tracks ctx.activeProfileId.
-//        Tokens: var(--surface), var(--surface-2), var(--surface-3),
+//        Tokens: var(--surface-1), var(--surface-2), var(--surface-3),
 //                var(--border), var(--accent), var(--text-primary), var(--text-secondary).
 
 import {
@@ -37,7 +37,7 @@ const CSS = `
 .mbx-page { padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
 .mbx-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .mbx-title { font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin: 0; }
-.mbx-table { background: var(--surface); border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
+.mbx-table { background: var(--surface-1); border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
 .mbx-thead { display: grid; grid-template-columns: 1fr 7rem 7rem 7rem 6rem; padding: 0 1rem; border-bottom: 1px solid var(--border); height: 36px; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .mbx-row { display: grid; grid-template-columns: 1fr 7rem 7rem 7rem 6rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); align-items: center; gap: 0.5rem; }
 .mbx-row:last-child { border-bottom: none; }
@@ -91,7 +91,7 @@ export default component$(() => {
 
   const handleSync = $(async (id: string) => {
     syncing.value = id;
-    await safeInvoke(() => inboxSyncMailbox(id));
+    await safeInvoke(() => inboxSyncMailbox(id), 15000);
     syncing.value = null;
   });
 

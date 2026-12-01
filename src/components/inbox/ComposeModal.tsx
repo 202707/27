@@ -1,22 +1,24 @@
 // src/components/inbox/ComposeModal.tsx
 //
-// WHAT: Modal overlay for composing a new email or replying to a thread.
-//       Fields: From (mailbox selector), To, Subject, Body.
-//       Saving closes the modal and calls onSend$ with draft data.
+// WHAT: Gmail-inspired email composer modal with BusinessKit theme tokens.
+//       Header: Title, Expand toggle, Close button.
+//       Hairline fields: From selector, To + Cc/Bcc toggles, Subject, Rich Editor body.
 //
 // HOW:  Pure Qwik — useSignal for form fields, CSS backdrop via data-open.
-//       No fetch(), no server$, no routeLoader$.
-//       useStylesScoped$ for all styles. Mobile-first layout.
+//       Reuses EmailRichEditor for Gmail-style Aa formatting bar + Send / Discard bar.
 //
 // RULES: SSG-safe. PropFunction callbacks. CSS-only focus/hover states.
 
 import {
   component$,
   useSignal,
+  useTask$,
   useStylesScoped$,
   type PropFunction,
 } from "@builder.io/qwik";
+import { LuX, LuMaximize2, LuMinimize2 } from "@qwikest/icons/lucide";
 import type { InboxMailbox } from "../../lib/types";
+import { EmailRichEditor, type DraftAttachment } from "./EmailRichEditor";
 
 export interface ComposeModalProps {
   open: boolean;
@@ -25,12 +27,18 @@ export interface ComposeModalProps {
   replyThreadId?: string;
   replySubject?: string;
   replyTo?: string;
+  initialBodyHtml?: string;
   onSend$: PropFunction<(data: {
     mailboxId: string;
     to: string;
+    cc?: string;
     subject: string;
     body: string;
+    bodyHtml?: string;
     threadId?: string;
+    mode?: "send" | "draft" | "schedule";
+    sendAfter?: number;
+    attachments?: DraftAttachment[];
   }) => void>;
   onClose$: PropFunction<() => void>;
 }
@@ -39,128 +47,156 @@ const STYLES = `
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.45);
-    z-index: 200;
-    display: flex;
+    background: rgba(0, 0, 0, 0.52);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    z-index: 100000;
+    display: none;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s;
-  }
-
-  .backdrop[data-open="true"] {
-    opacity: 1;
-    pointer-events: all;
-  }
-
-  .modal {
-    background: var(--surface);
-    border-radius: 10px;
-    border: 1px solid var(--border);
     padding: 1.5rem;
+  }
+  .backdrop[data-open="true"] {
+    display: flex;
+  }
+
+  .composer {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
     width: 100%;
-    max-width: 540px;
+    max-width: 640px;
+    height: min(620px, 86vh);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
-    transform: translateY(20px);
-    transition: transform 0.2s;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    transition: width 150ms ease, height 150ms ease, max-width 150ms ease;
+  }
+  .composer[data-expanded="true"] {
+    max-width: 960px;
+    height: 90vh;
   }
 
-  .backdrop[data-open="true"] .modal {
-    transform: translateY(0);
-  }
-
-  .modal-header {
+  .composer-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding: 0.75rem 1rem;
+    background: var(--field-fill);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
   }
 
-  .modal-title {
-    font-size: 1rem;
-    font-weight: 700;
+  .composer-title {
+    font-size: 0.875rem;
+    font-weight: 600;
     color: var(--text-primary);
     margin: 0;
   }
 
-  .close-btn {
-    background: none;
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .icon-btn {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.375rem;
     border: none;
-    font-size: 1.1rem;
+    background: transparent;
+    color: var(--text-secondary);
     cursor: pointer;
-    color: var(--text-secondary);
-    padding: 0.2rem;
-    line-height: 1;
-    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
-
-  .close-btn:hover { color: var(--text-primary); }
-
-  .field { display: flex; flex-direction: column; gap: 0.3rem; }
-
-  .label {
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .input, .select, .textarea {
-    padding: 0.45rem 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--surface);
+  .icon-btn:hover {
+    background: var(--surface-1);
     color: var(--text-primary);
-    font-size: 0.82rem;
+  }
+
+  .fields {
+    display: flex;
+    flex-direction: column;
+    padding: 0 1rem;
+    flex-shrink: 0;
+  }
+
+  .field-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.375rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .field-label {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+    width: 3.25rem;
+    flex-shrink: 0;
+  }
+
+  .field-input,
+  .field-select {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.875rem;
     outline: none;
+    padding: 0.35rem 0;
     font-family: inherit;
   }
+  .field-select {
+    cursor: pointer;
+  }
 
-  .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
-
-  .textarea { min-height: 120px; resize: vertical; }
-
-  .select { cursor: pointer; }
-
-  .actions {
+  .cc-toggles {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
-    justify-content: flex-end;
+    flex-shrink: 0;
   }
-
-  .btn-cancel {
-    padding: 0.4rem 0.9rem;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text-primary);
-    font-size: 0.8rem;
-    cursor: pointer;
-  }
-
-  .btn-cancel:hover { background: var(--surface-2, rgba(0,0,0,0.05)); }
-
-  .btn-send {
-    padding: 0.4rem 1.1rem;
-    border-radius: 6px;
-    background: var(--accent);
-    color: #fff;
+  .cc-toggle-btn {
+    background: none;
     border: none;
-    font-size: 0.8rem;
-    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 500;
     cursor: pointer;
-    transition: opacity 0.15s;
+    padding: 0.15rem 0.25rem;
+  }
+  .cc-toggle-btn:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
   }
 
-  .btn-send:hover { opacity: 0.85; }
+  .editor-wrap {
+    flex: 1;
+    min-height: 0;
+    padding: 0.875rem 1rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .composer-error {
+    margin: 0.5rem 1rem 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    background: rgba(239, 68, 68, 0.08);
+    color: var(--error);
+    font-size: 0.78rem;
+  }
 
   @media (max-width: 768px) {
-    .modal { padding: 1rem; }
+    .backdrop { padding: 0.5rem; }
+    .composer { height: 92vh; max-width: 100%; }
   }
 `;
 
@@ -169,96 +205,190 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
 
   const mailboxId = useSignal(props.defaultMailboxId ?? (props.mailboxes[0]?.id ?? ""));
   const to = useSignal(props.replyTo ?? "");
-  const subject = useSignal(
-    props.replySubject
-      ? props.replySubject.startsWith("Re:") ? props.replySubject : `Re: ${props.replySubject}`
-      : ""
-  );
-  const body = useSignal("");
+  const cc = useSignal("");
+  const bcc = useSignal("");
+  const showCc = useSignal(false);
+  const showBcc = useSignal(false);
+  const subject = useSignal("");
+  const expanded = useSignal(false);
+  const formError = useSignal("");
+
+  // Sync defaults whenever the composer opens or reply props change
+  useTask$(({ track }) => {
+    const isOpen = track(() => props.open);
+    const defMb = track(() => props.defaultMailboxId);
+    const rTo = track(() => props.replyTo);
+    const rSubj = track(() => props.replySubject);
+    if (!isOpen) {
+      formError.value = "";
+      return;
+    }
+    mailboxId.value = defMb || props.mailboxes[0]?.id || "";
+    to.value = rTo ?? "";
+    subject.value = rSubj
+      ? rSubj.startsWith("Re:") ? rSubj : `Re: ${rSubj}`
+      : "";
+    cc.value = "";
+    bcc.value = "";
+    showCc.value = false;
+    showBcc.value = false;
+    formError.value = "";
+  });
 
   return (
     <div class="backdrop" data-open={props.open ? "true" : "false"}>
-      <div class="modal">
-        <div class="modal-header">
-          <h2 class="modal-title">
+      <div class="composer" data-expanded={expanded.value ? "true" : "false"}>
+        <div class="composer-header">
+          <h2 class="composer-title">
             {props.replyThreadId ? "Reply" : "New Message"}
           </h2>
-          <button class="close-btn" onClick$={props.onClose$}>✕</button>
+          <div class="header-actions">
+            <button
+              type="button"
+              class="icon-btn"
+              title={expanded.value ? "Default size" : "Expand composer"}
+              onClick$={() => { expanded.value = !expanded.value; }}
+            >
+              {expanded.value ? (
+                <LuMinimize2 style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
+              ) : (
+                <LuMaximize2 style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
+              )}
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              title="Close"
+              onClick$={props.onClose$}
+            >
+              <LuX style="width:1rem;height:1rem;" stroke-width="1.25" />
+            </button>
+          </div>
         </div>
 
-        <div class="field">
-          <label class="label">From</label>
-          <select
-            class="select"
-            value={mailboxId.value}
-            onChange$={(e) => {
-              mailboxId.value = (e.currentTarget as HTMLSelectElement).value;
-            }}
-          >
-            {props.mailboxes.map((mb) => (
-              <option key={mb.id} value={mb.id}>{`${mb.address} (${mb.kind})`}</option>
-            ))}
-          </select>
+        <div class="fields">
+          <div class="field-row">
+            <label class="field-label">From</label>
+            <select
+              class="field-select"
+              value={mailboxId.value}
+              onChange$={(e) => {
+                mailboxId.value = (e.currentTarget as HTMLSelectElement).value;
+              }}
+            >
+              {props.mailboxes.map((mb) => (
+                <option key={mb.id} value={mb.id}>{`${mb.address} (${mb.kind})`}</option>
+              ))}
+            </select>
+          </div>
+
+          <div class="field-row">
+            <label class="field-label">To</label>
+            <input
+              class="field-input"
+              type="email"
+              placeholder="Recipients"
+              value={to.value}
+              onInput$={(e) => {
+                to.value = (e.currentTarget as HTMLInputElement).value;
+                formError.value = "";
+              }}
+            />
+            <div class="cc-toggles">
+              {!showCc.value && (
+                <button
+                  type="button"
+                  class="cc-toggle-btn"
+                  onClick$={() => { showCc.value = true; }}
+                >
+                  Cc
+                </button>
+              )}
+              {!showBcc.value && (
+                <button
+                  type="button"
+                  class="cc-toggle-btn"
+                  onClick$={() => { showBcc.value = true; }}
+                >
+                  Bcc
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showCc.value && (
+            <div class="field-row">
+              <label class="field-label">Cc</label>
+              <input
+                class="field-input"
+                type="text"
+                placeholder="Comma-separated emails"
+                value={cc.value}
+                onInput$={(e) => { cc.value = (e.currentTarget as HTMLInputElement).value; }}
+              />
+            </div>
+          )}
+
+          {showBcc.value && (
+            <div class="field-row">
+              <label class="field-label">Bcc</label>
+              <input
+                class="field-input"
+                type="text"
+                placeholder="Comma-separated emails"
+                value={bcc.value}
+                onInput$={(e) => { bcc.value = (e.currentTarget as HTMLInputElement).value; }}
+              />
+            </div>
+          )}
+
+          <div class="field-row">
+            <label class="field-label">Subject</label>
+            <input
+              class="field-input"
+              type="text"
+              placeholder="Subject"
+              value={subject.value}
+              onInput$={(e) => {
+                subject.value = (e.currentTarget as HTMLInputElement).value;
+              }}
+            />
+          </div>
         </div>
 
-        <div class="field">
-          <label class="label">To</label>
-          <input
-            class="input"
-            type="email"
-            placeholder="recipient@example.com"
-            value={to.value}
-            onInput$={(e) => {
-              to.value = (e.currentTarget as HTMLInputElement).value;
-            }}
-          />
-        </div>
+        {formError.value && <div class="composer-error">{formError.value}</div>}
 
-        <div class="field">
-          <label class="label">Subject</label>
-          <input
-            class="input"
-            type="text"
-            placeholder="Subject"
-            value={subject.value}
-            onInput$={(e) => {
-              subject.value = (e.currentTarget as HTMLInputElement).value;
-            }}
-          />
-        </div>
-
-        <div class="field">
-          <label class="label">Body</label>
-          <textarea
-            class="textarea"
-            placeholder="Write your message…"
-            value={body.value}
-            onInput$={(e) => {
-              body.value = (e.currentTarget as HTMLTextAreaElement).value;
-            }}
-          />
-        </div>
-
-        <div class="actions">
-          <button class="btn-cancel" onClick$={props.onClose$}>Cancel</button>
-          <button
-            class="btn-send"
-            onClick$={() => {
-              if (!to.value.trim() || !mailboxId.value) return;
+        <div class="editor-wrap">
+          <EmailRichEditor
+            placeholder="Write your email…"
+            initialHtml={props.initialBodyHtml}
+            sendLabel="Send"
+            onDiscard$={props.onClose$}
+            onSubmit$={(payload) => {
+              if (!to.value.trim()) {
+                formError.value = "Recipient address is required.";
+                return;
+              }
+              if (!mailboxId.value) {
+                formError.value = "Select a From mailbox.";
+                return;
+              }
               props.onSend$({
                 mailboxId: mailboxId.value,
-                to: to.value,
+                to: to.value.trim(),
+                cc: cc.value.trim() || undefined,
                 subject: subject.value,
-                body: body.value,
+                body: payload.text,
+                bodyHtml: payload.html,
                 threadId: props.replyThreadId,
+                mode: payload.mode,
+                sendAfter: payload.sendAfter,
+                attachments: payload.attachments,
               });
             }}
-          >
-            Send Draft
-          </button>
+          />
         </div>
       </div>
     </div>
   );
 });
-

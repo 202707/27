@@ -1,6 +1,6 @@
 [package]
 name = "businesskit"
-version = "0.0.25"
+version = "0.0.26"
 description = "BusinessKit Desktop App"
 authors = ["BusinessKit"]
 license = ""
@@ -69,10 +69,13 @@ tokio-cron-scheduler = "0.13"
 anyhow = "1"
 thiserror = "1"
 
-# Email send (SMTP) + inbound MIME parsing
+# Email send (SMTP) + inbound MIME parsing + IMAP TLS
 lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder", "hostname"] }
 mail-parser = "0.9"
 ammonia = "4"
+tokio-rustls = "0.26"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 
 # .env loading at runtime (dev + production app bundle)
 dotenvy = "0.15"
@@ -94,6 +97,7 @@ tiny_http = "0.12"
 tauri-plugin-shell = "2.3.5"
 tauri-plugin-dialog = "2.7.1"
 mime_guess = "2.0.5"
+unicode-segmentation = "1"
 zip-extract = "0.4.1"
 tauri-plugin-deep-link = "2"
 tauri-plugin-opener = "2.2.3"

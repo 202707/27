@@ -24,6 +24,7 @@ const labelStyle = {
 
 interface FormState {
   title: string;
+  slug: string;
   description: string;
   icon: string;
   category_id: string;
@@ -32,11 +33,19 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   title: "",
+  slug: "",
   description: "",
   icon: "",
   category_id: "",
   parent_id: "",
 };
+
+const toSlug = (val: string) =>
+  val
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
 interface CollectionModalProps {
   isOpen: Signal<boolean>;
@@ -45,6 +54,7 @@ interface CollectionModalProps {
   initialData?: {
     id?: string;
     title: string;
+    slug?: string;
     description?: string;
     icon?: string;
     category_id?: string;
@@ -53,6 +63,7 @@ interface CollectionModalProps {
   onClose$: PropFunction<() => void>;
   onSave$: PropFunction<(data: {
     title: string;
+    slug: string;
     description: string;
     icon: string;
     category_id: string;
@@ -65,6 +76,7 @@ export const CollectionModal = component$<CollectionModalProps>(({ isOpen, hubs,
   const saving = useSignal(false);
   const error = useSignal<string | null>(null);
   const isEditMode = useSignal(false);
+  const slugManuallyEdited = useSignal(false);
 
   useTask$(({ track }) => {
     const open = track(() => isOpen.value);
@@ -75,18 +87,22 @@ export const CollectionModal = component$<CollectionModalProps>(({ isOpen, hubs,
       error.value = null;
       saving.value = false;
       isEditMode.value = false;
+      slugManuallyEdited.value = false;
       return;
     }
 
     if (data && data.id) {
       isEditMode.value = true;
+      slugManuallyEdited.value = true;
       form.title = data.title || "";
+      form.slug = data.slug || toSlug(data.title || "");
       form.description = data.description || "";
       form.icon = data.icon || "";
       form.category_id = data.category_id || "";
       form.parent_id = data.parent_id || "";
     } else {
       isEditMode.value = false;
+      slugManuallyEdited.value = false;
       Object.assign(form, EMPTY_FORM);
     }
     error.value = null;
@@ -104,6 +120,7 @@ export const CollectionModal = component$<CollectionModalProps>(({ isOpen, hubs,
     try {
       await onSave$({
         title: form.title.trim(),
+        slug: toSlug(form.slug) || toSlug(form.title),
         description: form.description.trim(),
         icon: form.icon.trim(),
         category_id: form.category_id,
@@ -149,11 +166,36 @@ export const CollectionModal = component$<CollectionModalProps>(({ isOpen, hubs,
           <input
             type="text"
             value={form.title}
-            onInput$={(e) => { form.title = (e.target as HTMLInputElement).value; }}
+            onInput$={(e) => {
+              const val = (e.target as HTMLInputElement).value;
+              form.title = val;
+              if (!slugManuallyEdited.value) {
+                form.slug = toSlug(val);
+              }
+            }}
             placeholder="e.g. Summer Collection"
             style={inputStyle}
             onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
             onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+          />
+        </div>
+
+        <div>
+          <label style={labelStyle}>Slug</label>
+          <input
+            type="text"
+            value={form.slug}
+            onInput$={(e) => {
+              slugManuallyEdited.value = true;
+              form.slug = (e.target as HTMLInputElement).value;
+            }}
+            placeholder="e.g. summer-collection"
+            style={{ ...inputStyle, fontFamily: "monospace" }}
+            onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+            onBlur$={(e) => {
+              (e.target as HTMLElement).style.borderColor = "var(--border)";
+              form.slug = toSlug(form.slug);
+            }}
           />
         </div>
 
