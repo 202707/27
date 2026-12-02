@@ -42,7 +42,7 @@ const TAB_STYLES = `
 
 const TAB_ITEMS = [
   { id: "agents", label: "Agents", href: "/dashboard/agents/" },
-  { id: "notifications", label: "Notifications", href: "/dashboard/agents/notifications/" },
+  { id: "notifications", label: "Approvals", href: "/dashboard/agents/notifications/" },
   { id: "commands", label: "Commands", href: "/dashboard/agents/commands/" },
   { id: "tools", label: "Tools", href: "/dashboard/agents/tools/" },
   { id: "analytics", label: "Analytics", href: "/dashboard/agents/analytics/" },

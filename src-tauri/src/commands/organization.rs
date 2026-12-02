@@ -508,31 +508,54 @@ pub fn resolve_effective_plan(
     org: &crate::Organization,
     now: i64,
 ) -> String {
-    // 1. Direct active plan from Central DB license query
-    let lic_plan = lic
-        .map(|l| l.plan.trim().to_uppercase())
-        .filter(|p| p != "FREE" && !p.is_empty());
-
-    if let Some(p) = lic_plan {
-        return p;
+    // 1. Direct active paid plan from Central DB license query
+    if let Some(l) = lic {
+        let p = l.plan.trim().to_uppercase();
+        let st = l.status.trim().to_lowercase();
+        if p != "FREE" && !p.is_empty() {
+            let valid_status = match st.as_str() {
+                "active" => true,
+                "trial" | "grace" => l.expires_at.map(|exp| exp > now).unwrap_or(false),
+                _ => false,
+            };
+            if valid_status {
+                return p;
+            }
+        }
     }
 
-    // 2. Active 7-day trial check (status == 'trial' or unexpired org trial)
-    let is_trial_active = if let Some(l) = lic {
-        (l.status.to_lowercase() == "trial" || l.status.to_lowercase() == "active")
-            && l.expires_at.map(|exp| exp as i64 > now).unwrap_or(true)
-    } else {
-        false
-    } || org.subscription_expires_at.map(|exp| exp > now).unwrap_or(false);
+    // 2. Active 7-day trial check (ONLY when status is explicitly 'trial' with future expiry,
+    //    or org has an unexpired subscription_expires_at and license is not cancelled/inactive)
+    let lic_trial_active = lic
+        .map(|l| {
+            l.status.trim().to_lowercase() == "trial"
+                && l.expires_at.map(|exp| exp > now).unwrap_or(false)
+        })
+        .unwrap_or(false);
 
-    if is_trial_active {
+    let lic_blocks_org_trial = lic
+        .map(|l| matches!(l.status.trim().to_lowercase().as_str(), "cancelled" | "inactive"))
+        .unwrap_or(false);
+
+    let org_trial_active = !lic_blocks_org_trial
+        && org.subscription_expires_at.map(|exp| exp > now).unwrap_or(false);
+
+    if lic_trial_active || org_trial_active {
         return "PRO".to_string();
     }
 
-    // 3. Organization plan column fallback
+    // 3. Organization plan column fallback (only if paid and not expired)
     if let Some(ref op) = org.plan {
         let op_upper = op.trim().to_uppercase();
-        if op_upper != "FREE" && op_upper != "STARTER" && !op_upper.is_empty() {
+        let org_st = org
+            .subscription_status
+            .as_deref()
+            .unwrap_or("active")
+            .trim()
+            .to_lowercase();
+        let org_valid_st = matches!(org_st.as_str(), "active" | "trial" | "grace")
+            && org.subscription_expires_at.map(|exp| exp > now).unwrap_or(true);
+        if op_upper != "FREE" && op_upper != "STARTER" && !op_upper.is_empty() && org_valid_st {
             return op_upper;
         }
     }
@@ -572,6 +595,39 @@ pub async fn auto_heal_first_profile_plan(
     let max_slots = get_max_premium_slots(&effective_tier);
 
     if effective_tier == "FREE" || max_slots == 0 {
+        // Downgrade any stale paid profile allocations & clear expired org trial date
+        for prof in profiles.iter_mut() {
+            let cur = prof.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase();
+            if cur != "FREE" {
+                let prof_id = prof.id.clone();
+                if let Ok(conn) = cdb.conn() {
+                    let _ = conn.execute(
+                        "UPDATE profiles SET allocated_plan = 'FREE', plan_allocated_at = 0 WHERE id = ?1",
+                        crate::turso_params![prof_id.clone()],
+                    ).await;
+                }
+                if let Ok(user_db) = state.require_user_db().await {
+                    if let Ok(uconn) = user_db.conn() {
+                        let _ = uconn.execute(
+                            "UPDATE profiles SET allocated_plan = 'FREE', plan_allocated_at = 0 WHERE id = ?1",
+                            crate::turso_params![prof_id.clone()],
+                        ).await;
+                    }
+                }
+                prof.allocated_plan = Some("FREE".to_string());
+                prof.plan_allocated_at = Some(0);
+            }
+        }
+        if let Some(exp) = org.subscription_expires_at {
+            if exp <= now {
+                if let Ok(conn) = cdb.conn() {
+                    let _ = conn.execute(
+                        "UPDATE organizations SET plan = 'free', subscription_status = 'active', subscription_expires_at = NULL WHERE id = ?1",
+                        crate::turso_params![org.id.clone()],
+                    ).await;
+                }
+            }
+        }
         return;
     }
 
@@ -773,6 +829,8 @@ pub struct PlanAllocations {
     pub used_slots: usize,
     pub available_slots: usize,
     pub current_plan: String,
+    pub expires_at: Option<i64>,
+    pub subscription_status: String,
 }
 
 #[tauri::command]
@@ -839,11 +897,32 @@ pub async fn get_plan_allocations(
             .count()
     };
 
+    let expires_at = if current_plan == "FREE" {
+        None
+    } else {
+        lic_opt
+            .as_ref()
+            .and_then(|l| l.expires_at)
+            .or(org.subscription_expires_at)
+            .and_then(|v| if v <= 0 { None } else if v > 100_000_000_000 { Some(v / 1000) } else { Some(v) })
+    };
+    let subscription_status = if current_plan == "FREE" {
+        "active".to_string()
+    } else {
+        lic_opt
+            .as_ref()
+            .map(|l| l.status.clone())
+            .or_else(|| org.subscription_status.clone())
+            .unwrap_or_else(|| "active".to_string())
+    };
+
     Ok(PlanAllocations {
         total_slots: max_premium_slots,
         used_slots: used_premium_slots,
         available_slots: max_premium_slots.saturating_sub(used_premium_slots),
         current_plan,
+        expires_at,
+        subscription_status,
     })
 }
 
@@ -1042,5 +1121,62 @@ mod tests {
         );
 
         assert!(result.is_ok(), "Solo owner must have direct access to own profile");
+    }
+
+    fn make_test_org(plan: Option<&str>, status: Option<&str>, expires_at: Option<i64>) -> crate::Organization {
+        crate::Organization {
+            id: "org_1".to_string(),
+            name: "Test Org".to_string(),
+            slug: None,
+            owner_user_id: "user_1".to_string(),
+            plan: plan.map(str::to_string),
+            subscription_status: status.map(str::to_string),
+            subscription_expires_at: expires_at,
+            cf_account_id: None,
+            cf_api_token: None,
+            created_at: 1_700_000_000,
+            updated_at: 1_700_000_000,
+        }
+    }
+
+    #[test]
+    fn test_resolve_effective_plan_expired_trial_returns_free() {
+        let now = 1_800_000_000;
+        let org = make_test_org(Some("pro"), Some("active"), Some(now - 86_400));
+        let lic = crate::LicenseStatus {
+            status: "active".to_string(),
+            plan: "FREE".to_string(),
+            expires_at: None,
+            checked_at: now,
+            grace_until: None,
+        };
+
+        assert_eq!(resolve_effective_plan(Some(&lic), &org, now), "FREE");
+    }
+
+    #[test]
+    fn test_resolve_effective_plan_active_trial_and_paid() {
+        let now = 1_800_000_000;
+        let org_expired = make_test_org(None, None, Some(now - 10));
+        let lic_trial = crate::LicenseStatus {
+            status: "trial".to_string(),
+            plan: "PRO".to_string(),
+            expires_at: Some(now + 3_600),
+            checked_at: now,
+            grace_until: None,
+        };
+        assert_eq!(resolve_effective_plan(Some(&lic_trial), &org_expired, now), "PRO");
+
+        let org_future = make_test_org(Some("free"), Some("trial"), Some(now + 3_600));
+        assert_eq!(resolve_effective_plan(None, &org_future, now), "PRO");
+
+        let lic_paid = crate::LicenseStatus {
+            status: "active".to_string(),
+            plan: "BUSINESS".to_string(),
+            expires_at: Some(now + 86_400),
+            checked_at: now,
+            grace_until: None,
+        };
+        assert_eq!(resolve_effective_plan(Some(&lic_paid), &org_expired, now), "BUSINESS");
     }
 }

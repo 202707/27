@@ -40,34 +40,32 @@
   max-width: 520px;
 }
 
-/* ── Main Container (Left-Aligned, 50% on Desktop) ── */
+/* ── Main Container (2-Column Grid Matching Profile Settings) ── */
 .profile-main {
   width: 100%;
   max-width: 100%;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+  align-items: flex-start;
   box-sizing: border-box;
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
+@media (max-width: 1240px) {
   .profile-main {
-    width: 50% !important;
-    max-width: 50% !important;
-    margin-left: 0 !important;
-    margin-right: auto !important;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 :global(.app-layout.agent-open) .profile-main,
 :global(.agent-open) .profile-main,
 :global(.app-main.agent-open) .profile-main {
+  grid-template-columns: minmax(0, 1fr) !important;
   width: 100% !important;
   max-width: 100% !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
+  gap: 1.5rem !important;
 }
 
 .form-wrapper {

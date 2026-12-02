@@ -386,8 +386,10 @@ impl CentralDb {
                 // Check if user has any profile with allocated_plan = 'PRO' or 'BUSINESS'
                 if let Ok(mut prof_rows) = conn
                     .query(
-                        "SELECT allocated_plan FROM profiles 
-                         WHERE user_id = ?1 AND allocated_plan IS NOT NULL AND allocated_plan != 'FREE' 
+                        "SELECT p.allocated_plan, o.subscription_expires_at, o.subscription_status
+                         FROM profiles p
+                         LEFT JOIN organizations o ON p.organization_id = o.id
+                         WHERE p.user_id = ?1 AND p.allocated_plan IS NOT NULL AND p.allocated_plan != 'FREE' 
                          LIMIT 1",
                         crate::turso_params![user_id],
                     )
@@ -396,10 +398,17 @@ impl CentralDb {
                     if let Ok(Some(p_row)) = prof_rows.next().await {
                         if let Ok(alloc) = p_row.get::<String>(0) {
                             if !alloc.trim().is_empty() && alloc.to_uppercase() != "FREE" {
+                                let org_exp = normalize_unix_secs(p_row.get::<Option<i64>>(1).ok().flatten());
+                                let org_status = p_row
+                                    .get::<Option<String>>(2)
+                                    .ok()
+                                    .flatten()
+                                    .filter(|s| !s.trim().is_empty())
+                                    .unwrap_or_else(|| "active".to_string());
                                 return Ok(LicenseStatus {
-                                    status: "active".to_string(),
+                                    status: org_status,
                                     plan: alloc.to_uppercase(),
-                                    expires_at: None,
+                                    expires_at: org_exp,
                                     checked_at: now,
                                     grace_until: None,
                                 });
@@ -419,20 +428,16 @@ impl CentralDb {
             };
 
         // Normalize millisecond timestamps to seconds if > 100_000_000_000
-        let norm_current_period_end = current_period_end.map(|exp| {
-            if exp > 100_000_000_000 {
-                exp / 1000
-            } else {
-                exp
-            }
-        });
+        let mut norm_current_period_end = normalize_unix_secs(current_period_end);
 
-        // If plan is FREE or inactive, check if any profile has allocated_plan = 'PRO'
-        if plan_name == "FREE" || sub_status.to_lowercase() == "inactive" {
+        // If inactive (no active subscription), check if any profile has an allocated paid plan
+        if sub_status.to_lowercase() == "inactive" {
             if let Ok(mut prof_rows) = conn
                 .query(
-                    "SELECT allocated_plan FROM profiles 
-                     WHERE user_id = ?1 AND allocated_plan IS NOT NULL AND allocated_plan != 'FREE' 
+                    "SELECT p.allocated_plan, o.subscription_expires_at
+                     FROM profiles p
+                     LEFT JOIN organizations o ON p.organization_id = o.id
+                     WHERE p.user_id = ?1 AND p.allocated_plan IS NOT NULL AND p.allocated_plan != 'FREE' 
                      LIMIT 1",
                     crate::turso_params![user_id],
                 )
@@ -443,6 +448,10 @@ impl CentralDb {
                         if !alloc.trim().is_empty() && alloc.to_uppercase() != "FREE" {
                             plan_name = alloc.to_uppercase();
                             sub_status = "active".to_string();
+                            if norm_current_period_end.is_none() {
+                                norm_current_period_end =
+                                    normalize_unix_secs(p_row.get::<Option<i64>>(1).ok().flatten());
+                            }
                         }
                     }
                 }
@@ -453,17 +462,22 @@ impl CentralDb {
         if sub_status.to_lowercase() == "trial" {
             if let Some(exp) = norm_current_period_end {
                 if exp < now {
-                    // Trial expired -> Fallback to FREE
+                    // Trial expired -> Fallback to FREE across subscriptions, organizations, and profiles
                     let _ = conn.execute(
                         "UPDATE subscriptions SET plan_id = 'free', status = 'active', current_period_end = NULL WHERE id = ?1",
                         crate::turso_params![sub_id],
                     ).await;
                     let _ = conn.execute(
-                        "UPDATE profiles SET allocated_plan = 'FREE', plan_allocated_at = 0 WHERE user_id = ?1",
+                        "UPDATE organizations SET plan = 'free', subscription_status = 'active', subscription_expires_at = NULL WHERE owner_user_id = ?1",
+                        crate::turso_params![user_id],
+                    ).await;
+                    let _ = conn.execute(
+                        "UPDATE profiles SET allocated_plan = 'FREE', plan_allocated_at = 0 WHERE user_id = ?1 OR organization_id IN (SELECT id FROM organizations WHERE owner_user_id = ?1)",
                         crate::turso_params![user_id],
                     ).await;
                     plan_name = "FREE".to_string();
                     sub_status = "active".to_string();
+                    norm_current_period_end = None;
                 }
             }
         }
@@ -1290,6 +1304,18 @@ impl CentralDb {
 
 // ── Row mappers ───────────────────────────────────────────────────────────────
 
+fn normalize_unix_secs(ts: Option<i64>) -> Option<i64> {
+    ts.and_then(|v| {
+        if v <= 0 {
+            None
+        } else if v > 100_000_000_000 {
+            Some(v / 1000)
+        } else {
+            Some(v)
+        }
+    })
+}
+
 fn row_to_org(row: &TursoRow) -> Result<Organization> {
     Ok(Organization {
         id: row.get(0)?,
@@ -1298,7 +1324,7 @@ fn row_to_org(row: &TursoRow) -> Result<Organization> {
         owner_user_id: row.get(3)?,
         plan: row.get(4).ok().flatten(),
         subscription_status: row.get(5).ok().flatten(),
-        subscription_expires_at: row.get(6).ok().flatten(),
+        subscription_expires_at: normalize_unix_secs(row.get(6).ok().flatten()),
         cf_account_id: row.get(7).ok().flatten(),
         cf_api_token: row.get(8).ok().flatten(),
         created_at: row.get(9)?,

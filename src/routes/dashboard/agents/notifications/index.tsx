@@ -29,9 +29,6 @@ const STYLES = `
   .an-page {
     flex: 1;
     width: 100%;
-    max-width: 1080px;
-    margin: 0 auto;
-    padding: 2rem;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -251,9 +248,6 @@ const STYLES = `
     border: 1px solid rgba(239, 68, 68, 0.3);
     color: #ef4444;
     font-size: 0.8125rem;
-  }
-  @media (max-width: 768px) {
-    .an-page { padding: 1.25rem; }
   }
 `;
 

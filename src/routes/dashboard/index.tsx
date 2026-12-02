@@ -382,9 +382,11 @@ export default component$(() => {
         const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
         const globalPlan = (ctx.license.value?.plan || "").trim().toUpperCase();
 
-        const isPro = profileAllocatedPlan !== ""
-          ? (profileAllocatedPlan !== "FREE" && isLicActive)
-          : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
+        const isPro = (globalPlan === "FREE" && licStatus !== "trial")
+          ? false
+          : profileAllocatedPlan !== ""
+            ? (profileAllocatedPlan !== "FREE" && isLicActive)
+            : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
         const showUpgrade = !isPro;
 
         // Map of installable apps definitions
@@ -501,7 +503,7 @@ export default component$(() => {
                         : activeInstalledList.includes(app.id)) ||
                     (app.id === "chat-agent" && activeInstalledList.includes("chat"));
                   const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
-                  const cardUpgradeRequired = !isInstalled && showUpgrade && !isFreeApp;
+                  const cardUpgradeRequired = showUpgrade && !isFreeApp;
                   const isInstalling = installingApp.value === app.id;
                   return (
                     <AppsDashboardCard
@@ -526,19 +528,21 @@ export default component$(() => {
                   );
                 }
 
+                const cardUpgradeRequired = app.id === "products" && showUpgrade;
                 return (
                   <AppsDashboardCard
                     key={app.id}
-                    href={app.href}
+                    href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : app.href}
                     backgroundImageUrl=""
-                    label="OPEN"
+                    label={cardUpgradeRequired ? "PREMIUM" : "OPEN"}
                     title={app.name}
                     subtitle={app.description}
                     appName={app.name}
-                    appDescription={app.tagline}
+                    appDescription={cardUpgradeRequired ? "Upgrade required" : app.tagline}
                     footerColor={app.color}
                     iconId={app.iconId}
-                    ctaLabel="Open"
+                    ctaLabel={cardUpgradeRequired ? "Upgrade" : "Open"}
+                    upgradeRequired={cardUpgradeRequired}
                     layout="list"
                   />
                 );

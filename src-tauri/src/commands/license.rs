@@ -25,8 +25,10 @@ pub async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<Licen
         }
     }
 
-    // Check if active profile has an allocated PRO/paid plan
-    if status.status != "active" || status.plan.to_uppercase() == "FREE" {
+    // Only fall back to profile.allocated_plan if license hasn't resolved yet ("inactive"),
+    // never override an explicitly resolved active "FREE" subscription.
+    let st_lower = status.status.to_lowercase();
+    if st_lower == "inactive" {
         if let Some(ref prof_id) = *state.active_profile_id.read().await {
             if let Ok(cdb) = state.cdb().await {
                 if let Ok(profile) = cdb.get_profile_by_id(prof_id).await {
@@ -36,9 +38,9 @@ pub async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<Licen
                             status = LicenseStatus {
                                 status: "active".to_string(),
                                 plan: p,
-                                expires_at: None,
+                                expires_at: status.expires_at,
                                 checked_at: chrono::Utc::now().timestamp(),
-                                grace_until: None,
+                                grace_until: status.grace_until,
                             };
                             *state.license.write().await = status.clone();
                         }

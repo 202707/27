@@ -739,9 +739,11 @@ export default component$(() => {
   const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
   const globalPlan = (ctx.license.value?.plan || "").trim().toUpperCase();
 
-  const isPro = profileAllocatedPlan !== ""
-    ? (profileAllocatedPlan !== "FREE" && isLicActive)
-    : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
+  const isPro = (globalPlan === "FREE" && licStatus !== "trial")
+    ? false
+    : profileAllocatedPlan !== ""
+      ? (profileAllocatedPlan !== "FREE" && isLicActive)
+      : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
 
   const showUpgrade = !isPro;
   const isShopInstalled = installedAppsList.value.includes("shop");
@@ -762,7 +764,7 @@ export default component$(() => {
             : installedAppsList.value.includes(app.id)) ||
         (app.id === "chat-agent" && installedAppsList.value.includes("chat"));
       const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
-      const cardUpgradeRequired = !isInstalled && showUpgrade && !isFreeApp;
+      const cardUpgradeRequired = showUpgrade && !isFreeApp;
       const isInstalling = installingApp.value === app.id;
       return (
         <AppsDashboardCard
@@ -790,25 +792,27 @@ export default component$(() => {
 
     if (app.category === "Business & POS" && app.href.startsWith("/dashboard/shop/")) {
       const shopSubTab = isShopInstalled ? existingTab : undefined;
+      const shopSubUpgradeRequired = showUpgrade;
       return (
         <AppsDashboardCard
           key={app.name}
-          href={isShopInstalled ? (shopSubTab?.lastPath || app.href) : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
+          href={shopSubUpgradeRequired ? "/dashboard/settings?tab=plan" : (isShopInstalled ? (shopSubTab?.lastPath || app.href) : "/dashboard/shop")}
           backgroundImageUrl=""
-          label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
+          label={shopSubUpgradeRequired ? "PREMIUM" : (isShopInstalled ? "ACTIVE" : "REQUIRES SHOP")}
           title={app.name === "Products" ? "Products & Inventory" : app.name === "Restaurant" ? "Restaurant & Café" : app.name === "Hotel / Stays" ? "Hotel & Stays" : app.name}
           subtitle={app.description}
           appName={app.name}
-          appDescription={isShopInstalled ? (app.liveCaption ?? "Open workspace") : "Requires Shop app installed"}
+          appDescription={shopSubUpgradeRequired ? "Upgrade required" : (isShopInstalled ? (app.liveCaption ?? "Open workspace") : "Requires Shop app installed")}
           footerColor={app.color}
           iconId={app.iconId}
-          ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
-          installable={!isShopInstalled}
-          isInstalled={isShopInstalled}
+          ctaLabel={shopSubUpgradeRequired ? "Upgrade" : (isShopInstalled ? "Open" : "Install Shop")}
+          installable={!shopSubUpgradeRequired && !isShopInstalled}
+          isInstalled={isShopInstalled && !shopSubUpgradeRequired}
           installing={installingApp.value === "shop"}
-          faded={!isShopInstalled}
-          onOpen$={isShopInstalled ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined}
-          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop", "Shop", "#F97316", "shop"))}
+          upgradeRequired={shopSubUpgradeRequired}
+          faded={!isShopInstalled && !shopSubUpgradeRequired}
+          onOpen$={shopSubUpgradeRequired ? undefined : (isShopInstalled ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined)}
+          onInstall$={shopSubUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan"); }) : (isShopInstalled ? undefined : makeInstallHandler("shop", "/dashboard/shop", "Shop", "#F97316", "shop"))}
           layout={layout}
         />
       );

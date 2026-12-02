@@ -85,7 +85,7 @@ export const createProject = (name: string, slug: string) =>
   invoke<Profile>("create_project", { name, slug });
 
 export const getPlanAllocations = () =>
-  invoke<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string }>("get_plan_allocations");
+  invoke<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string; expires_at: number | null; subscription_status: string }>("get_plan_allocations");
 
 export const assignProfilePlan = (profileId: string, targetPlan: string) =>
   invoke<Profile>("assign_profile_plan", { profileId, targetPlan });
