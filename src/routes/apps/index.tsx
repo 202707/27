@@ -281,6 +281,16 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     liveCaption: "Open Agents",
   },
   {
+    id: "automation",
+    category: "AI & Customer Engagement",
+    name: "Automations",
+    description: "Scheduled workflows & event triggers",
+    tagline: "Automate schedules, invoices, forms & stock.",
+    iconId: "automation",
+    href: "/dashboard/automations/",
+    color: "#F59E0B",
+  },
+  {
     id: "forms",
     name: "Form",
     description: "Create beautiful forms and surveys",

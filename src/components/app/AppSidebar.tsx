@@ -52,6 +52,7 @@ import {
   LuExternalLink,
   LuAppWindow,
   LuX,
+  LuZap,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus, getProvisionStatus, openProfileWindow } from "~/lib/ipc";
@@ -104,6 +105,7 @@ const PALETTE = {
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
   { id: "insights", icon: "insights", href: "/dashboard/insights", label: "Insights" },
+  { id: "automations", icon: "automations", href: "/dashboard/automations", label: "Automations" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
   { id: "media", icon: "media", href: "/dashboard/media", label: "Media" },
   { id: "subscribers", icon: "mail", href: "/dashboard/content/subscribers", label: "Subscribers" },
@@ -953,7 +955,7 @@ export default component$(() => {
           if (userAccess.value && userAccess.value.role !== "owner") {
             const apps = userAccess.value.app_access;
             if (!apps.includes("*")) {
-              const defaultApps = ["dashboard", "apps", "insights", "links", "store", "content", "crm", "media", "subscribers", "affiliate"];
+              const defaultApps = ["dashboard", "apps", "insights", "automations", "links", "store", "content", "crm", "media", "subscribers", "affiliate"];
               if (!defaultApps.includes(id)) {
                 const mappedId = id === "sales" ? "crm" : id;
                 if (!apps.includes(mappedId)) {
@@ -969,6 +971,7 @@ export default component$(() => {
             if (icon === "dashboard") return <LuLayoutDashboard style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
             if (icon === "insights") return <LuBarChart2 style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
+            if (icon === "automations") return <LuZap style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
             if (icon === "store") return <LuShoppingBag style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "crm") return <LuUsers style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;

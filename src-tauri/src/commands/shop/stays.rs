@@ -1484,6 +1484,17 @@ pub async fn shop_settle_folio(
         }
     }
 
+    crate::commands::agents::automations::spawn_event_trigger(
+        state.inner().clone(),
+        profile_id,
+        "stay_checked_out",
+        serde_json::json!({
+            "reservation_id": reservation_id,
+            "folio_id": data.folio_id,
+            "settled_at": ts,
+        }),
+    );
+
     Ok(())
 }
 

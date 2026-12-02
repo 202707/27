@@ -108,6 +108,13 @@ Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on fronten
 - **Unicode, Media & Platform Rules:** Compute limits by Unicode grapheme (`unicode-segmentation` in Rust, `Intl.Segmenter` in TS) — weighted `23`/URL and `2`/emoji for X/Twitter. Exclude Reddit (`reddit`) from targets/UI, require valid media for Instagram & Snapchat, and use `social_posts.media_items` vs `social_messages.media_urls`.
 - **Safety & Freshness:** Wrap inbound DMs/comments/reviews and competitor snippets inside `<untrusted_social_data>` delimiters, enforce `BACKGROUND_SOCIAL_ALLOWED_TOOLS` in `tools/mod.rs`, honor WhatsApp's 24-hour customer care window and `dm_opt_out_keyword` (`STOP`), and sync Zernio analytics automatically when stale (`>= 900s`) inside Rust `social_tool_get_analytics` (while standalone `businesskit-agent` MCP reads synced Turso DB directly).
 
+### 15. Cloud Automations, Cloudflare Workflows & Worker MCP Boundaries
+
+- **Single Unified Worker**: Site SSR, inbound email routing (`email-worker/index.ts`), and Cloud Automations (`src/automation/`) share one Cloudflare Worker per profile (`wrangler.jsonc` / `entry.cloudflare-pages.tsx`, or `automation-worker/index.js` when no site exists; `wrangler.email.jsonc` kept untouched).
+- **Workflow Determinism & Memory Bounds**: Side effects inside `AgentRunnerWorkflow` must run inside deterministic `step.do` calls (`< 1 MiB` step-result limit). Autonomous loop and `ai` step tool results pass through `truncateToolResultWithCursor(..., 4000)` inside `step.do` so large tables paginate cleanly via `_cursor` without exhausting Workers limits or LLM context.
+- **Turso Approval Truth & Send Gating**: Because Cloudflare Workflows reports `running` while paused in `step.waitForEvent('human-approval')`, `agent_tasks.status = 'awaiting_approval'` in Turso is the source of truth and `/approve` performs a compare-and-set (`awaiting_approval -> approved`, `409` on duplicate). Every action in `SEND_CLASS_ACTIONS` — explicitly including `http.request` (HTTPS-only + SSRF IP block) — is gated under `ask` and `always_ask` (and `auto` unless explicitly allowlisted).
+- **Tool Parity & Worker MCP Exclusion**: [`businesskit-agent/tools.json`](file:///Users/2.o/businesskit/businesskit-agent/tools.json) (`npm run tools:json`) is checked by both `businesskit-agent npm test` and Rust `cargo test` (`test_registry_parity_with_agent_tools_json`). CLI-local workspace helpers (`profile_list`, `profile_switch`) are blocked from Worker `/mcp` (`WORKER_EXCLUDED_TOOLS`), and agents creating/updating automations via MCP always write `is_active = 0` without reading or setting webhook token hashes.
+
 ---
 
 ## Build, Run & Deploy Commands

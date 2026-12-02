@@ -5,6 +5,53 @@ use super::Migration;
 // Autonomous Agent & Chat Schema — UserDB tables
 // ─────────────────────────────────────────────────────────────────────────────
 
+pub const AGENTS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS agents (
+    id              TEXT PRIMARY KEY,
+    profile_id      TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    description     TEXT,
+    role            TEXT,
+    domain          TEXT NOT NULL DEFAULT 'all',
+    mode            TEXT NOT NULL DEFAULT 'chat',
+    provider        TEXT NOT NULL DEFAULT 'openrouter',
+    model           TEXT NOT NULL DEFAULT 'gpt-4o',
+    system_prompt   TEXT,
+    user_prompt     TEXT,
+    temperature     REAL NOT NULL DEFAULT 0.7,
+    allowed_tools   TEXT NOT NULL DEFAULT '[]',
+    approval_mode   TEXT NOT NULL DEFAULT 'ask',
+    max_steps       INTEGER NOT NULL DEFAULT 10,
+    handoff_targets TEXT NOT NULL DEFAULT '[]',
+    flow_steps      TEXT,
+    trigger_type    TEXT NOT NULL DEFAULT 'manual',
+    schedule_cron   TEXT,
+    schedule_tz     TEXT NOT NULL DEFAULT 'UTC',
+    trigger_config  TEXT NOT NULL DEFAULT '{}',
+    workflow_name   TEXT,
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    is_published    INTEGER NOT NULL DEFAULT 0,
+    is_archived     INTEGER NOT NULL DEFAULT 0,
+    is_bot          INTEGER NOT NULL DEFAULT 0,
+    memory          TEXT,
+    cms_id          TEXT,
+    cms_slug        TEXT,
+    image_url       TEXT,
+    slug            TEXT,
+    total_runs      INTEGER NOT NULL DEFAULT 0,
+    total_tokens    INTEGER NOT NULL DEFAULT 0,
+    total_cost      REAL NOT NULL DEFAULT 0.0,
+    last_run_at     INTEGER,
+    next_run_at     INTEGER,
+    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const AGENTS_IDX_PROFILE_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agents_profile ON agents (profile_id, is_archived, name)";
+
+pub const AGENTS_IDX_SCHEDULE_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agents_schedule ON agents (is_active, is_archived, trigger_type, next_run_at)";
+
 pub const SCHEMA_SQL: &[&str] = &[
     // ── agent_analytics (1 row per profile - AI Agent & Autonomous System usage) ──
     r#"CREATE TABLE IF NOT EXISTS agent_analytics (
@@ -59,6 +106,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     profile_id           TEXT NOT NULL,
     user_id              TEXT,
     staff_id             TEXT,
+    agent_id             TEXT,
     title                TEXT,
     model                TEXT,
     provider             TEXT,
@@ -121,41 +169,9 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     // ── agents ────────────────────────────────────────────────────────────────
     // Agent & automation definitions shared between desktop UI and cloud (Cloudflare Workflows).
-    r#"CREATE TABLE IF NOT EXISTS agents (
-    id              TEXT PRIMARY KEY,
-    profile_id      TEXT NOT NULL,
-    name            TEXT NOT NULL,
-    description     TEXT,
-    role            TEXT,
-    domain          TEXT NOT NULL DEFAULT 'all',
-    mode            TEXT NOT NULL DEFAULT 'chat',
-    provider        TEXT NOT NULL DEFAULT 'openrouter',
-    model           TEXT NOT NULL DEFAULT 'gpt-4o',
-    system_prompt   TEXT,
-    user_prompt     TEXT,
-    temperature     REAL NOT NULL DEFAULT 0.7,
-    allowed_tools   TEXT NOT NULL DEFAULT '[]',
-    approval_mode   TEXT NOT NULL DEFAULT 'ask',
-    max_steps       INTEGER NOT NULL DEFAULT 10,
-    handoff_targets TEXT NOT NULL DEFAULT '[]',
-    flow_steps      TEXT,
-    trigger_type    TEXT NOT NULL DEFAULT 'manual',
-    schedule_cron   TEXT,
-    schedule_tz     TEXT NOT NULL DEFAULT 'UTC',
-    trigger_config  TEXT NOT NULL DEFAULT '{}',
-    workflow_name   TEXT,
-    is_active       INTEGER NOT NULL DEFAULT 1,
-    is_archived     INTEGER NOT NULL DEFAULT 0,
-    total_runs      INTEGER NOT NULL DEFAULT 0,
-    total_tokens    INTEGER NOT NULL DEFAULT 0,
-    total_cost      REAL NOT NULL DEFAULT 0.0,
-    last_run_at     INTEGER,
-    next_run_at     INTEGER,
-    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agents_profile ON agents (profile_id, is_archived, name)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agents_schedule ON agents (is_active, is_archived, trigger_type, next_run_at)"#,
+    AGENTS_CREATE_SQL,
+    AGENTS_IDX_PROFILE_SQL,
+    AGENTS_IDX_SCHEDULE_SQL,
     // ── agent_tasks ───────────────────────────────────────────────────────────
     // Stores scheduled/queued agent runs, Cloudflare Workflow instances, handoff chains,
     // and CRM/Inbox human-in-the-loop approval gates.

@@ -55,9 +55,9 @@ pub fn read_active_agy_model() -> CliModelStatus {
     let settings_path = home.join(".gemini").join("antigravity-cli").join("settings.json");
     let source_path = settings_path.to_string_lossy().to_string();
 
-    // Default: Gemini 3.8 Flash (only Flash tier; 3.6/3.7 removed)
-    let mut model_id = "cli:antigravity:gemini-3.8-flash".to_string();
-    let mut active_model = "Gemini 3.8 Flash".to_string();
+    // Default: Gemini 4 Hydrogen
+    let mut model_id = "cli:antigravity:gemini-4-hydrogen".to_string();
+    let mut active_model = "Gemini 4 Hydrogen".to_string();
     let mut active_effort = "low".to_string();
     let thinking_enabled = false;
 
@@ -67,7 +67,11 @@ pub fn read_active_agy_model() -> CliModelStatus {
                 if let Some(m_str) = val.get("model").and_then(|v| v.as_str()) {
                     let m_lower = m_str.to_lowercase();
 
-                    if m_lower.contains("(low)") || m_lower.ends_with("-low") {
+                    if m_lower.contains("(xhigh)") || m_lower.ends_with("-xhigh") {
+                        active_effort = "extra".to_string();
+                    } else if m_lower.contains("(max)") || m_lower.ends_with("-max") {
+                        active_effort = "max".to_string();
+                    } else if m_lower.contains("(low)") || m_lower.ends_with("-low") {
                         active_effort = "low".to_string();
                     } else if m_lower.contains("(high)") || m_lower.ends_with("-high") {
                         active_effort = "high".to_string();
@@ -75,26 +79,28 @@ pub fn read_active_agy_model() -> CliModelStatus {
                         active_effort = "medium".to_string();
                     }
 
-                    if m_lower.contains("3.1 pro") || m_lower.contains("gemini-3.1-pro") {
-                        model_id = "cli:antigravity:gemini-3.1-pro".to_string();
-                        active_model = "Gemini 3.1 Pro".to_string();
-                    } else if m_lower.contains("3.8 flash") || m_lower.contains("gemini-3.8-flash") {
-                        model_id = "cli:antigravity:gemini-3.8-flash".to_string();
-                        active_model = "Gemini 3.8 Flash".to_string();
-                    } else if m_lower.contains("claude sonnet") || m_lower.contains("sonnet-4-6") {
-                        model_id = "cli:antigravity:claude-sonnet-4-6".to_string();
-                        active_model = "Claude Sonnet 4.6".to_string();
-                    } else if m_lower.contains("claude opus") || m_lower.contains("opus-4-6") {
-                        model_id = "cli:antigravity:claude-opus-4-6-thinking".to_string();
-                        active_model = "Claude Opus 4.6".to_string();
-                    } else if m_lower.contains("gpt-oss") {
-                        model_id = "cli:antigravity:gpt-oss-120b-medium".to_string();
-                        active_model = "GPT-OSS 120B".to_string();
+                    if m_lower.contains("4 hydrogen") || m_lower.contains("gemini-4-hydrogen") {
+                        model_id = "cli:antigravity:gemini-4-hydrogen".to_string();
+                        active_model = "Gemini 4 Hydrogen".to_string();
+                    } else if m_lower.contains("4 carbon") || m_lower.contains("gemini-4-carbon") {
+                        model_id = "cli:antigravity:gemini-4-carbon".to_string();
+                        active_model = "Gemini 4 Carbon".to_string();
+                    } else if m_lower.contains("4 neon") || m_lower.contains("gemini-4-neon") {
+                        model_id = "cli:antigravity:gemini-4-neon".to_string();
+                        active_model = "Gemini 4 Neon".to_string();
+                    } else if m_lower.contains("sonnet 5.5") || m_lower.contains("claude-sonnet-5-5") {
+                        model_id = "cli:antigravity:claude-sonnet-5-5".to_string();
+                        active_model = "Claude Sonnet 5.5".to_string();
+                    } else if m_lower.contains("opus 5.5") || m_lower.contains("claude-opus-5-5") {
+                        model_id = "cli:antigravity:claude-opus-5-5".to_string();
+                        active_model = "Claude Opus 5.5".to_string();
                     } else {
                         active_model = m_str
                             .replace("(Low)", "")
                             .replace("(Medium)", "")
                             .replace("(High)", "")
+                            .replace("(XHigh)", "")
+                            .replace("(Max)", "")
                             .trim()
                             .to_string();
                     }
@@ -267,23 +273,42 @@ pub async fn set_cli_active_model(
             };
 
             let raw_model = extract_cli_model_name(Some(&model_id)).unwrap_or(&model_id);
+            let eff_key = effort.as_deref().map(|e| e.trim().to_lowercase());
             let formatted_model = match raw_model {
-                "claude-sonnet-4-6" | "claude-4-6-sonnet" => "Claude Sonnet 4.6 (Thinking)".to_string(),
-                "claude-opus-4-6-thinking" | "claude-opus-4-6" | "claude-4-6-opus" => "Claude Opus 4.6 (Thinking)".to_string(),
-                "gpt-oss-120b-medium" | "gpt-oss-120b" => "GPT-OSS 120B (Medium)".to_string(),
-                "gemini-3.1-pro" => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
-                    Some("high") | Some("extra") | Some("max") => "Gemini 3.1 Pro (High)".to_string(),
-                    _ => "Gemini 3.1 Pro (Low)".to_string(),
+                "gemini-4-hydrogen" | "gemini-3.8-flash" | "gemini-3.5-flash-lite" => match eff_key.as_deref() {
+                    Some("medium") => "Gemini 4 Hydrogen (Medium)".to_string(),
+                    Some("high") => "Gemini 4 Hydrogen (High)".to_string(),
+                    Some("extra") | Some("xhigh") | Some("max") => "Gemini 4 Hydrogen (XHigh)".to_string(),
+                    _ => "Gemini 4 Hydrogen (Low)".to_string(),
                 },
-                // Only Gemini Flash tier: 3.8 (3.6/3.7 removed)
-                "gemini-3.8-flash" => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
-                    Some("medium") => "Gemini 3.8 Flash (Medium)".to_string(),
-                    Some("high") | Some("extra") | Some("max") => "Gemini 3.8 Flash (High)".to_string(),
-                    _ => "Gemini 3.8 Flash (Low)".to_string(),
+                "gemini-4-carbon" | "gemini-3.1-pro" => match eff_key.as_deref() {
+                    Some("medium") => "Gemini 4 Carbon (Medium)".to_string(),
+                    Some("high") | Some("extra") | Some("xhigh") | Some("max") => "Gemini 4 Carbon (High)".to_string(),
+                    _ => "Gemini 4 Carbon (Low)".to_string(),
                 },
-                other => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
+                "gemini-4-neon" => match eff_key.as_deref() {
+                    Some("medium") => "Gemini 4 Neon (Medium)".to_string(),
+                    Some("high") => "Gemini 4 Neon (High)".to_string(),
+                    Some("extra") | Some("xhigh") | Some("max") => "Gemini 4 Neon (XHigh)".to_string(),
+                    _ => "Gemini 4 Neon (Low)".to_string(),
+                },
+                "claude-sonnet-5-5" | "claude-sonnet-4-6" | "claude-4-6-sonnet" => match eff_key.as_deref() {
+                    Some("medium") => "Claude Sonnet 5.5 (Medium)".to_string(),
+                    Some("high") | Some("extra") | Some("xhigh") => "Claude Sonnet 5.5 (High)".to_string(),
+                    Some("max") => "Claude Sonnet 5.5 (Max)".to_string(),
+                    _ => "Claude Sonnet 5.5 (Low)".to_string(),
+                },
+                "claude-opus-5-5" | "claude-opus-4-6-thinking" | "claude-opus-4-6" | "claude-4-6-opus" => match eff_key.as_deref() {
+                    Some("medium") => "Claude Opus 5.5 (Medium)".to_string(),
+                    Some("high") | Some("extra") | Some("xhigh") => "Claude Opus 5.5 (High)".to_string(),
+                    Some("max") => "Claude Opus 5.5 (Max)".to_string(),
+                    _ => "Claude Opus 5.5 (Low)".to_string(),
+                },
+                other => match eff_key.as_deref() {
                     Some("medium") => format!("{} (Medium)", other),
-                    Some("high") | Some("extra") | Some("max") => format!("{} (High)", other),
+                    Some("high") => format!("{} (High)", other),
+                    Some("extra") | Some("xhigh") => format!("{} (XHigh)", other),
+                    Some("max") => format!("{} (Max)", other),
                     _ => format!("{} (Low)", other),
                 },
             };
@@ -806,38 +831,60 @@ fn normalize_codex_model_name(model_name: &str) -> String {
 }
 
 /// Normalizes model identifier to exact Antigravity CLI supported model names.
-/// Gemini Flash options: 3.8 only (3.6/3.7 removed).
+/// Gemini 4 family (Hydrogen, Carbon, Neon) + Claude 5.5 (Sonnet, Opus). Hydrogen 4 is default.
 fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
     let raw = model_name.trim();
     let eff = effort.map(|e| e.trim().to_lowercase()).unwrap_or_default();
 
     match raw {
-        "claude-4-6-sonnet" | "claude-sonnet-4-6" => "claude-sonnet-4-6".to_string(),
-        "claude-4-6-opus" | "claude-opus-4-6" | "claude-opus-4-6-thinking" => {
-            "claude-opus-4-6-thinking".to_string()
+        "gemini-4-hydrogen" | "gemini-3.8-flash" | "gemini-3.7-flash" | "gemini-3.5-flash-lite" => {
+            match eff.as_str() {
+                "extra" | "xhigh" | "max" => "gemini-4-hydrogen-xhigh".to_string(),
+                "high" => "gemini-4-hydrogen-high".to_string(),
+                "medium" => "gemini-4-hydrogen-medium".to_string(),
+                _ => "gemini-4-hydrogen-low".to_string(),
+            }
         }
-        "gpt-oss-120b" | "gpt-oss-120b-medium" => "gpt-oss-120b-medium".to_string(),
-        // Only Flash tier: 3.8
-        "gemini-3.8-flash" => match eff.as_str() {
-            "high" | "extra" | "max" => "gemini-3.8-flash-high".to_string(),
-            "medium" => "gemini-3.8-flash-medium".to_string(),
-            _ => "gemini-3.8-flash-low".to_string(),
+        "gemini-4-carbon" | "gemini-3.1-pro" => match eff.as_str() {
+            "high" | "extra" | "xhigh" | "max" => "gemini-4-carbon-high".to_string(),
+            "medium" => "gemini-4-carbon-medium".to_string(),
+            _ => "gemini-4-carbon-low".to_string(),
         },
-        "gemini-3.1-pro" => match eff.as_str() {
-            "high" | "extra" | "max" => "gemini-3.1-pro-high".to_string(),
-            _ => "gemini-3.1-pro-low".to_string(),
+        "gemini-4-neon" => match eff.as_str() {
+            "extra" | "xhigh" | "max" => "gemini-4-neon-xhigh".to_string(),
+            "high" => "gemini-4-neon-high".to_string(),
+            "medium" => "gemini-4-neon-medium".to_string(),
+            _ => "gemini-4-neon-low".to_string(),
         },
+        "claude-sonnet-5-5" | "claude-4-6-sonnet" | "claude-sonnet-4-6" => match eff.as_str() {
+            "max" => "claude-sonnet-5-5-max".to_string(),
+            "high" | "extra" | "xhigh" => "claude-sonnet-5-5-high".to_string(),
+            "medium" => "claude-sonnet-5-5-medium".to_string(),
+            _ => "claude-sonnet-5-5-low".to_string(),
+        },
+        "claude-opus-5-5" | "claude-4-6-opus" | "claude-opus-4-6" | "claude-opus-4-6-thinking" => {
+            match eff.as_str() {
+                "max" => "claude-opus-5-5-max".to_string(),
+                "high" | "extra" | "xhigh" => "claude-opus-5-5-high".to_string(),
+                "medium" => "claude-opus-5-5-medium".to_string(),
+                _ => "claude-opus-5-5-low".to_string(),
+            }
+        }
         other => {
-            if other.ends_with("-low") || other.ends_with("-medium") || other.ends_with("-high") {
+            if other.ends_with("-low")
+                || other.ends_with("-medium")
+                || other.ends_with("-high")
+                || other.ends_with("-xhigh")
+                || other.ends_with("-max")
+            {
                 other.to_string()
-            } else if other.starts_with("gemini-") {
-                match eff.as_str() {
-                    "high" | "extra" | "max" => format!("{}-high", other),
-                    "medium" => format!("{}-medium", other),
-                    _ => format!("{}-low", other),
-                }
             } else {
-                other.to_string()
+                match eff.as_str() {
+                    "extra" | "xhigh" => "gemini-4-hydrogen-xhigh".to_string(),
+                    "high" => "gemini-4-hydrogen-high".to_string(),
+                    "medium" => "gemini-4-hydrogen-medium".to_string(),
+                    _ => "gemini-4-hydrogen-low".to_string(),
+                }
             }
         }
     }
@@ -1056,7 +1103,7 @@ pub fn build_agy_args(
         }
     }
 
-    let cli_model = extract_cli_model_name(model).unwrap_or("gemini-3.7-flash");
+    let cli_model = extract_cli_model_name(model).unwrap_or("gemini-4-hydrogen");
     let normalized_model = normalize_agy_model_name(cli_model, reasoning_effort);
     args.push("--model".to_string());
     args.push(normalized_model);
@@ -1131,6 +1178,7 @@ pub async fn run_cli_turn(
     reasoning_effort: Option<&str>,
     domain: Option<&str>,
     source_command_id: Option<&str>,
+    active_bot: Option<&crate::commands::agents::tasks::AgentRow>,
     app: &AppHandle,
     state: &State<'_, Arc<AppState>>,
     cancel_flag: &Arc<AtomicBool>,
@@ -1140,7 +1188,7 @@ pub async fn run_cli_turn(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let workspace_dir = get_profile_workspace_dir(&profile_id)?;
-    let system_prompt = crate::commands::agents::chat::build_system_prompt_with_command(
+    let mut system_prompt = crate::commands::agents::chat::build_system_prompt_with_command(
         &conn,
         &profile_id,
         domain,
@@ -1148,6 +1196,10 @@ pub async fn run_cli_turn(
         source_command_id,
     )
     .await;
+    if let Some(bot) = active_bot {
+        system_prompt.push_str("\n\n");
+        system_prompt.push_str(&crate::commands::agents::bots::build_bot_prompt_section(bot));
+    }
 
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("Could not get current executable path: {}", e))?;
@@ -2013,6 +2065,10 @@ pub async fn run_cli_turn(
         ],
     ).await;
 
+    if let Some(bot) = active_bot {
+        crate::commands::agents::tasks::rollup_agent_totals(&conn, &profile_id, &bot.id).await;
+    }
+
     let _ = aggregate_agent_analytics(&conn, &profile_id).await;
 
     // Emit chat-done event
@@ -2110,15 +2166,15 @@ mod tests {
 
     #[test]
     fn test_normalize_agy_model_name() {
-        // 3.8 flash (only flash tier now)
-        assert_eq!(normalize_agy_model_name("gemini-3.8-flash", Some("low")), "gemini-3.8-flash-low");
-        assert_eq!(normalize_agy_model_name("gemini-3.8-flash", Some("high")), "gemini-3.8-flash-high");
-        assert_eq!(normalize_agy_model_name("gemini-3.8-flash", Some("medium")), "gemini-3.8-flash-medium");
-        assert_eq!(normalize_agy_model_name("gemini-3.1-pro", Some("medium")), "gemini-3.1-pro-low");
-        assert_eq!(normalize_agy_model_name("gemini-3.1-pro", Some("high")), "gemini-3.1-pro-high");
-        assert_eq!(normalize_agy_model_name("claude-sonnet-4-6", Some("low")), "claude-sonnet-4-6");
-        assert_eq!(normalize_agy_model_name("claude-opus-4-6-thinking", Some("high")), "claude-opus-4-6-thinking");
-        assert_eq!(normalize_agy_model_name("gpt-oss-120b", Some("low")), "gpt-oss-120b-medium");
+        assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("low")), "gemini-4-hydrogen-low");
+        assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("medium")), "gemini-4-hydrogen-medium");
+        assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("high")), "gemini-4-hydrogen-high");
+        assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("extra")), "gemini-4-hydrogen-xhigh");
+        assert_eq!(normalize_agy_model_name("gemini-4-carbon", Some("medium")), "gemini-4-carbon-medium");
+        assert_eq!(normalize_agy_model_name("gemini-4-carbon", Some("high")), "gemini-4-carbon-high");
+        assert_eq!(normalize_agy_model_name("gemini-4-neon", Some("extra")), "gemini-4-neon-xhigh");
+        assert_eq!(normalize_agy_model_name("claude-sonnet-5-5", Some("low")), "claude-sonnet-5-5-low");
+        assert_eq!(normalize_agy_model_name("claude-opus-5-5", Some("max")), "claude-opus-5-5-max");
     }
 
     #[test]
@@ -2209,9 +2265,9 @@ mod tests {
 
     #[test]
     fn test_build_agy_args_fresh_and_resume() {
-        // Fresh turn — uses gemini-3.8-flash (only flash tier)
+        // Fresh turn — uses gemini-4-hydrogen (default)
         let fresh_args = build_agy_args(
-            Some("cli:antigravity:gemini-3.8-flash"),
+            Some("cli:antigravity:gemini-4-hydrogen"),
             Some("low"),
             None,
             "Hello fresh agy",
@@ -2219,11 +2275,11 @@ mod tests {
         assert!(!fresh_args.contains(&"--conversation".to_string()));
         assert!(fresh_args.contains(&"-p".to_string()));
         assert!(fresh_args.contains(&"--model".to_string()));
-        assert!(fresh_args.contains(&"gemini-3.8-flash-low".to_string()));
+        assert!(fresh_args.contains(&"gemini-4-hydrogen-low".to_string()));
 
         // Resume turn
         let resume_args = build_agy_args(
-            Some("cli:antigravity:gemini-3.8-flash"),
+            Some("cli:antigravity:gemini-4-hydrogen"),
             None,
             Some("3815df83-a2a0-4d8f-a66d-b7f312a8643e"),
             "Hello resumed agy",

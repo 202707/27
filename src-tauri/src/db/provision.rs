@@ -228,6 +228,25 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn is_legacy_agents(cols: &std::collections::HashSet<String>) -> bool {
+    cols.contains("agent_type")
+        || !cols.contains("name")
+        || !cols.contains("domain")
+        || !cols.contains("mode")
+        || !cols.contains("trigger_type")
+        || !cols.contains("is_archived")
+}
+
+fn is_legacy_agent_tasks(cols: &std::collections::HashSet<String>) -> bool {
+    !cols.contains("agent_id")
+        || !cols.contains("input")
+        || !cols.contains("output")
+        || !cols.contains("error")
+        || !cols.contains("workflow_instance_id")
+        || !cols.contains("wait_event_type")
+        || !cols.contains("idempotency_key")
+}
+
 fn extract_target_column(sql: &str) -> Option<&str> {
     let tokens: Vec<&str> = sql.split_whitespace().collect();
     let mut iter = tokens.iter();
@@ -317,6 +336,61 @@ async fn run_migrations_list(
         };
 
         let sql_upper = m.sql.trim().to_uppercase();
+        let is_drop_table = sql_upper.starts_with("DROP TABLE");
+        if is_drop_table {
+            if !table_exists {
+                let _ = conn
+                    .execute(
+                        "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
+                        crate::turso_params![m.id],
+                    )
+                    .await;
+                already_existed += 1;
+                continue;
+            }
+            let should_drop = if m.id == "agent_tasks_drop_legacy_v1" {
+                table_cols_cache
+                    .get(&table_name)
+                    .map(is_legacy_agent_tasks)
+                    .unwrap_or(false)
+            } else if m.id == "agents_drop_legacy_v1" {
+                table_cols_cache
+                    .get(&table_name)
+                    .map(is_legacy_agents)
+                    .unwrap_or(false)
+            } else {
+                true
+            };
+            if !should_drop {
+                let _ = conn
+                    .execute(
+                        "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
+                        crate::turso_params![m.id],
+                    )
+                    .await;
+                already_existed += 1;
+                continue;
+            }
+            match conn.execute(m.sql, crate::turso_params![]).await {
+                Ok(_) => {
+                    log::info!("Dropped legacy table via migration {}: {}", m.id, m.sql);
+                    table_cols_cache.remove(&table_name);
+                    let _ = conn
+                        .execute(
+                            "INSERT OR REPLACE INTO _schema_migrations (id) VALUES (?)",
+                            crate::turso_params![m.id],
+                        )
+                        .await;
+                    newly_added += 1;
+                }
+                Err(e) => {
+                    log::error!("Failed to drop table for migration {}: {}", m.id, e);
+                    return Err(anyhow::anyhow!("Migration {} failed: {}", m.id, e));
+                }
+            }
+            continue;
+        }
+
         let is_create_table = sql_upper.starts_with("CREATE TABLE");
         let is_create_index =
             sql_upper.starts_with("CREATE INDEX") || sql_upper.starts_with("CREATE UNIQUE INDEX");
@@ -326,6 +400,9 @@ async fn run_migrations_list(
             match conn.execute(m.sql, crate::turso_params![]).await {
                 Ok(_) => {
                     log::info!("Successfully applied migration {}: {}", m.id, m.sql);
+                    if is_create_table {
+                        table_cols_cache.remove(&table_name);
+                    }
                     let _ = conn
                         .execute(
                             "INSERT OR REPLACE INTO _schema_migrations (id) VALUES (?)",
@@ -996,3 +1073,36 @@ const SEED_SQL: &[&str] = &[
     // ── Seed Pages ───────────────────────────────────────────────────────────
     r#"INSERT OR IGNORE INTO pages (id, profile_id, user_id, slug, title, excerpt, nav_active, menu_active, footer_active, published, sections, faq, created_at, updated_at) VALUES ('page_home_default', 'default', 'owner', 'home', 'Home', 'Welcome to my website', 1, 1, 1, 1, '[]', '[]', strftime('%s','now'), strftime('%s','now'))"#,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::is_legacy_agent_tasks;
+    use std::collections::HashSet;
+
+    #[test]
+    fn test_is_legacy_agent_tasks_detection() {
+        let legacy: HashSet<String> = ["id", "profile_id", "agent", "title", "description", "command", "params"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert!(is_legacy_agent_tasks(&legacy));
+
+        let modern: HashSet<String> = [
+            "id",
+            "agent_id",
+            "profile_id",
+            "workflow_instance_id",
+            "wait_event_type",
+            "title",
+            "input",
+            "output",
+            "status",
+            "idempotency_key",
+            "error",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert!(!is_legacy_agent_tasks(&modern));
+    }
+}

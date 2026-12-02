@@ -6,6 +6,7 @@
 // - Tier 3: Command Directives (e.g. /create-page, /add-inventory-from-invoice)
 // - Critical Safety Rules
 
+pub mod automation;
 pub mod content;
 pub mod crm;
 pub mod inbox;
@@ -13,6 +14,7 @@ pub mod pages;
 pub mod shop;
 pub mod social;
 
+pub use automation::*;
 pub use content::*;
 pub use crm::*;
 pub use inbox::*;
@@ -85,6 +87,7 @@ pub async fn build_system_prompt_with_command(
     let trimmed_msg = message.map(str::trim);
     let is_inbox = d == "inbox" || is_all || trimmed_msg.map_or(false, |t| inbox::inbox_command_directive(t).is_some());
     let is_social = d == "social" || is_all || trimmed_msg.map_or(false, |t| social::social_command_directive(t).is_some());
+    let is_automation = d == "automation" || is_all || trimmed_msg.map_or(false, |t| automation::automation_command_directive(t).is_some());
     let is_content = d == "content" || (is_all && installed_apps.contains("content")) || cmd_has_content;
 
     // 3. Pull Active Logged-in User (Owner / Operator)
@@ -353,6 +356,9 @@ pub async fn build_system_prompt_with_command(
     if is_social {
         prompt.push_str(social::social_domain_prompt());
     }
+    if is_automation {
+        prompt.push_str(automation::automation_domain_prompt());
+    }
     if is_content {
         prompt.push_str(&content::content_domain_prompt_for(
             message,
@@ -379,6 +385,9 @@ pub async fn build_system_prompt_with_command(
     if is_social {
         prompt.push_str(social::social_commands_directory());
     }
+    if is_automation {
+        prompt.push_str(automation::automation_commands_directory());
+    }
     if is_content {
         prompt.push_str(content::content_commands_directory());
     }
@@ -394,6 +403,8 @@ pub async fn build_system_prompt_with_command(
         } else if let Some(dir) = inbox::inbox_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = social::social_command_directive(trimmed) {
+            prompt.push_str(dir);
+        } else if let Some(dir) = automation::automation_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(ref dir) = content_directive {
             prompt.push_str(dir);

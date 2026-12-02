@@ -14,8 +14,9 @@
 | **QR Code Engine** | `qrcode` | `1.5.4` | Dynamic QR generation for UPI payments, e-Invoice IRNs, and stay/event check-in gates. |
 | **Terminal Emulator** | `xterm` & `xterm-addon-fit` | `^5.3.0` / `^0.8.0` | High-performance ANSI terminal frontend for interactive agent PTY sessions. |
 | **Pseudo-Terminal (PTY)** | `portable-pty` | `0.8` | Cross-platform Rust native PTY manager (desktop builds only). |
-| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio | Standalone stdio server exposing toolbelt to external coding CLIs (`--mcp`). |
-| **LLM Streaming Runtime** | Multi-Provider Engine | Native HTTP SSE | Resilient SSE streaming for Anthropic Claude, OpenAI, Gemini, DeepSeek, Ollama, Groq, OpenRouter. |
+| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio & HTTP | Desktop stdio (`--mcp`), standalone `businesskit-agent` CLI, and HMAC-signed Worker `/mcp` (`100` tools). |
+| **Cloud Automations** | Cloudflare Workflows | `AgentRunnerWorkflow` | Durable cloud `flow_steps` & autonomous `ai` loops (`action`, `ai`, `filter`, `delay`, `approval_gate`, `branch`, `automation.handoff`) + `*/5` cron dispatcher. |
+| **LLM Streaming Runtime** | Multi-Provider Engine | Native HTTP SSE | Resilient SSE streaming for Anthropic Claude, OpenAI, Gemini, DeepSeek, Ollama, Groq, OpenRouter (plus Worker `fetch` Cloud LLM calls). |
 
 ---
 

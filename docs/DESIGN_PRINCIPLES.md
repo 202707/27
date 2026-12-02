@@ -71,6 +71,6 @@ Every source file (Rust and TypeScript) MUST start with a 5–20 line comment ba
 - ❌ **No `window.location.href`**: Always use `useNavigate()` (`nav()`).
 - ❌ **No Hardcoded Localhost**: Use Tauri custom protocol for local asset loading.
 - ❌ **No Captured Closures in Handlers**: Avoid binding prop references inside inline event handlers (prevents `QWIK ERROR Code(14)` serialization failures).
-- ❌ **No Direct Code Modifications to `businesskit-web/`**: Keep `businesskit-web` untouched as the golden reference.
+- ❌ **No Unauthorized Modifications to `businesskit-web/`**: Keep `businesskit-web` UI/site routes untouched as the golden reference (only `businesskit-web/src/automation/` and minimal Worker entrypoint wiring are modified for the Cloud Automation runner).
 - ❌ **No `println!` in MCP Code Paths**: Use `eprintln!` exclusively in `mcp_server.rs` and related tool execution logic; writing to stdout corrupts JSON-RPC 2.0 frames.
 - ❌ **No Blocking Trust Prompts in Agents**: Never spawn CLI agents in untrusted directories without auto-scaffolding trust configs (`trusted_folders.json`), which would cause silent background hangs.

@@ -125,7 +125,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         },
                         "serverInfo": {
                             "name": "businesskit",
-                            "version": "0.0.26"
+                            "version": "0.0.27"
                         }
                     }
                 });
@@ -527,7 +527,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 94);
+        assert_eq!(mcp_tools.len(), 100);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());

@@ -139,7 +139,7 @@ pub async fn install_app(
         "chat" | "chat-agent" | "chat_agent" => &[CHAT_AGENT_SCHEMA],
         "social" => &[SOCIAL_SCHEMA],
         "community" => &[COMMUNITY_SCHEMA, COMMUNITY_TRIGGERS_SCHEMA],
-        "agents" => &[AGENTS_SCHEMA],
+        "agents" | "automation" | "automations" => &[AGENTS_SCHEMA],
         "gsc" => &[GSC_SCHEMA],
         "feedback" => &[FEEDBACK_SCHEMA],
         "review" => &[REVIEW_SCHEMA],

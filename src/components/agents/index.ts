@@ -11,6 +11,7 @@ export { AgentCliChatModal } from "./AgentCliChatModal";
 export { AgentTerminalPanel } from "./AgentTerminalPanel";
 export { CliCompose, type CliComposeProps } from "./CliCompose";
 export { ChatCompose, type ChatComposeProps } from "./ChatCompose";
+export { AgentComposerPopovers, type AgentComposerPopoversProps } from "./AgentComposerPopovers";
 export { PtyTabBar, type PtyTab, type PtyTabBarProps } from "./PtyTabBar";
 export {
   AgentSessionsSidebar,

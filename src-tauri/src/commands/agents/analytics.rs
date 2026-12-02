@@ -7,7 +7,7 @@
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tauri::State;
 
@@ -131,6 +131,100 @@ pub fn estimate_cost_breakdown(
     (prompt_cost, comp_cost, reasoning_cost, total_cost)
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct BucketStats {
+    sessions: i64,
+    messages: i64,
+    tokens: i64,
+    cost: f64,
+    tool_calls: i64,
+}
+
+/// Accumulates session and automation usage counters into a labeled time bucket.
+fn merge_bucket_stats(map: &mut BTreeMap<String, BucketStats>, key: &str, add: BucketStats) {
+    if key.is_empty() {
+        return;
+    }
+    let entry = map.entry(key.to_string()).or_default();
+    entry.sessions += add.sessions;
+    entry.messages += add.messages;
+    entry.tokens += add.tokens;
+    entry.cost += add.cost;
+    entry.tool_calls += add.tool_calls;
+}
+
+/// Pushes one time bucket entry into the parallel series vectors stored in `agent_analytics`.
+fn push_period_bucket(
+    ts: &mut Vec<Value>,
+    costs: &mut Vec<Value>,
+    tokens_out: &mut Vec<Value>,
+    tool_calls_out: &mut Vec<Value>,
+    date: &str,
+    stats: BucketStats,
+) {
+    ts.push(json!({
+        "date": date,
+        "sessions": stats.sessions,
+        "messages": stats.messages,
+        "tokens": stats.tokens,
+        "cost": stats.cost,
+        "tool_calls": stats.tool_calls
+    }));
+    costs.push(json!({ "date": date, "cost": stats.cost }));
+    tokens_out.push(json!({ "date": date, "tokens": stats.tokens }));
+    tool_calls_out.push(json!({ "date": date, "count": stats.tool_calls }));
+}
+
+/// Merges chat-session and automation-run usage into model and provider breakdown maps.
+fn merge_model_provider_usage(
+    model_map: &mut HashMap<String, Value>,
+    provider_map: &mut HashMap<String, Value>,
+    model: &str,
+    provider: &str,
+    sessions: i64,
+    tokens: i64,
+    cost: f64,
+    automation_runs: i64,
+) {
+    let entry = model_map.entry(model.to_string()).or_insert_with(|| {
+        json!({ "sessions": 0, "tokens": 0, "cost": 0.0, "provider": provider })
+    });
+    if let Some(obj) = entry.as_object_mut() {
+        let s = obj.get("sessions").and_then(|v| v.as_i64()).unwrap_or(0) + sessions;
+        let t = obj.get("tokens").and_then(|v| v.as_i64()).unwrap_or(0) + tokens;
+        let c = obj.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0) + cost;
+        obj.insert("sessions".into(), json!(s));
+        obj.insert("tokens".into(), json!(t));
+        obj.insert("cost".into(), json!(c));
+        if automation_runs > 0 {
+            let r = obj.get("automation_runs").and_then(|v| v.as_i64()).unwrap_or(0) + automation_runs;
+            obj.insert("automation_runs".into(), json!(r));
+        }
+        if !obj.contains_key("provider")
+            || obj.get("provider").and_then(|v| v.as_str()) == Some("unknown")
+            || obj.get("provider").and_then(|v| v.as_str()) == Some("automation")
+        {
+            obj.insert("provider".into(), json!(provider));
+        }
+    }
+
+    let p_entry = provider_map
+        .entry(provider.to_string())
+        .or_insert_with(|| json!({ "sessions": 0, "tokens": 0, "cost": 0.0 }));
+    if let Some(obj) = p_entry.as_object_mut() {
+        let s = obj.get("sessions").and_then(|v| v.as_i64()).unwrap_or(0) + sessions;
+        let t = obj.get("tokens").and_then(|v| v.as_i64()).unwrap_or(0) + tokens;
+        let c = obj.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0) + cost;
+        obj.insert("sessions".into(), json!(s));
+        obj.insert("tokens".into(), json!(t));
+        obj.insert("cost".into(), json!(c));
+        if automation_runs > 0 {
+            let r = obj.get("automation_runs").and_then(|v| v.as_i64()).unwrap_or(0) + automation_runs;
+            obj.insert("automation_runs".into(), json!(r));
+        }
+    }
+}
+
 pub fn estimate_cost(model: &str, provider: &str, prompt_tokens: i64, completion_tokens: i64) -> f64 {
     let (_, _, _, total) = estimate_cost_breakdown(model, provider, prompt_tokens, completion_tokens, 0);
     total
@@ -180,7 +274,7 @@ pub async fn aggregate_agent_analytics(
         .await
         .map_err(|e| e.to_string())?;
 
-    let (mut tot_sessions, mut tot_tokens, tot_prompt_tokens, tot_comp_tokens, mut tot_cost, tot_messages, tot_tool_calls, tot_reasoning_tokens) =
+    let (mut tot_sessions, mut tot_tokens, mut tot_prompt_tokens, mut tot_comp_tokens, mut tot_cost, tot_messages, tot_tool_calls, tot_reasoning_tokens) =
         if let Ok(Some(row)) = sess_totals.next().await {
             (
                 row.get::<i64>(0).unwrap_or(0),
@@ -195,6 +289,31 @@ pub async fn aggregate_agent_analytics(
         } else {
             (0, 0, 0, 0, 0.0, 0, 0, 0)
         };
+
+    // Include completed/failed cloud automation & background task AI usage from agent_tasks
+    if let Ok(mut task_totals) = conn
+        .query(
+            "SELECT COALESCE(SUM(COALESCE(tokens_in, 0)), 0), \
+                    COALESCE(SUM(COALESCE(tokens_out, 0)), 0), \
+                    COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
+             FROM agent_tasks \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND status IN ('completed', 'failed') \
+               AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0)",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = task_totals.next().await {
+            let t_in = row.get::<i64>(0).unwrap_or(0);
+            let t_out = row.get::<i64>(1).unwrap_or(0);
+            let t_cost = row.get::<f64>(2).unwrap_or(0.0);
+            tot_prompt_tokens += t_in;
+            tot_comp_tokens += t_out;
+            tot_tokens += t_in + t_out;
+            tot_cost += t_cost;
+        }
+    }
 
     // Preserve lifetime totals across 90-day retention pruning
     tot_sessions = tot_sessions.max(stored_sessions);
@@ -256,30 +375,7 @@ pub async fn aggregate_agent_analytics(
         let cst: f64 = row.get(5).unwrap_or(0.0);
         let msgs: i64 = row.get(6).unwrap_or(0);
 
-        // Update model breakdown
-        let entry = model_map.entry(m.clone()).or_insert_with(|| json!({ "sessions": 0, "tokens": 0, "cost": 0.0, "provider": p.clone() }));
-        if let Some(obj) = entry.as_object_mut() {
-            let s = obj.get("sessions").and_then(|v| v.as_i64()).unwrap_or(0) + cnt;
-            let t = obj.get("tokens").and_then(|v| v.as_i64()).unwrap_or(0) + toks;
-            let c = obj.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0) + cst;
-            obj.insert("sessions".into(), json!(s));
-            obj.insert("tokens".into(), json!(t));
-            obj.insert("cost".into(), json!(c));
-            if !obj.contains_key("provider") || obj.get("provider").and_then(|v| v.as_str()) == Some("unknown") {
-                obj.insert("provider".into(), json!(p));
-            }
-        }
-
-        // Update provider breakdown
-        let p_entry = provider_map.entry(p).or_insert_with(|| json!({ "sessions": 0, "tokens": 0, "cost": 0.0 }));
-        if let Some(obj) = p_entry.as_object_mut() {
-            let s = obj.get("sessions").and_then(|v| v.as_i64()).unwrap_or(0) + cnt;
-            let t = obj.get("tokens").and_then(|v| v.as_i64()).unwrap_or(0) + toks;
-            let c = obj.get("cost").and_then(|v| v.as_f64()).unwrap_or(0.0) + cst;
-            obj.insert("sessions".into(), json!(s));
-            obj.insert("tokens".into(), json!(t));
-            obj.insert("cost".into(), json!(c));
-        }
+        merge_model_provider_usage(&mut model_map, &mut provider_map, &m, &p, cnt, toks, cst, 0);
 
         // Update staff breakdown
         let u_entry = staff_map.entry(u).or_insert_with(|| json!({ "sessions": 0, "messages": 0, "tokens": 0, "cost": 0.0 }));
@@ -296,13 +392,39 @@ pub async fn aggregate_agent_analytics(
     }
     }
 
+    if let Ok(mut task_breakdown_rows) = conn
+        .query(
+            "SELECT COALESCE(NULLIF(TRIM(model_used), ''), 'automation'), \
+                    COALESCE(NULLIF(TRIM(provider_used), ''), 'automation'), \
+                    COUNT(id), \
+                    COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0), \
+                    COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
+             FROM agent_tasks \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND status IN ('completed', 'failed') \
+               AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
+             GROUP BY model_used, provider_used",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = task_breakdown_rows.next().await {
+            let m: String = row.get(0).unwrap_or_else(|_| "automation".into());
+            let p: String = row.get(1).unwrap_or_else(|_| "automation".into());
+            let cnt: i64 = row.get(2).unwrap_or(0);
+            let toks: i64 = row.get(3).unwrap_or(0);
+            let cst: f64 = row.get(4).unwrap_or(0.0);
+            merge_model_provider_usage(&mut model_map, &mut provider_map, &m, &p, 0, toks, cst, cnt);
+        }
+    }
+
     let model_json = json!(model_map).to_string();
     let provider_json = json!(provider_map).to_string();
     let staff_json = json!(staff_map).to_string();
     let now = chrono::Utc::now().timestamp();
 
-    // 5. Build Time Series (7d, 30d, 12m, lifetime)
-    let mut daily_map: HashMap<String, (i64, i64, i64, f64, i64)> = HashMap::new();
+    // 5. Build Time Series (7d, 30d, 12m, lifetime) combining chat sessions + automation tasks
+    let mut daily_map: BTreeMap<String, BucketStats> = BTreeMap::new();
     let thirty_days_ago = now - (30 * 86400);
 
     if let Ok(mut daily_rows) = conn
@@ -320,14 +442,48 @@ pub async fn aggregate_agent_analytics(
     {
         while let Ok(Some(row)) = daily_rows.next().await {
             let dt: String = row.get(0).unwrap_or_default();
-            let s: i64 = row.get(1).unwrap_or(0);
-            let m: i64 = row.get(2).unwrap_or(0);
-            let t: i64 = row.get(3).unwrap_or(0);
-            let c: f64 = row.get(4).unwrap_or(0.0);
-            let tc: i64 = row.get(5).unwrap_or(0);
-            if !dt.is_empty() {
-                daily_map.insert(dt, (s, m, t, c, tc));
-            }
+            merge_bucket_stats(
+                &mut daily_map,
+                &dt,
+                BucketStats {
+                    sessions: row.get(1).unwrap_or(0),
+                    messages: row.get(2).unwrap_or(0),
+                    tokens: row.get(3).unwrap_or(0),
+                    cost: row.get(4).unwrap_or(0.0),
+                    tool_calls: row.get(5).unwrap_or(0),
+                },
+            );
+        }
+    }
+
+    if let Ok(mut task_daily_rows) = conn
+        .query(
+            "SELECT strftime('%Y-%m-%d', datetime(COALESCE(completed_at, created_at), 'unixepoch')), \
+                    COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0), \
+                    COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
+             FROM agent_tasks \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND status IN ('completed', 'failed') \
+               AND COALESCE(completed_at, created_at) >= ?2 \
+               AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
+             GROUP BY strftime('%Y-%m-%d', datetime(COALESCE(completed_at, created_at), 'unixepoch'))",
+            crate::turso_params![profile_id, thirty_days_ago],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = task_daily_rows.next().await {
+            let dt: String = row.get(0).unwrap_or_default();
+            merge_bucket_stats(
+                &mut daily_map,
+                &dt,
+                BucketStats {
+                    sessions: 0,
+                    messages: 0,
+                    tokens: row.get(1).unwrap_or(0),
+                    cost: row.get(2).unwrap_or(0.0),
+                    tool_calls: 0,
+                },
+            );
         }
     }
 
@@ -340,11 +496,8 @@ pub async fn aggregate_agent_analytics(
         let dt = chrono::DateTime::from_timestamp(day_ts, 0)
             .map(|d| d.format("%Y-%m-%d").to_string())
             .unwrap_or_default();
-        let (s, m, t, c, tc) = daily_map.get(&dt).copied().unwrap_or((0, 0, 0, 0.0, 0));
-        ts_7d.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
-        cost_7d.push(json!({ "date": dt.clone(), "cost": c }));
-        tokens_7d.push(json!({ "date": dt.clone(), "tokens": t }));
-        tool_calls_7d.push(json!({ "date": dt, "count": tc }));
+        let stats = daily_map.get(&dt).copied().unwrap_or_default();
+        push_period_bucket(&mut ts_7d, &mut cost_7d, &mut tokens_7d, &mut tool_calls_7d, &dt, stats);
     }
 
     let mut ts_30d = Vec::new();
@@ -356,17 +509,11 @@ pub async fn aggregate_agent_analytics(
         let dt = chrono::DateTime::from_timestamp(day_ts, 0)
             .map(|d| d.format("%Y-%m-%d").to_string())
             .unwrap_or_default();
-        let (s, m, t, c, tc) = daily_map.get(&dt).copied().unwrap_or((0, 0, 0, 0.0, 0));
-        ts_30d.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
-        cost_30d.push(json!({ "date": dt.clone(), "cost": c }));
-        tokens_30d.push(json!({ "date": dt.clone(), "tokens": t }));
-        tool_calls_30d.push(json!({ "date": dt, "count": tc }));
+        let stats = daily_map.get(&dt).copied().unwrap_or_default();
+        push_period_bucket(&mut ts_30d, &mut cost_30d, &mut tokens_30d, &mut tool_calls_30d, &dt, stats);
     }
 
-    let mut ts_12m = Vec::new();
-    let mut cost_12m = Vec::new();
-    let mut tokens_12m = Vec::new();
-    let mut tool_calls_12m = Vec::new();
+    let mut monthly_map: BTreeMap<String, BucketStats> = BTreeMap::new();
     if let Ok(mut monthly_rows) = conn
         .query(
             "SELECT strftime('%Y-%m', datetime(created_at, 'unixepoch')), \
@@ -382,25 +529,58 @@ pub async fn aggregate_agent_analytics(
     {
         while let Ok(Some(row)) = monthly_rows.next().await {
             let dt: String = row.get(0).unwrap_or_default();
-            let s: i64 = row.get(1).unwrap_or(0);
-            let m: i64 = row.get(2).unwrap_or(0);
-            let t: i64 = row.get(3).unwrap_or(0);
-            let c: f64 = row.get(4).unwrap_or(0.0);
-            let tc: i64 = row.get(5).unwrap_or(0);
-            if !dt.is_empty() {
-                ts_12m.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
-                cost_12m.push(json!({ "date": dt.clone(), "cost": c }));
-                tokens_12m.push(json!({ "date": dt.clone(), "tokens": t }));
-                tool_calls_12m.push(json!({ "date": dt, "count": tc }));
-            }
+            merge_bucket_stats(
+                &mut monthly_map,
+                &dt,
+                BucketStats {
+                    sessions: row.get(1).unwrap_or(0),
+                    messages: row.get(2).unwrap_or(0),
+                    tokens: row.get(3).unwrap_or(0),
+                    cost: row.get(4).unwrap_or(0.0),
+                    tool_calls: row.get(5).unwrap_or(0),
+                },
+            );
+        }
+    }
+    if let Ok(mut task_monthly_rows) = conn
+        .query(
+            "SELECT strftime('%Y-%m', datetime(COALESCE(completed_at, created_at), 'unixepoch')), \
+                    COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0), \
+                    COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
+             FROM agent_tasks \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND status IN ('completed', 'failed') \
+               AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
+             GROUP BY strftime('%Y-%m', datetime(COALESCE(completed_at, created_at), 'unixepoch'))",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = task_monthly_rows.next().await {
+            let dt: String = row.get(0).unwrap_or_default();
+            merge_bucket_stats(
+                &mut monthly_map,
+                &dt,
+                BucketStats {
+                    sessions: 0,
+                    messages: 0,
+                    tokens: row.get(1).unwrap_or(0),
+                    cost: row.get(2).unwrap_or(0.0),
+                    tool_calls: 0,
+                },
+            );
         }
     }
 
-    let mut ts_lifetime = Vec::new();
-    let mut cost_lifetime: HashMap<String, f64> = HashMap::new();
-    let mut tokens_lifetime: HashMap<String, i64> = HashMap::new();
-    let mut sessions_lifetime: HashMap<String, i64> = HashMap::new();
-    let mut tool_calls_lifetime: HashMap<String, i64> = HashMap::new();
+    let mut ts_12m = Vec::new();
+    let mut cost_12m = Vec::new();
+    let mut tokens_12m = Vec::new();
+    let mut tool_calls_12m = Vec::new();
+    for (dt, stats) in &monthly_map {
+        push_period_bucket(&mut ts_12m, &mut cost_12m, &mut tokens_12m, &mut tool_calls_12m, dt, *stats);
+    }
+
+    let mut yearly_map: BTreeMap<String, BucketStats> = BTreeMap::new();
     if let Ok(mut yearly_rows) = conn
         .query(
             "SELECT strftime('%Y', datetime(created_at, 'unixepoch')), \
@@ -416,19 +596,67 @@ pub async fn aggregate_agent_analytics(
     {
         while let Ok(Some(row)) = yearly_rows.next().await {
             let yr: String = row.get(0).unwrap_or_default();
-            let s: i64 = row.get(1).unwrap_or(0);
-            let m: i64 = row.get(2).unwrap_or(0);
-            let t: i64 = row.get(3).unwrap_or(0);
-            let c: f64 = row.get(4).unwrap_or(0.0);
-            let tc: i64 = row.get(5).unwrap_or(0);
-            if !yr.is_empty() {
-                ts_lifetime.push(json!({ "date": yr.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
-                cost_lifetime.insert(yr.clone(), c);
-                tokens_lifetime.insert(yr.clone(), t);
-                sessions_lifetime.insert(yr.clone(), s);
-                tool_calls_lifetime.insert(yr, tc);
-            }
+            merge_bucket_stats(
+                &mut yearly_map,
+                &yr,
+                BucketStats {
+                    sessions: row.get(1).unwrap_or(0),
+                    messages: row.get(2).unwrap_or(0),
+                    tokens: row.get(3).unwrap_or(0),
+                    cost: row.get(4).unwrap_or(0.0),
+                    tool_calls: row.get(5).unwrap_or(0),
+                },
+            );
         }
+    }
+    if let Ok(mut task_yearly_rows) = conn
+        .query(
+            "SELECT strftime('%Y', datetime(COALESCE(completed_at, created_at), 'unixepoch')), \
+                    COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0), \
+                    COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
+             FROM agent_tasks \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND status IN ('completed', 'failed') \
+               AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
+             GROUP BY strftime('%Y', datetime(COALESCE(completed_at, created_at), 'unixepoch'))",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = task_yearly_rows.next().await {
+            let yr: String = row.get(0).unwrap_or_default();
+            merge_bucket_stats(
+                &mut yearly_map,
+                &yr,
+                BucketStats {
+                    sessions: 0,
+                    messages: 0,
+                    tokens: row.get(1).unwrap_or(0),
+                    cost: row.get(2).unwrap_or(0.0),
+                    tool_calls: 0,
+                },
+            );
+        }
+    }
+
+    let mut ts_lifetime = Vec::new();
+    let mut cost_lifetime: HashMap<String, f64> = HashMap::new();
+    let mut tokens_lifetime: HashMap<String, i64> = HashMap::new();
+    let mut sessions_lifetime: HashMap<String, i64> = HashMap::new();
+    let mut tool_calls_lifetime: HashMap<String, i64> = HashMap::new();
+    for (yr, stats) in &yearly_map {
+        ts_lifetime.push(json!({
+            "date": yr,
+            "sessions": stats.sessions,
+            "messages": stats.messages,
+            "tokens": stats.tokens,
+            "cost": stats.cost,
+            "tool_calls": stats.tool_calls
+        }));
+        cost_lifetime.insert(yr.clone(), stats.cost);
+        tokens_lifetime.insert(yr.clone(), stats.tokens);
+        sessions_lifetime.insert(yr.clone(), stats.sessions);
+        tool_calls_lifetime.insert(yr.clone(), stats.tool_calls);
     }
 
     let s_7d_json = json!(ts_7d).to_string();
@@ -717,5 +945,67 @@ pub async fn get_agent_analytics(
                 updated_at: now,
             }))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_merge_model_provider_usage_combines_chat_and_automations() {
+        let mut models = HashMap::new();
+        let mut providers = HashMap::new();
+
+        merge_model_provider_usage(&mut models, &mut providers, "gpt-4o", "openai", 2, 1200, 0.015, 0);
+        merge_model_provider_usage(&mut models, &mut providers, "gpt-4o", "openai", 0, 800, 0.010, 3);
+        merge_model_provider_usage(&mut models, &mut providers, "automation", "automation", 0, 400, 0.002, 1);
+
+        assert_eq!(models["gpt-4o"]["sessions"], 2);
+        assert_eq!(models["gpt-4o"]["tokens"], 2000);
+        assert!((models["gpt-4o"]["cost"].as_f64().unwrap() - 0.025).abs() < 1e-9);
+        assert_eq!(models["gpt-4o"]["automation_runs"], 3);
+
+        assert_eq!(providers["openai"]["sessions"], 2);
+        assert_eq!(providers["openai"]["tokens"], 2000);
+        assert_eq!(providers["openai"]["automation_runs"], 3);
+        assert_eq!(providers["automation"]["automation_runs"], 1);
+    }
+
+    #[test]
+    fn test_merge_bucket_stats_and_push_period_bucket() {
+        let mut monthly = BTreeMap::new();
+        merge_bucket_stats(
+            &mut monthly,
+            "2026-12",
+            BucketStats { sessions: 1, messages: 4, tokens: 500, cost: 0.01, tool_calls: 2 },
+        );
+        merge_bucket_stats(
+            &mut monthly,
+            "2026-12",
+            BucketStats { sessions: 0, messages: 0, tokens: 350, cost: 0.007, tool_calls: 0 },
+        );
+        merge_bucket_stats(
+            &mut monthly,
+            "2026-11",
+            BucketStats { sessions: 0, messages: 0, tokens: 200, cost: 0.004, tool_calls: 0 },
+        );
+
+        let keys: Vec<&String> = monthly.keys().collect();
+        assert_eq!(keys, vec!["2026-11", "2026-12"]);
+
+        let mut ts = Vec::new();
+        let mut costs = Vec::new();
+        let mut toks = Vec::new();
+        let mut tcs = Vec::new();
+        for (dt, stats) in &monthly {
+            push_period_bucket(&mut ts, &mut costs, &mut toks, &mut tcs, dt, *stats);
+        }
+
+        assert_eq!(ts.len(), 2);
+        assert_eq!(ts[0]["date"], "2026-11");
+        assert_eq!(ts[0]["tokens"], 200);
+        assert_eq!(ts[1]["tokens"], 850);
+        assert!((costs[1]["cost"].as_f64().unwrap() - 0.017).abs() < 1e-9);
     }
 }

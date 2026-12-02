@@ -28,6 +28,7 @@ import {
   LuArrowRight,
   LuShare2,
   LuMail,
+  LuZap,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { listAgentCommands, listCms } from "~/lib/ipc";
@@ -322,6 +323,8 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
                 <LuShare2 style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "inbox" ? (
                 <LuMail style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+              ) : c.id === "automation" ? (
+                <LuZap style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "system" ? (
                 <LuCpu style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : (
@@ -401,6 +404,8 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
                       <LuShare2 style="width:0.875rem;height:0.875rem;" />
                     ) : cmd.category === "inbox" ? (
                       <LuMail style="width:0.875rem;height:0.875rem;" />
+                    ) : cmd.category === "automation" ? (
+                      <LuZap style="width:0.875rem;height:0.875rem;" />
                     ) : cmd.category === "system" ? (
                       <LuCpu style="width:0.875rem;height:0.875rem;" />
                     ) : (

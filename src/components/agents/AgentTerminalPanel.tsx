@@ -29,6 +29,7 @@ interface Props {
   cli: string;        // "claude" | "codex" | "antigravity"
   provider: string;   // for ProviderIcon
   resumeId?: string;
+  agentId?: string;
   onStop$?: PropFunction<() => void>;
 }
 
@@ -79,7 +80,7 @@ const STYLES = `
 `;
 
 export const AgentTerminalPanel = component$<Props>(
-  ({ sessionId, profileId, cli, resumeId }) => {
+  ({ sessionId, profileId, cli, resumeId, agentId }) => {
     useStylesScoped$(STYLES);
 
     const terminalRef = useSignal<HTMLDivElement>();
@@ -196,7 +197,8 @@ export const AgentTerminalPanel = component$<Props>(
             cli,
             initialRows,
             initialCols,
-            resumeId
+            resumeId,
+            agentId
           );
           workspacePath.value = info.workspace_path;
           try {

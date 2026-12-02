@@ -525,6 +525,61 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         cms_slug: None,
         required_tools: &["social_tool_list_competitors", "social_tool_analyze_competitor", "social_tool_create_post_draft"],
     },
+    BuiltinSeed {
+        id: "cmd_automation_list",
+        name: "List Automations",
+        slash: "/automations",
+        description: "List cloud automations, triggers, schedules, active state, and run stats",
+        prompt_template: Some("/automations "),
+        domain_tags: &["automation"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["automation_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_automation_create",
+        name: "Create Automation",
+        slash: "/create-automation",
+        description: "Draft a new inactive cloud automation workflow from plain English",
+        prompt_template: Some("/create-automation "),
+        domain_tags: &["automation"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["automation_create", "system_get_capabilities"],
+    },
+    BuiltinSeed {
+        id: "cmd_automation_update",
+        name: "Update Automation",
+        slash: "/update-automation",
+        description: "Modify an automation workflow, schedule, or approval policy",
+        prompt_template: Some("/update-automation "),
+        domain_tags: &["automation"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["automation_list", "automation_get", "automation_update"],
+    },
+    BuiltinSeed {
+        id: "cmd_automation_test",
+        name: "Test Run Automation",
+        slash: "/test-automation",
+        description: "Queue an immediate test run and inspect workflow execution output",
+        prompt_template: Some("/test-automation "),
+        domain_tags: &["automation"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["automation_list", "automation_run_now", "automation_runs"],
+    },
+    BuiltinSeed {
+        id: "cmd_automation_runs",
+        name: "Automation Run Logs",
+        slash: "/automation-runs",
+        description: "Inspect recent automation run history, step logs, approvals, and cost",
+        prompt_template: Some("/automation-runs "),
+        domain_tags: &["automation"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["automation_list", "automation_get", "automation_runs"],
+    },
 ];
 
 async fn ensure_agent_commands_cms_columns(conn: &TursoConn) {
@@ -558,7 +613,7 @@ async fn ensure_agent_commands_cms_columns(conn: &TursoConn) {
 
 /// Resolves a `(cms_id, cms_slug, cms_title)` triple using live `cms` rows first,
 /// then falling back to hardcoded canonical CMS hubs so both default and custom user CMS hubs work.
-fn complete_cms_triple(
+pub(crate) fn complete_cms_triple(
     live_cms_rows: &[(String, String, String)],
     raw_cms_id: Option<&str>,
     raw_cms_slug: Option<&str>,
@@ -602,7 +657,7 @@ fn complete_cms_triple(
     )
 }
 
-async fn load_profile_cms_triples(conn: &TursoConn, profile_id: &str) -> Vec<(String, String, String)> {
+pub(crate) async fn load_profile_cms_triples(conn: &TursoConn, profile_id: &str) -> Vec<(String, String, String)> {
     let mut list = Vec::new();
     if let Ok(mut rows) = conn
         .query(

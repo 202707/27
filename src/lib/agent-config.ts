@@ -30,8 +30,9 @@ export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
     { id: "cli:claude:claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
   ],
   cli_antigravity: [
-    { id: "cli:antigravity:gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.75 / $3.75", badge: "Default" },
-    { id: "cli:antigravity:gpt-oss-120b-medium", name: "GPT-OSS 120B", provider: "openai", price: "$0.15 / $0.60", badge: "Open Source" },
+    { id: "cli:antigravity:gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "gemini", price: "$0.25 / $1.50", badge: "Default" },
+    { id: "cli:antigravity:gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini", price: "$1.00 / $5.00", badge: "Pro" },
+    { id: "cli:antigravity:gemini-4-neon", name: "Gemini 4 Neon", provider: "gemini", price: "$0.50 / $3.00", badge: "Balanced" },
     { id: "cli:antigravity:claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00" },
     { id: "cli:antigravity:claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00" },
   ],
@@ -187,36 +188,32 @@ export function getModelReasoningConfig(modelId: string, provider?: string): Mod
   const p = (provider || findProviderForModel(modelId) || "").toLowerCase();
   const mid = (modelId || "").toLowerCase();
 
-  // 1. Antigravity CLI Family (Gemini Flash/Pro, Claude, GPT-OSS)
+  // 1. Antigravity CLI Family (Gemini 4 Hydrogen/Carbon/Neon, Claude 5.5)
   if (p === "cli_antigravity" || mid.startsWith("cli:antigravity")) {
-    if (
-      mid.includes("claude-sonnet-4-6") ||
-      mid.includes("claude-opus-4-6") ||
-      mid.includes("gpt-oss")
-    ) {
-      return {
-        supportsReasoning: false,
-        supportedTiers: [],
-        defaultTier: "low",
-        type: "none",
-        note: "Thinking is automatically managed by Antigravity CLI for this model.",
-      };
-    }
-    if (mid.includes("gemini-3.1-pro")) {
+    if (mid.includes("claude-sonnet-5-5") || mid.includes("claude-opus-5-5")) {
       return {
         supportsReasoning: true,
-        supportedTiers: ["low", "high"],
+        supportedTiers: ["low", "medium", "high", "max"],
         defaultTier: "low",
         type: "budget",
-        note: "Gemini 3.1 Pro thinking passes (Low, High).",
+        note: "Claude 5.5 thinking tiers (Low, Medium, High, Max).",
+      };
+    }
+    if (mid.includes("gemini-4-carbon") || mid.includes("gemini-3.1-pro")) {
+      return {
+        supportsReasoning: true,
+        supportedTiers: ["low", "medium", "high"],
+        defaultTier: "low",
+        type: "budget",
+        note: "Gemini 4 Carbon thinking tiers (Low, Medium, High).",
       };
     }
     return {
       supportsReasoning: true,
-      supportedTiers: ["low", "medium", "high"],
+      supportedTiers: ["low", "medium", "high", "extra"],
       defaultTier: "low",
       type: "budget",
-      note: "Gemini thinking budget and reasoning passes (Low, Medium, High).",
+      note: "Gemini 4 thinking budget (Low, Medium, High, Extra).",
     };
   }
 
@@ -369,7 +366,7 @@ export function getModelDisplayName(modelId: string): string {
     return liveCliStatusCache?.["cli_claude"]?.active_model || "Claude Sonnet 5";
   }
   if (modelId === "cli:antigravity" || modelId === "cli_antigravity" || modelId === "cli:antigravity:default") {
-    return liveCliStatusCache?.["cli_antigravity"]?.active_model || "Gemini 3.7 Flash";
+    return liveCliStatusCache?.["cli_antigravity"]?.active_model || "Gemini 4 Hydrogen";
   }
   if (modelId === "cli:codex" || modelId === "cli_codex" || modelId === "cli:codex:default") {
     return liveCliStatusCache?.["cli_codex"]?.active_model || "GPT-5.6 Luna";
@@ -418,7 +415,7 @@ export function getDefaultModelForProvider(provider: string): string {
   switch (provider) {
     case "cli_antigravity":
     case "cli:antigravity":
-      return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.8-flash";
+      return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-4-hydrogen";
     case "cli_claude":
     case "cli:claude":
       return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-haiku-5-5";
@@ -471,7 +468,7 @@ export function resolveCliModelId(modelId?: string, provider?: string): string {
     return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-haiku-5-5";
   }
   if (modelId === "cli:antigravity" || modelId === "cli_antigravity" || modelId === "cli:antigravity:default") {
-    return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.8-flash";
+    return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-4-hydrogen";
   }
   if (modelId === "cli:codex" || modelId === "cli_codex" || modelId === "cli:codex:default") {
     return liveCliStatusCache?.["cli_codex"]?.model_id || "cli:codex:gpt-5.6-luna";

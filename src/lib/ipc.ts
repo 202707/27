@@ -426,7 +426,8 @@ export const startChatSession = (
   model?: string,
   provider?: string,
   domain?: string,
-  mode?: string
+  mode?: string,
+  agentId?: string
 ) =>
   invoke<import("./types").ChatSession>("start_chat_session", {
     title,
@@ -436,6 +437,7 @@ export const startChatSession = (
     provider,
     domain,
     mode,
+    agentId,
   });
 
 export const listChatSessions = () =>
@@ -543,7 +545,8 @@ export const startTerminalSession = (
   cli: string,
   rows: number,
   cols: number,
-  resumeId?: string
+  resumeId?: string,
+  agentId?: string
 ) =>
   invoke<PtySessionInfo>("start_terminal_session", {
     profileId,
@@ -552,6 +555,7 @@ export const startTerminalSession = (
     rows,
     cols,
     resumeId,
+    agentId: agentId ?? null,
   });
 
 /** Sends raw keystroke data to the running PTY process. */
@@ -1319,3 +1323,114 @@ export const composioSyncConnections = (
     connectionId,
     toolkits: toolkits ?? null,
   });
+
+// ── Cloud Automations (P1) IPC ───────────────────────────────────────────────
+
+import type {
+  AutomationAgentRow,
+  AutomationCfStatus,
+  AutomationRunRow,
+  AutomationTriggerResult,
+  BotRow,
+  CreateAutomationInput,
+  CreateBotInput,
+  DescribedAutomationDraft,
+  UpdateAutomationInput,
+  UpdateBotInput,
+} from './types';
+
+export const checkAutomationCfStatus = () =>
+  invoke<AutomationCfStatus>('check_automation_cf_status');
+
+export const listAutomations = () =>
+  safeInvoke<AutomationAgentRow[]>('list_automations', undefined, [], 15000);
+
+export const createAutomation = (data: CreateAutomationInput) =>
+  invoke<AutomationAgentRow>('create_automation', { data });
+
+export const updateAutomation = (data: UpdateAutomationInput) =>
+  invoke<AutomationAgentRow>('update_automation', { data });
+
+export const activateAutomation = (id: string, active: boolean, publishCloud?: boolean) =>
+  invoke<AutomationAgentRow>('activate_automation', {
+    id,
+    active,
+    publishCloud: publishCloud ?? null,
+  });
+
+export const deleteAutomation = (id: string) =>
+  invoke<void>('delete_automation', { id });
+
+export const listAutomationRuns = (agentId: string, limit = 25) =>
+  safeInvoke<AutomationRunRow[]>('list_automation_runs', { agentId, limit }, [], 15000);
+
+export const triggerAutomationRun = (agentId: string, triggerPayload?: Record<string, any> | null) =>
+  invoke<AutomationTriggerResult>('trigger_automation_run', {
+    agentId,
+    triggerPayload: triggerPayload ?? null,
+  });
+
+export const fireAutomationEvent = (eventName: string, payload?: Record<string, any>) =>
+  invoke<{ ok: boolean; event: string; triggered: number }>('fire_automation_event', {
+    eventName,
+    payload: payload ?? {},
+  });
+
+export const deployAutomationWorker = (cfAccountId?: string | null, cfApiToken?: string | null) =>
+  invoke<any>('deploy_automation_worker', {
+    cfAccountId: cfAccountId ?? null,
+    cfApiToken: cfApiToken ?? null,
+  });
+
+export const rotateAutomationSigningSecret = (cfAccountId?: string | null, cfApiToken?: string | null) =>
+  invoke<{ ok: boolean; worker_name: string }>('rotate_automation_signing_secret', {
+    cfAccountId: cfAccountId ?? null,
+    cfApiToken: cfApiToken ?? null,
+  });
+
+export const syncAutomationAiSecrets = (providers: string[]) =>
+  invoke<{ ok: boolean; worker_name: string; synced_providers: string[] }>(
+    'sync_automation_ai_secrets',
+    { providers },
+  );
+
+export const generateAutomationWebhookToken = (id: string) =>
+  invoke<{ ok: boolean; tokenOnce: string; webhookUrl: string | null }>(
+    'generate_automation_webhook_token',
+    { id },
+  );
+
+export const revokeAutomationWebhookToken = (id: string) =>
+  invoke<{ ok: boolean }>('revoke_automation_webhook_token', { id });
+
+export const describeAutomationFlow = (prompt: string) =>
+  invoke<DescribedAutomationDraft>('describe_automation_flow', { prompt });
+
+// ── In-App Bots (is_bot = 1) IPC ───────────────────────────────────────────────
+
+export const listBots = (includePaused = false) =>
+  safeInvoke<BotRow[]>('list_bots', { includePaused }, undefined, 15000);
+
+export const createBot = (data: CreateBotInput) =>
+  invoke<BotRow>('create_bot', { data });
+
+export const updateBot = (data: UpdateBotInput) =>
+  invoke<BotRow>('update_bot', { data });
+
+export const clearBotMemory = (id: string) =>
+  invoke<BotRow>('clear_bot_memory', { id });
+
+export const deleteBot = (id: string) =>
+  invoke<void>('delete_bot', { id });
+
+export const openBotSession = (botId: string) =>
+  invoke<import('./types').ChatSession>('open_bot_session', { botId });
+
+export const newBotSession = (botId: string) =>
+  invoke<import('./types').ChatSession>('new_bot_session', { botId });
+
+export const listBotSessions = (botId: string) =>
+  safeInvoke<import('./types').ChatSession[]>('list_bot_sessions', { botId }, [], 15000);
+
+export const seedStarterBots = () =>
+  invoke<BotRow[]>('seed_starter_bots');

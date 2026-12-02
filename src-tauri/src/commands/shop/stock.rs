@@ -1048,8 +1048,16 @@ pub async fn shop_adjust_stock(
     // If this item is a variant, update shop_item_variants.stock_qty
     let _ = conn.execute(
         "UPDATE shop_item_variants SET stock_qty = MAX(0, stock_qty + ?1) WHERE id = ?2 AND profile_id = ?3",
-        crate::turso_params![data.qty_change, data.item_id, profile_id],
+        crate::turso_params![data.qty_change, data.item_id.clone(), profile_id.clone()],
     ).await;
+
+    if data.qty_change < 0.0 {
+        crate::commands::agents::automations::spawn_low_stock_check(
+            state.inner().clone(),
+            profile_id,
+            vec![data.item_id],
+        );
+    }
 
     Ok(adj_id)
 }

@@ -56,7 +56,7 @@ Desktop (macOS/Windows/Linux) and mobile (iOS/Android) version of the BusinessKi
 
 ## Porting from Web & Platform Targets
 
-- **Reference Codebase**: Port 1:1 from `/Users/2.o/businesskit/businesskit-web/` (read reference, rewrite fully, never edit web files). Map `ThinSidebar.tsx` → `AppSidebar.tsx`, `DashboardBar.tsx` → `AppTopbar.tsx`. Replace web loaders/forms/fetch with `invoke()`, and `event.env` with context `AppState`.
+- **Reference Codebase**: Port 1:1 from `/Users/2.o/businesskit/businesskit-web/` (read reference, rewrite fully, do not edit public site UI files — explicit exception: the Cloudflare Workflows automation runner lives in `businesskit-web/src/automation/` with minimal entrypoint hooks in `entry.cloudflare-pages.tsx`, `email-worker/index.ts`, and `(public)/form/[slug]/index.tsx`). Map `ThinSidebar.tsx` → `AppSidebar.tsx`, `DashboardBar.tsx` → `AppTopbar.tsx`. Replace web loaders/forms/fetch with `invoke()`, and `event.env` with context `AppState`.
 - **Responsive Layout**: Mobile-first Tailwind breakpoints (`sm:`, `md:`, `lg:`). Sidebar collapses to bottom nav; tables collapse to cards.
 - **Platform Targets (Mac App Store · iOS · Android · Windows)**:
   - Same Rust codebase builds for all targets — no platform-specific DB code; `TursoConn` works without system CA access.

@@ -1168,6 +1168,7 @@ export default component$(() => {
       ptySessionId.value = newId;
       currentSessionId.value = newId;
       currentSessionTitle.value = lbl;
+      setCachedActiveSessionId(newId);
       sidebarNewChatMode.value = mode;
       selectedProvider.value = prov;
       selectedModel.value = defaultModel;
@@ -2071,15 +2072,92 @@ export default component$(() => {
         {/* ── Main Chat Workspace (Right Column) ────────────────────────────── */}
         <div class="panel-chat">
           {/* Top Bar matching AgentChatSidebar (bg: surface-2) */}
-          <div class="agent-header">
-            <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
-              {/* Desktop title */}
-              <div class="desktop-title" style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
-                <LuSparkles style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
-                <span style="font-size:0.875rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  {currentSessionTitle.value}
-                </span>
-              </div>
+          <div
+            class="agent-header"
+            style={
+              sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0
+                ? "padding-left:0;"
+                : undefined
+            }
+          >
+            <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;height:100%;">
+              {sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0 ? (
+                <div class="desktop-title" style="display:flex;align-items:stretch;min-width:0;flex:1;height:100%;">
+                  <PtyTabBar
+                    tabs={ptyTabs}
+                    activeTabId={activePtyTabId}
+                    showAddButton={false}
+                    onSelectTab$={$((id: string) => {
+                      const tab = ptyTabs.value.find((t) => t.id === id);
+                      if (!tab) return;
+                      activePtyTabId.value = id;
+                      ptySessionId.value = id;
+                      currentSessionId.value = id;
+                      const sessMatch = sessions.value.find((s) => s.id === id);
+                      currentSessionTitle.value = sessMatch?.title || tab.label;
+                      setCachedActiveSessionId(id);
+                      const mode = `cli_terminal_${tab.cli === "antigravity" ? "antigravity" : tab.cli}` as any;
+                      const model = tab.model || getDefaultModelForProvider(tab.provider);
+                      sidebarNewChatMode.value = mode;
+                      selectedProvider.value = tab.provider;
+                      selectedModel.value = model;
+                      providerTab.value = tab.provider;
+                      localStorage.setItem("bk-sidebar-newchat-mode", mode);
+                      localStorage.setItem("bk-agent-provider", tab.provider);
+                      localStorage.setItem("bk-agent-model", model);
+                      persistPtyTabs(ptyTabs.value, id);
+                    })}
+                    onCloseTab$={$((id: string) => {
+                      stopTerminalSession(id).catch(() => {});
+                      const remaining = ptyTabs.value.filter((t) => t.id !== id);
+                      ptyTabs.value = remaining;
+                      if (remaining.length > 0) {
+                        const next = remaining[remaining.length - 1];
+                        activePtyTabId.value = next.id;
+                        ptySessionId.value = next.id;
+                        currentSessionId.value = next.id;
+                        const sessMatch = sessions.value.find((s) => s.id === next.id);
+                        currentSessionTitle.value = sessMatch?.title || next.label;
+                        setCachedActiveSessionId(next.id);
+                        const mode = `cli_terminal_${next.cli === "antigravity" ? "antigravity" : next.cli}` as any;
+                        const model = next.model || getDefaultModelForProvider(next.provider);
+                        sidebarNewChatMode.value = mode;
+                        selectedProvider.value = next.provider;
+                        selectedModel.value = model;
+                        providerTab.value = next.provider;
+                        localStorage.setItem("bk-sidebar-newchat-mode", mode);
+                        localStorage.setItem("bk-agent-provider", next.provider);
+                        localStorage.setItem("bk-agent-model", model);
+                        persistPtyTabs(remaining, next.id);
+                      } else {
+                        activePtyTabId.value = "";
+                        ptySessionId.value = "";
+                        sidebarNewChatMode.value = "chat";
+                        localStorage.setItem("bk-sidebar-newchat-mode", "chat");
+                        persistPtyTabs([], "");
+                        const fallback = sessions.value.find((s) => !s.id?.startsWith("pty-") && s.mode !== "pty");
+                        if (fallback) {
+                          void selectSession(fallback.id);
+                        } else {
+                          currentSessionId.value = "";
+                          currentSessionTitle.value = "New Conversation";
+                          setCachedActiveSessionId(null);
+                        }
+                      }
+                    })}
+                    onAddTab$={$(() => {
+                      newChatMenuOpen.value = !newChatMenuOpen.value;
+                    })}
+                  />
+                </div>
+              ) : (
+                <div class="desktop-title" style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
+                  <LuSparkles style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
+                  <span style="font-size:0.875rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    {currentSessionTitle.value}
+                  </span>
+                </div>
+              )}
 
               {/* Mobile session dropdown trigger (visible on mobile screens) */}
               <div class="mobile-only-trigger" style="position:relative;">
@@ -2209,61 +2287,6 @@ export default component$(() => {
             </div>
           </div>
 
-          {/* ── PTY Tab Bar (below header, only in terminal mode) ── */}
-          {sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0 && (
-            <div style="display:flex;align-items:center;border-bottom:1px solid var(--border);background:var(--surface-2);height:30px;flex-shrink:0;">
-              <PtyTabBar
-                tabs={ptyTabs}
-                activeTabId={activePtyTabId}
-                onSelectTab$={$((id: string) => {
-                  const tab = ptyTabs.value.find((t) => t.id === id);
-                  if (!tab) return;
-                  activePtyTabId.value = id;
-                  ptySessionId.value = id;
-                  const mode = `cli_terminal_${tab.cli === "antigravity" ? "antigravity" : tab.cli}` as any;
-                  const model = tab.model || getDefaultModelForProvider(tab.provider);
-                  sidebarNewChatMode.value = mode;
-                  selectedProvider.value = tab.provider;
-                  selectedModel.value = model;
-                  providerTab.value = tab.provider;
-                  localStorage.setItem("bk-sidebar-newchat-mode", mode);
-                  localStorage.setItem("bk-agent-provider", tab.provider);
-                  localStorage.setItem("bk-agent-model", model);
-                  persistPtyTabs(ptyTabs.value, id);
-                })}
-                onCloseTab$={$((id: string) => {
-                  stopTerminalSession(id).catch(() => {});
-                  const remaining = ptyTabs.value.filter((t) => t.id !== id);
-                  ptyTabs.value = remaining;
-                  if (remaining.length > 0) {
-                    const next = remaining[remaining.length - 1];
-                    activePtyTabId.value = next.id;
-                    ptySessionId.value = next.id;
-                    const mode = `cli_terminal_${next.cli === "antigravity" ? "antigravity" : next.cli}` as any;
-                    const model = next.model || getDefaultModelForProvider(next.provider);
-                    sidebarNewChatMode.value = mode;
-                    selectedProvider.value = next.provider;
-                    selectedModel.value = model;
-                    providerTab.value = next.provider;
-                    localStorage.setItem("bk-sidebar-newchat-mode", mode);
-                    localStorage.setItem("bk-agent-provider", next.provider);
-                    localStorage.setItem("bk-agent-model", model);
-                    persistPtyTabs(remaining, next.id);
-                  } else {
-                    activePtyTabId.value = "";
-                    ptySessionId.value = "";
-                    sidebarNewChatMode.value = "chat";
-                    localStorage.setItem("bk-sidebar-newchat-mode", "chat");
-                    persistPtyTabs([], "");
-                  }
-                })}
-                onAddTab$={$(() => {
-                  newChatMenuOpen.value = !newChatMenuOpen.value;
-                })}
-              />
-            </div>
-          )}
-
           {/* ── Multi-tab PTY terminal panels (kept mounted in DOM to preserve terminal session state) ── */}
           <div
             class="pty-panels-container"
@@ -2288,6 +2311,10 @@ export default component$(() => {
                       const next = remaining[remaining.length - 1];
                       activePtyTabId.value = next.id;
                       ptySessionId.value = next.id;
+                      currentSessionId.value = next.id;
+                      const sessMatch = sessions.value.find((s) => s.id === next.id);
+                      currentSessionTitle.value = sessMatch?.title || next.label;
+                      setCachedActiveSessionId(next.id);
                       const mode = `cli_terminal_${next.cli === "antigravity" ? "antigravity" : next.cli}` as any;
                       const model = next.model || getDefaultModelForProvider(next.provider);
                       sidebarNewChatMode.value = mode;
@@ -2304,6 +2331,14 @@ export default component$(() => {
                       sidebarNewChatMode.value = "chat";
                       localStorage.setItem("bk-sidebar-newchat-mode", "chat");
                       persistPtyTabs([], "");
+                      const fallback = sessions.value.find((s) => !s.id?.startsWith("pty-") && s.mode !== "pty");
+                      if (fallback) {
+                        void selectSession(fallback.id);
+                      } else {
+                        currentSessionId.value = "";
+                        currentSessionTitle.value = "New Conversation";
+                        setCachedActiveSessionId(null);
+                      }
                     }
                   })}
                 />

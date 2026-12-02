@@ -36,7 +36,14 @@ pub struct AgentRow {
     pub trigger_config: String,
     pub workflow_name: Option<String>,
     pub is_active: bool,
+    pub is_published: bool,
     pub is_archived: bool,
+    pub is_bot: bool,
+    pub memory: Option<String>,
+    pub cms_id: Option<String>,
+    pub cms_slug: Option<String>,
+    pub image_url: Option<String>,
+    pub slug: Option<String>,
     pub total_runs: i64,
     pub total_tokens: i64,
     pub total_cost: f64,
@@ -110,7 +117,7 @@ pub struct AgentNotificationsSummary {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn agent_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentRow, String> {
+pub(crate) fn agent_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentRow, String> {
     Ok(AgentRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -135,18 +142,25 @@ fn agent_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentRow, String> 
         trigger_config: row.get::<String>(20).unwrap_or_else(|_| "{}".into()),
         workflow_name: row.get(21).unwrap_or(None),
         is_active: row.get::<i64>(22).unwrap_or(1) != 0,
-        is_archived: row.get::<i64>(23).unwrap_or(0) != 0,
-        total_runs: row.get::<i64>(24).unwrap_or(0),
-        total_tokens: row.get::<i64>(25).unwrap_or(0),
-        total_cost: row.get::<f64>(26).unwrap_or(0.0),
-        last_run_at: row.get(27).unwrap_or(None),
-        next_run_at: row.get(28).unwrap_or(None),
-        created_at: row.get::<i64>(29).unwrap_or(0),
-        updated_at: row.get::<i64>(30).unwrap_or(0),
+        is_published: row.get::<i64>(23).unwrap_or(0) != 0,
+        is_archived: row.get::<i64>(24).unwrap_or(0) != 0,
+        is_bot: row.get::<i64>(25).unwrap_or(0) != 0,
+        memory: row.get(26).unwrap_or(None),
+        cms_id: row.get(27).unwrap_or(None),
+        cms_slug: row.get(28).unwrap_or(None),
+        image_url: row.get(29).unwrap_or(None),
+        slug: row.get(30).unwrap_or(None),
+        total_runs: row.get::<i64>(31).unwrap_or(0),
+        total_tokens: row.get::<i64>(32).unwrap_or(0),
+        total_cost: row.get::<f64>(33).unwrap_or(0.0),
+        last_run_at: row.get(34).unwrap_or(None),
+        next_run_at: row.get(35).unwrap_or(None),
+        created_at: row.get::<i64>(36).unwrap_or(0),
+        updated_at: row.get::<i64>(37).unwrap_or(0),
     })
 }
 
-fn task_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentTaskRow, String> {
+pub(crate) fn task_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentTaskRow, String> {
     Ok(AgentTaskRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         agent_id: row.get(1).map_err(|e| e.to_string())?,
@@ -177,16 +191,142 @@ fn task_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentTaskRow, Strin
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
-const AGENT_SELECT_COLS: &str = "id, profile_id, name, description, role, domain, mode, provider, \
+pub(crate) const AGENT_SELECT_COLS: &str = "id, profile_id, name, description, role, domain, mode, provider, \
     model, system_prompt, user_prompt, temperature, allowed_tools, approval_mode, max_steps, \
     handoff_targets, flow_steps, trigger_type, schedule_cron, schedule_tz, trigger_config, \
-    workflow_name, is_active, is_archived, total_runs, total_tokens, total_cost, last_run_at, \
-    next_run_at, created_at, updated_at";
+    workflow_name, is_active, COALESCE(is_published, 0), is_archived, COALESCE(is_bot, 0), \
+    memory, cms_id, cms_slug, image_url, slug, total_runs, total_tokens, total_cost, \
+    last_run_at, next_run_at, created_at, updated_at";
+
+/// Formats `AGENT_SELECT_COLS` with a table alias without breaking inner `COALESCE(col, 0)` commas.
+pub(crate) fn agent_select_cols_for_alias(alias: &str) -> String {
+    let mut cols = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0i32;
+    for (idx, ch) in AGENT_SELECT_COLS.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                cols.push(AGENT_SELECT_COLS[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    cols.push(AGENT_SELECT_COLS[start..].trim());
+    cols.into_iter()
+        .map(|col| {
+            if let Some(rest) = col.strip_prefix("COALESCE(") {
+                format!("COALESCE({alias}.{rest}")
+            } else {
+                format!("{alias}.{col}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 const TASK_SELECT_COLS: &str = "id, agent_id, profile_id, parent_task_id, workflow_instance_id, \
     wait_event_type, title, input, output, status, task_type, source_id, provider_used, \
     model_used, tokens_in, tokens_out, cost, is_read, error, started_at, completed_at, \
     next_run_at, created_at, updated_at";
+
+/// Ensures bot & publication columns exist on `agents` and `agent_chat_sessions` for drifted UserDBs.
+/// Runs separate `pragma_table_info` checks and logs any unexpected `ALTER TABLE` error.
+pub(crate) async fn ensure_agents_bot_schema(conn: &crate::db::turso::TursoConn) {
+    let mut existing_agents = std::collections::HashSet::new();
+    let mut agents_pragma_ok = false;
+    match conn
+        .query("SELECT name FROM pragma_table_info('agents')", crate::turso_params![])
+        .await
+    {
+        Ok(mut rows) => {
+            agents_pragma_ok = true;
+            while let Ok(Some(row)) = rows.next().await {
+                if let Ok(col) = row.get::<String>(0) {
+                    existing_agents.insert(col.to_lowercase());
+                }
+            }
+        }
+        Err(e) => {
+            log::warn!("[bots] pragma_table_info('agents') failed: {}", e);
+        }
+    }
+
+    let mut agents_just_recreated = false;
+    if agents_pragma_ok
+        && (existing_agents.is_empty() || crate::db::provision::is_legacy_agents(&existing_agents))
+    {
+        if !existing_agents.is_empty() {
+            if let Err(e) = conn
+                .execute("DROP TABLE IF EXISTS agents", crate::turso_params![])
+                .await
+            {
+                log::warn!("[bots] failed to drop legacy agents table: {}", e);
+            }
+        }
+        for sql in [
+            crate::db::schema::agents::AGENTS_CREATE_SQL,
+            crate::db::schema::agents::AGENTS_IDX_PROFILE_SQL,
+            crate::db::schema::agents::AGENTS_IDX_SCHEDULE_SQL,
+        ] {
+            if let Err(e) = conn.execute(sql, crate::turso_params![]).await {
+                log::warn!("[bots] ensure agents table SQL error: {}", e);
+            } else {
+                agents_just_recreated = true;
+            }
+        }
+    }
+
+    if !agents_just_recreated {
+        let agent_alters: &[(&str, &str)] = &[
+            ("is_bot", "ALTER TABLE agents ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0"),
+            ("is_published", "ALTER TABLE agents ADD COLUMN is_published INTEGER NOT NULL DEFAULT 0"),
+            ("memory", "ALTER TABLE agents ADD COLUMN memory TEXT"),
+            ("cms_id", "ALTER TABLE agents ADD COLUMN cms_id TEXT"),
+            ("cms_slug", "ALTER TABLE agents ADD COLUMN cms_slug TEXT"),
+            ("image_url", "ALTER TABLE agents ADD COLUMN image_url TEXT"),
+            ("slug", "ALTER TABLE agents ADD COLUMN slug TEXT"),
+        ];
+        for (col, sql) in agent_alters {
+            if !existing_agents.contains(*col) {
+                if let Err(e) = conn.execute(sql, crate::turso_params![]).await {
+                    let msg = e.to_string();
+                    if !msg.to_lowercase().contains("duplicate column") {
+                        log::warn!("[bots] ensure column agents.{} error: {}", col, msg);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut has_session_agent_id = false;
+    if let Ok(mut rows) = conn
+        .query("SELECT name FROM pragma_table_info('agent_chat_sessions')", crate::turso_params![])
+        .await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            if let Ok(col) = row.get::<String>(0) {
+                if col.eq_ignore_ascii_case("agent_id") {
+                    has_session_agent_id = true;
+                    break;
+                }
+            }
+        }
+    }
+    if !has_session_agent_id {
+        if let Err(e) = conn
+            .execute("ALTER TABLE agent_chat_sessions ADD COLUMN agent_id TEXT", crate::turso_params![])
+            .await
+        {
+            let msg = e.to_string();
+            if !msg.to_lowercase().contains("duplicate column") {
+                log::warn!("[bots] ensure column agent_chat_sessions.agent_id error: {}", msg);
+            }
+        }
+    }
+}
 
 #[tauri::command]
 pub async fn list_agents(
@@ -197,12 +337,13 @@ pub async fn list_agents(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+    ensure_agents_bot_schema(&conn).await;
     let inc_arch = include_archived.unwrap_or(false);
 
     let mut rows = conn
         .query(
             &format!(
-                "SELECT {} FROM agents WHERE profile_id = ?1 AND (?2 = 1 OR is_archived = 0) ORDER BY name ASC",
+                "SELECT {} FROM agents WHERE profile_id = ?1 AND COALESCE(is_bot, 0) = 0 AND (?2 = 1 OR is_archived = 0) ORDER BY name ASC",
                 AGENT_SELECT_COLS
             ),
             crate::turso_params![profile_id, if inc_arch { 1 } else { 0 }],
@@ -244,10 +385,17 @@ pub async fn create_agent(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+    ensure_agents_bot_schema(&conn).await;
     let id = Uuid::new_v4().to_string();
     let norm_mode = match mode.as_deref() {
         Some("cli") => "cli",
         _ => "chat",
+    };
+    let is_automation = flow_steps.as_ref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+    let initial_active: i64 = if is_automation { 0 } else { 1 };
+    let resolved_tz = match schedule_tz {
+        Some(ref s) if !s.trim().is_empty() => s.trim().to_string(),
+        _ => crate::commands::agents::automations::resolve_profile_timezone(&conn, &profile_id).await,
     };
 
     conn.execute(
@@ -255,7 +403,7 @@ pub async fn create_agent(
           system_prompt, user_prompt, temperature, allowed_tools, approval_mode, max_steps, \
           handoff_targets, flow_steps, trigger_type, schedule_cron, schedule_tz, trigger_config, \
           workflow_name, is_active, is_archived, created_at, updated_at) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0.7,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,1,0,unixepoch(),unixepoch())",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0.7,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,0,unixepoch(),unixepoch())",
         crate::turso_params![
             id.clone(),
             profile_id,
@@ -275,9 +423,10 @@ pub async fn create_agent(
             flow_steps,
             trigger_type.unwrap_or_else(|| "manual".into()),
             schedule_cron,
-            schedule_tz.unwrap_or_else(|| "UTC".into()),
+            resolved_tz,
             trigger_config.unwrap_or_else(|| "{}".into()),
-            workflow_name
+            workflow_name,
+            initial_active
         ],
     )
     .await
@@ -341,6 +490,7 @@ pub async fn create_agent_task(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+    ensure_agents_bot_schema(&conn).await;
     let id = Uuid::new_v4().to_string();
 
     conn.execute(
@@ -371,6 +521,38 @@ pub async fn create_agent_task(
     } else {
         Err("Task insert failed".to_string())
     }
+}
+
+/// Recomputes `agents.total_runs`, `agents.total_tokens`, `agents.total_cost`, and `agents.last_run_at`
+/// across both `agent_tasks` (automations & task runs) and `agent_chat_sessions` (bots chat/CLI/PTY).
+pub(crate) async fn rollup_agent_totals(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    agent_id: &str,
+) {
+    let aid = agent_id.trim();
+    if aid.is_empty() {
+        return;
+    }
+    let _ = conn
+        .execute(
+            "UPDATE agents SET \
+               total_runs = COALESCE((SELECT COUNT(*) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0) \
+                          + COALESCE((SELECT COALESCE(SUM(message_count), 0) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2), 0), \
+               total_tokens = COALESCE((SELECT COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0) \
+                            + COALESCE((SELECT COALESCE(SUM(COALESCE(total_tokens, 0)), 0) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2), 0), \
+               total_cost = COALESCE((SELECT COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0.0) \
+                          + COALESCE((SELECT COALESCE(SUM(COALESCE(total_cost, 0.0)), 0.0) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2), 0.0), \
+               last_run_at = NULLIF(MAX( \
+                 COALESCE(last_run_at, 0), \
+                 COALESCE((SELECT MAX(completed_at) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0), \
+                 COALESCE((SELECT MAX(updated_at) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2 AND message_count > 0), 0) \
+               ), 0), \
+               updated_at = unixepoch() \
+             WHERE profile_id = ?1 AND id = ?2",
+            crate::turso_params![profile_id.to_string(), aid.to_string()],
+        )
+        .await;
 }
 
 #[tauri::command]
@@ -423,21 +605,21 @@ pub async fn update_task_result(
     // Roll up lifetime run/token/cost totals onto the parent agent definition row if present
     let delta_tokens = tokens_in.unwrap_or(0) + tokens_out.unwrap_or(0);
     let delta_cost = cost.unwrap_or(0.0);
-    let delta_runs: i64 = if status == "completed" || status == "failed" { 1 } else { 0 };
-    if delta_runs > 0 || delta_tokens > 0 || delta_cost > 0.0 {
-        let _ = conn
-            .execute(
-                "UPDATE agents SET
-                   total_runs   = total_runs + ?1,
-                   total_tokens = total_tokens + ?2,
-                   total_cost   = total_cost + ?3,
-                   last_run_at  = CASE WHEN ?1 > 0 THEN unixepoch() ELSE last_run_at END,
-                   updated_at   = unixepoch()
-                 WHERE profile_id = ?4
-                   AND id = (SELECT agent_id FROM agent_tasks WHERE id = ?5 LIMIT 1)",
-                crate::turso_params![delta_runs, delta_tokens, delta_cost, profile_id, task_id],
+    if status == "completed" || status == "failed" || delta_tokens > 0 || delta_cost > 0.0 {
+        if let Ok(mut a_rows) = conn
+            .query(
+                "SELECT agent_id FROM agent_tasks WHERE id = ?1 LIMIT 1",
+                crate::turso_params![task_id],
             )
-            .await;
+            .await
+        {
+            if let Ok(Some(a_row)) = a_rows.next().await {
+                if let Ok(aid) = a_row.get::<String>(0) {
+                    rollup_agent_totals(&conn, &profile_id, &aid).await;
+                }
+            }
+        }
+        let _ = crate::commands::agents::analytics::aggregate_agent_analytics(&conn, &profile_id).await;
     }
 
     Ok(())
@@ -721,6 +903,91 @@ pub async fn resolve_agent_approval(
     }
 
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Route Bot inline approvals (`task_type == 'bot_approval'`) and Worker approvals (`automation*`)
+    if let Ok(mut wf_rows) = conn
+        .query(
+            "SELECT agent_id, workflow_instance_id, task_type, input FROM agent_tasks
+             WHERE id = ?1 AND profile_id = ?2 AND status = 'awaiting_approval' LIMIT 1",
+            crate::turso_params![approval_id.clone(), profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(r)) = wf_rows.next().await {
+            let bot_or_agent_id: String = r.get(0).unwrap_or_default();
+            let wf_id: Option<String> = r.get(1).unwrap_or(None);
+            let task_type: Option<String> = r.get(2).unwrap_or(None);
+            let input_raw: String = r.get::<Option<String>>(3).unwrap_or(None).unwrap_or_else(|| "{}".into());
+
+            if task_type.as_deref() == Some("bot_approval") {
+                if !approve {
+                    let err_msg = reason.unwrap_or_else(|| "Rejected by human".into());
+                    conn.execute(
+                        "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                         WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
+                        crate::turso_params![err_msg, approval_id.clone(), profile_id],
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    return Ok(serde_json::json!({ "status": "rejected", "approval_id": approval_id }));
+                }
+
+                let parsed: serde_json::Value = serde_json::from_str(&input_raw).unwrap_or_else(|_| serde_json::json!({}));
+                let tool_name = parsed.get("tool").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_string();
+                let tool_args = parsed.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
+                if tool_name.is_empty() {
+                    return Err("Bot approval payload missing tool name".into());
+                }
+                let ctx = crate::commands::agents::tools::ToolCtx {
+                    user_db: &conn,
+                    profile_id: profile_id.clone(),
+                    agent_user_id: bot_or_agent_id,
+                    agent_name: "Bot".into(),
+                    media_attachment_id: None,
+                    media_attachment_url: None,
+                };
+                return match crate::commands::agents::tools::execute(&tool_name, tool_args, &ctx).await {
+                    Ok(val) => {
+                        let _ = conn.execute(
+                            "UPDATE agent_tasks SET status = 'completed', output = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                             WHERE id = ?2 AND profile_id = ?3",
+                            crate::turso_params![val.to_string(), approval_id.clone(), profile_id],
+                        ).await;
+                        Ok(serde_json::json!({ "status": "approved", "approval_id": approval_id, "result": val }))
+                    }
+                    Err(e) => {
+                        let _ = conn.execute(
+                            "UPDATE agent_tasks SET status = 'failed', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                             WHERE id = ?2 AND profile_id = ?3",
+                            crate::turso_params![e.clone(), approval_id, profile_id],
+                        ).await;
+                        Err(e)
+                    }
+                };
+            }
+
+            let is_automation_approval = matches!(
+                task_type.as_deref(),
+                Some("automation") | Some("automation_approval")
+            );
+            if is_automation_approval {
+                if let Some(instance_id) = wf_id.filter(|s| !s.trim().is_empty()) {
+                    if let Some(worker_res) =
+                        crate::commands::agents::automations::notify_worker_approval(
+                            state.inner(),
+                            &profile_id,
+                            &instance_id,
+                            approve,
+                            reason.clone(),
+                        )
+                        .await?
+                    {
+                        return Ok(worker_res);
+                    }
+                }
+            }
+        }
+    }
 
     // Generic non-CRM agent_tasks approval fallback
     let new_status = if approve { "approved" } else { "rejected" };

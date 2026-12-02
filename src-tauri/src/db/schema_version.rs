@@ -1,3 +1,6 @@
+use crate::db::schema::agents::{
+    AGENTS_CREATE_SQL, AGENTS_IDX_PROFILE_SQL, AGENTS_IDX_SCHEDULE_SQL,
+};
 use crate::db::schema::Migration;
 
 /// Current app-coupled schema version (matches `Cargo.toml` / `tauri.conf.json` version).
@@ -32,6 +35,147 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
                 sql: "ALTER TABLE cms ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1",
             },
             // For future releases (0.0.26, 0.0.27, ...), append a new `VersionMigrations` block.
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.26",
+        migrations: &[
+            Migration {
+                id: "agent_tasks_drop_legacy_v1",
+                table: "agent_tasks",
+                sql: "DROP TABLE IF EXISTS agent_tasks",
+            },
+            Migration {
+                id: "agent_tasks_create_v2",
+                table: "agent_tasks",
+                sql: r#"CREATE TABLE IF NOT EXISTS agent_tasks (
+    id                   TEXT PRIMARY KEY,
+    agent_id             TEXT NOT NULL,
+    profile_id           TEXT NOT NULL,
+    parent_task_id       TEXT,
+    workflow_instance_id TEXT,
+    wait_event_type      TEXT,
+    title                TEXT NOT NULL,
+    input                TEXT,
+    output               TEXT,
+    status               TEXT NOT NULL DEFAULT 'pending',
+    task_type            TEXT,
+    source_id            TEXT,
+    idempotency_key      TEXT,
+    provider_used        TEXT,
+    model_used           TEXT,
+    tokens_in            INTEGER,
+    tokens_out           INTEGER,
+    cost                 REAL NOT NULL DEFAULT 0.0,
+    is_read              INTEGER NOT NULL DEFAULT 0,
+    error                TEXT,
+    started_at           INTEGER,
+    completed_at         INTEGER,
+    next_run_at          INTEGER,
+    created_at           INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at           INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+            },
+            Migration {
+                id: "agent_tasks_idx_profile_status_v2",
+                table: "agent_tasks",
+                sql: "CREATE INDEX IF NOT EXISTS idx_agent_tasks_profile_status ON agent_tasks (profile_id, status, created_at DESC)",
+            },
+            Migration {
+                id: "agent_tasks_idx_agent_v2",
+                table: "agent_tasks",
+                sql: "CREATE INDEX IF NOT EXISTS idx_agent_tasks_agent ON agent_tasks (profile_id, agent_id, status)",
+            },
+            Migration {
+                id: "agent_tasks_idx_unread_v2",
+                table: "agent_tasks",
+                sql: "CREATE INDEX IF NOT EXISTS idx_agent_tasks_unread ON agent_tasks (profile_id, is_read, status, created_at DESC)",
+            },
+            Migration {
+                id: "agent_tasks_idx_wf_instance_v2",
+                table: "agent_tasks",
+                sql: "CREATE INDEX IF NOT EXISTS idx_agent_tasks_wf_instance ON agent_tasks (workflow_instance_id)",
+            },
+            Migration {
+                id: "agent_tasks_idx_parent_v2",
+                table: "agent_tasks",
+                sql: "CREATE INDEX IF NOT EXISTS idx_agent_tasks_parent ON agent_tasks (parent_task_id)",
+            },
+            Migration {
+                id: "agent_tasks_idx_idem_v2",
+                table: "agent_tasks",
+                sql: "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tasks_idem ON agent_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL",
+            },
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.27",
+        migrations: &[
+            Migration {
+                id: "agents_drop_legacy_v1",
+                table: "agents",
+                sql: "DROP TABLE IF EXISTS agents",
+            },
+            Migration {
+                id: "agents_create_v2",
+                table: "agents",
+                sql: AGENTS_CREATE_SQL,
+            },
+            Migration {
+                id: "agents_idx_profile_v2",
+                table: "agents",
+                sql: AGENTS_IDX_PROFILE_SQL,
+            },
+            Migration {
+                id: "agents_idx_schedule_v2",
+                table: "agents",
+                sql: AGENTS_IDX_SCHEDULE_SQL,
+            },
+            Migration {
+                id: "agents_is_bot_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0",
+            },
+            Migration {
+                id: "agents_is_published_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN is_published INTEGER NOT NULL DEFAULT 0",
+            },
+            Migration {
+                id: "agents_memory_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN memory TEXT",
+            },
+            Migration {
+                id: "agents_cms_id_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN cms_id TEXT",
+            },
+            Migration {
+                id: "agents_cms_slug_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN cms_slug TEXT",
+            },
+            Migration {
+                id: "agents_image_url_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN image_url TEXT",
+            },
+            Migration {
+                id: "agents_slug_v1",
+                table: "agents",
+                sql: "ALTER TABLE agents ADD COLUMN slug TEXT",
+            },
+            Migration {
+                id: "agent_chat_sessions_agent_id_v1",
+                table: "agent_chat_sessions",
+                sql: "ALTER TABLE agent_chat_sessions ADD COLUMN agent_id TEXT",
+            },
+            Migration {
+                id: "agents_backfill_is_published_v1",
+                table: "agents",
+                sql: "UPDATE agents SET is_published = 1 WHERE COALESCE(is_bot, 0) = 0 AND is_active = 1 AND mode != 'cli' AND trigger_config LIKE '%\"runner\":\"cloud\"%'",
+            },
         ],
     },
 ];
@@ -168,6 +312,33 @@ mod tests {
         assert!(filter_migrations_for_upgrade(&buckets, Some("0.0.27"), "0.0.25").is_empty());
         // Same version should run nothing
         assert!(filter_migrations_for_upgrade(&buckets, Some("0.0.25"), "0.0.25").is_empty());
+    }
+
+    #[test]
+    fn test_0_0_26_includes_agent_tasks_drop_and_recreate() {
+        let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.25"), "0.0.26")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids.first().copied(), Some("agent_tasks_drop_legacy_v1"));
+        assert_eq!(ids.get(1).copied(), Some("agent_tasks_create_v2"));
+        assert_eq!(ids.len(), 8);
+    }
+
+    #[test]
+    fn test_0_0_27_includes_bots_and_published_columns() {
+        let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.26"), "0.0.27")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids.first().copied(), Some("agents_drop_legacy_v1"));
+        assert_eq!(ids.get(1).copied(), Some("agents_create_v2"));
+        assert_eq!(ids.len(), 13);
+        assert!(ids.contains(&"agents_is_bot_v1"));
+        assert!(ids.contains(&"agents_is_published_v1"));
+        assert!(ids.contains(&"agents_image_url_v1"));
+        assert!(ids.contains(&"agents_slug_v1"));
+        assert!(ids.contains(&"agent_chat_sessions_agent_id_v1"));
     }
 }
 

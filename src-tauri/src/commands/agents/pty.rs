@@ -386,6 +386,20 @@ pub async fn sync_pty_session_stats(
         ],
     ).await;
 
+    if let Ok(mut a_rows) = conn
+        .query(
+            "SELECT agent_id FROM agent_chat_sessions WHERE id = ?1 LIMIT 1",
+            crate::turso_params![session_id.to_string()],
+        )
+        .await
+    {
+        if let Ok(Some(a_row)) = a_rows.next().await {
+            if let Ok(Some(aid)) = a_row.get::<Option<String>>(0) {
+                super::tasks::rollup_agent_totals(&conn, profile_id, &aid).await;
+            }
+        }
+    }
+
     let _ = aggregate_agent_analytics(&conn, profile_id).await;
 
     Ok(())
@@ -470,6 +484,7 @@ pub async fn start_terminal_session(
     rows: u16,
     cols: u16,
     resume_id: Option<String>,
+    agent_id: Option<String>,
 ) -> Result<PtySessionInfo, String> {
     // Idempotent: if session already active return info with buffered history.
     {
@@ -528,16 +543,23 @@ pub async fn start_terminal_session(
         String::new()
     };
 
+    let eff_agent_id = agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+
     // Ensure session entry in agent_chat_sessions table
     if let Some(state) = app.try_state::<Arc<AppState>>() {
         if let Ok(db) = state.require_user_db().await {
             if let Ok(conn) = db.conn() {
                 let _ = conn.execute(
                     "INSERT INTO agent_chat_sessions \
-                     (id, profile_id, title, model, provider, mode, message_count, created_at, updated_at) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, 'pty', 0, strftime('%s','now'), strftime('%s','now')) \
+                     (id, profile_id, agent_id, title, model, provider, mode, message_count, created_at, updated_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pty', 0, strftime('%s','now'), strftime('%s','now')) \
                      ON CONFLICT(id) DO UPDATE SET \
                         mode = 'pty', \
+                        agent_id = COALESCE(agent_chat_sessions.agent_id, excluded.agent_id), \
                         title = COALESCE(agent_chat_sessions.title, excluded.title), \
                         model = COALESCE(agent_chat_sessions.model, excluded.model), \
                         provider = COALESCE(agent_chat_sessions.provider, excluded.provider), \
@@ -545,6 +567,7 @@ pub async fn start_terminal_session(
                     crate::turso_params![
                         session_id.clone(),
                         eff_profile_id.clone(),
+                        eff_agent_id.clone(),
                         default_title.clone(),
                         model_name.clone(),
                         provider.clone(),

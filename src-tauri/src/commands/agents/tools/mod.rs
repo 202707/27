@@ -21,6 +21,7 @@
 //   - content: blog_post_create, content_list, content_get, content_update
 //   - helpers: common DB lookup, item/vendor resolution, warehouse resolution
 
+pub mod automations;
 pub mod content;
 pub mod crm;
 pub mod domains;
@@ -1569,7 +1570,113 @@ pub fn registry() -> Vec<ToolSpec> {
                 "required": ["account_id", "name", "message_text"]
             }),
         },
+        ToolSpec {
+            name: "automation_list",
+            domain: "automation",
+            description: "List Cloud Automations configured for this business profile (read-only).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "active_only": { "type": "boolean" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "automation_get",
+            domain: "automation",
+            description: "Fetch full details and flow_steps for one Cloud Automation by id (redacts webhook tokens).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "automation_runs",
+            domain: "automation",
+            description: "List recent execution runs and step logs from agent_tasks for a Cloud Automation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "agent_id": { "type": "string" },
+                    "limit": { "type": "integer" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "automation_create",
+            domain: "automation",
+            description: "Create a new Cloud Automation draft (ALWAYS created inactive is_active=0 for human review & activation in the BusinessKit app). For recurring or scheduled work, call automation_create; do not schedule this yourself.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "domain": { "type": "string" },
+                    "trigger_type": { "type": "string", "enum": ["manual", "cron", "schedule", "event"] },
+                    "schedule_cron": { "type": "string" },
+                    "schedule_tz": { "type": "string" },
+                    "trigger_config": { "type": "object" },
+                    "approval_mode": { "type": "string", "enum": ["ask", "always_ask", "auto"] },
+                    "flow_steps": { "type": "array", "items": { "type": "object" } },
+                    "idempotency_key": { "type": "string" }
+                },
+                "required": ["name", "flow_steps"]
+            }),
+        },
+        ToolSpec {
+            name: "automation_update",
+            domain: "automation",
+            description: "Update an inactive/paused Cloud Automation draft only (is_active=0).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "trigger_type": { "type": "string", "enum": ["manual", "cron", "schedule", "event"] },
+                    "schedule_cron": { "type": "string" },
+                    "schedule_tz": { "type": "string" },
+                    "trigger_config": { "type": "object" },
+                    "approval_mode": { "type": "string", "enum": ["ask", "always_ask", "auto"] },
+                    "flow_steps": { "type": "array", "items": { "type": "object" } }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "automation_run_now",
+            domain: "automation",
+            description: "Queue a manual test run (manual-<uuid>) for an automation (capped at 30/hour).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "trigger_payload": { "type": "object" }
+                },
+                "required": ["id"]
+            }),
+        },
     ]
+}
+
+/// App-only tool spec injected exclusively for active in-app bots (`is_bot = 1`).
+/// Kept outside `registry()` so Worker MCP and external CLI MCP servers never expose it.
+pub fn bot_memory_update_spec() -> ToolSpec {
+    ToolSpec {
+        name: "bot_memory_update",
+        domain: "system",
+        description: "Replace this bot's persistent markdown memory (max 4,000 chars). Only available to in-app bots (is_bot=1) for stable preferences, decisions, and recurring context.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "memory": { "type": "string" }
+            },
+            "required": ["memory"]
+        }),
+    }
 }
 
 /// Fast-Path Resolver for explicit slash commands.
@@ -1771,6 +1878,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
         ("domains", "Domain portfolio management, RDAP status, expiry tracking, and renewal reminders"),
         ("inbox", "Unified inbox — thread triage, labelling, reply drafting, scheduling, and archiving"),
         ("social", "Social media accounts, content repurposing, draft composer, inbox conversations, and analytics"),
+        ("automation", "Cloud automations — draft/inspect workflows, check run logs, and queue test runs"),
         ("system", "Platform introspection and agent system utilities"),
     ];
 
@@ -1903,10 +2011,17 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "social_tool_analyze_competitor" => social::social_tool_analyze_competitor(args, ctx).await,
         "social_tool_list_sequences" => social::social_tool_list_sequences(args, ctx).await,
         "social_tool_draft_broadcast" => social::social_tool_draft_broadcast(args, ctx).await,
+        "automation_list" => automations::automation_list(args, ctx).await,
+        "automation_get" => automations::automation_get(args, ctx).await,
+        "automation_runs" => automations::automation_runs(args, ctx).await,
+        "automation_create" => automations::automation_create(args, ctx).await,
+        "automation_update" => automations::automation_update(args, ctx).await,
+        "automation_run_now" => automations::automation_run_now(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
         }
+        "bot_memory_update" => Err("bot_memory_update is restricted to in-app bots (is_bot=1)".into()),
         other => Err(format!("Unknown tool: {other}")),
     }
 }
@@ -1922,8 +2037,11 @@ mod tests {
     #[test]
     fn test_registry_contains_all_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 94);
+        assert_eq!(tools.len(), 100);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
+        assert!(names.contains(&"automation_create"));
+        assert!(names.contains(&"automation_list"));
+        assert!(names.contains(&"automation_run_now"));
         assert!(names.contains(&"social_tool_list_accounts"));
         assert!(names.contains(&"social_tool_create_post_draft"));
         assert!(names.contains(&"social_tool_repurpose"));
@@ -2057,7 +2175,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 94);
+        assert_eq!(summary["total_tools"], 100);
         assert!(summary["domains"].is_array());
     }
 
@@ -2164,5 +2282,53 @@ mod tests {
         // 3. Unknown tool correctly returns error
         let err_res = execute("non_existent_tool", json!({}), &ctx).await;
         assert!(err_res.is_err());
+    }
+
+    #[test]
+    fn test_registry_parity_with_agent_tools_json() {
+        let raw = include_str!("../../../../../businesskit-agent/tools.json");
+        let parsed: serde_json::Value = serde_json::from_str(raw).expect("valid tools.json");
+        let ts_tools = parsed["tools"].as_array().expect("tools array");
+        let mut ts_map = std::collections::BTreeMap::new();
+        for t in ts_tools {
+            if let Some(name) = t["name"].as_str() {
+                ts_map.insert(name.to_string(), t);
+            }
+        }
+
+        let rs_tools = registry();
+        let mut rs_names = std::collections::BTreeSet::new();
+        for rt in &rs_tools {
+            rs_names.insert(rt.name.to_string());
+            let ts = ts_map
+                .get(rt.name)
+                .unwrap_or_else(|| panic!("Rust tool '{}' missing in businesskit-agent/tools.json", rt.name));
+            assert_eq!(
+                ts["domain"].as_str(),
+                Some(rt.domain),
+                "Domain mismatch for '{}'",
+                rt.name
+            );
+            let ts_req: std::collections::BTreeSet<&str> = ts["input_schema"]["required"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+                .unwrap_or_default();
+            let rs_req: std::collections::BTreeSet<&str> = rt.input_schema["required"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+                .unwrap_or_default();
+            assert_eq!(ts_req, rs_req, "Required fields mismatch for '{}'", rt.name);
+        }
+
+        for ts_name in ts_map.keys() {
+            if ts_name == "profile_list" || ts_name == "profile_switch" || ts_name == "bot_memory_update" {
+                continue;
+            }
+            assert!(
+                rs_names.contains(ts_name),
+                "TS tool '{}' missing from Rust tools::registry()",
+                ts_name
+            );
+        }
     }
 }

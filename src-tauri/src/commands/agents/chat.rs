@@ -69,6 +69,7 @@ pub struct ChatSession {
     pub profile_id: String,
     pub user_id: Option<String>,
     pub staff_id: Option<String>,
+    pub agent_id: Option<String>,
     pub title: String,
     pub model: Option<String>,
     pub provider: Option<String>,
@@ -151,7 +152,7 @@ enum ResolvedProvider {
     },
 }
 
-async fn get_connection_secret(
+pub(crate) async fn get_connection_secret(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     services: &[&str],
@@ -1042,12 +1043,14 @@ pub async fn start_chat_session(
     provider: Option<String>,
     domain: Option<String>,
     mode: Option<String>,
+    agent_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+    super::tasks::ensure_agents_bot_schema(&conn).await;
 
     let session_id = format!("sess_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let session_title = title.unwrap_or_else(|| "New Conversation".to_string());
@@ -1107,12 +1110,18 @@ pub async fn start_chat_session(
         "hosted".to_string()
     };
 
-    // Reuse existing 0-message draft session if available for this profile and SAME mode
-    // (Never reuse PTY sessions as normal chat or CLI sessions)
+    let norm_agent_id = agent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+
+    // Reuse existing 0-message draft session if available for this profile, SAME mode, and SAME agent_id
+    // (Never reuse PTY sessions or another bot's session)
     if let Ok(mut check_rows) = conn
         .query(
-            "SELECT id, domain FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 AND mode = ?2 AND id NOT LIKE 'pty-%' ORDER BY updated_at DESC LIMIT 1",
-            crate::turso_params![profile_id.clone(), eff_mode.clone()],
+            "SELECT id, domain FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 AND mode = ?2 AND COALESCE(agent_id, '') = COALESCE(?3, '') AND id NOT LIKE 'pty-%' ORDER BY updated_at DESC LIMIT 1",
+            crate::turso_params![profile_id.clone(), eff_mode.clone(), norm_agent_id.clone()],
         )
         .await
     {
@@ -1131,6 +1140,7 @@ pub async fn start_chat_session(
                     profile_id,
                     user_id: eff_user_id,
                     staff_id: eff_staff_id,
+                    agent_id: norm_agent_id,
                     title: session_title,
                     model,
                     provider,
@@ -1158,13 +1168,14 @@ pub async fn start_chat_session(
     }
 
     conn.execute(
-        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, mode, domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, reasoning_tokens, prompt_cost, completion_cost, reasoning_cost, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
+        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, agent_id, title, model, provider, mode, domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, reasoning_tokens, prompt_cost, completion_cost, reasoning_cost, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
         crate::turso_params![
             session_id.clone(),
             profile_id.clone(),
             eff_user_id.clone(),
             eff_staff_id.clone(),
+            norm_agent_id.clone(),
             session_title.clone(),
             model.clone(),
             provider.clone(),
@@ -1180,6 +1191,7 @@ pub async fn start_chat_session(
         profile_id,
         user_id: eff_user_id,
         staff_id: eff_staff_id,
+        agent_id: norm_agent_id,
         title: session_title,
         model,
         provider,
@@ -1246,8 +1258,8 @@ pub async fn list_chat_sessions(
 
     let mut rows = conn
         .query(
-            "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, COALESCE(reasoning_tokens, 0), COALESCE(prompt_cost, 0.0), COALESCE(completion_cost, 0.0), COALESCE(reasoning_cost, 0.0), total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
-             FROM agent_chat_sessions WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND (message_count > 0 OR is_pinned = 1 OR is_saved = 1 OR mode = 'pty' OR id LIKE 'pty-%' OR EXISTS (SELECT 1 FROM agent_chat_messages WHERE session_id = agent_chat_sessions.id)) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
+            "SELECT id, profile_id, user_id, staff_id, agent_id, title, model, provider, COALESCE(mode, 'hosted'), domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, COALESCE(reasoning_tokens, 0), COALESCE(prompt_cost, 0.0), COALESCE(completion_cost, 0.0), COALESCE(reasoning_cost, 0.0), total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
+             FROM agent_chat_sessions WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND agent_id IS NULL AND (message_count > 0 OR is_pinned = 1 OR is_saved = 1 OR mode = 'pty' OR id LIKE 'pty-%' OR EXISTS (SELECT 1 FROM agent_chat_messages WHERE session_id = agent_chat_sessions.id)) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
             crate::turso_params![profile_id],
         )
         .await
@@ -1260,27 +1272,28 @@ pub async fn list_chat_sessions(
             profile_id: row.get(1).map_err(|e| e.to_string())?,
             user_id: row.get(2).unwrap_or(None),
             staff_id: row.get(3).unwrap_or(None),
-            title: row.get(4).unwrap_or_else(|_| "Conversation".into()),
-            model: row.get(5).unwrap_or(None),
-            provider: row.get(6).unwrap_or(None),
-            mode: row.get(7).unwrap_or(Some("hosted".into())),
-            domain: row.get(8).unwrap_or(None),
-            cli_resume_ref: row.get(9).unwrap_or(None),
-            total_tokens: row.get::<i64>(10).unwrap_or(0),
-            prompt_tokens: row.get::<i64>(11).unwrap_or(0),
-            completion_tokens: row.get::<i64>(12).unwrap_or(0),
-            reasoning_tokens: row.get::<i64>(13).unwrap_or(0),
-            prompt_cost: row.get::<f64>(14).unwrap_or(0.0),
-            completion_cost: row.get::<f64>(15).unwrap_or(0.0),
-            reasoning_cost: row.get::<f64>(16).unwrap_or(0.0),
-            total_cost: row.get::<f64>(17).unwrap_or(0.0),
-            message_count: row.get::<i64>(18).unwrap_or(0),
-            tool_call_count: row.get::<i64>(19).unwrap_or(0),
-            last_message_preview: row.get(20).unwrap_or(None),
-            is_pinned: row.get::<i64>(21).unwrap_or(0) == 1,
-            is_saved: row.get::<i64>(22).unwrap_or(0) == 1,
-            created_at: row.get::<i64>(23).unwrap_or(0),
-            updated_at: row.get::<i64>(24).unwrap_or(0),
+            agent_id: row.get(4).unwrap_or(None),
+            title: row.get(5).unwrap_or_else(|_| "Conversation".into()),
+            model: row.get(6).unwrap_or(None),
+            provider: row.get(7).unwrap_or(None),
+            mode: row.get(8).unwrap_or(Some("hosted".into())),
+            domain: row.get(9).unwrap_or(None),
+            cli_resume_ref: row.get(10).unwrap_or(None),
+            total_tokens: row.get::<i64>(11).unwrap_or(0),
+            prompt_tokens: row.get::<i64>(12).unwrap_or(0),
+            completion_tokens: row.get::<i64>(13).unwrap_or(0),
+            reasoning_tokens: row.get::<i64>(14).unwrap_or(0),
+            prompt_cost: row.get::<f64>(15).unwrap_or(0.0),
+            completion_cost: row.get::<f64>(16).unwrap_or(0.0),
+            reasoning_cost: row.get::<f64>(17).unwrap_or(0.0),
+            total_cost: row.get::<f64>(18).unwrap_or(0.0),
+            message_count: row.get::<i64>(19).unwrap_or(0),
+            tool_call_count: row.get::<i64>(20).unwrap_or(0),
+            last_message_preview: row.get(21).unwrap_or(None),
+            is_pinned: row.get::<i64>(22).unwrap_or(0) == 1,
+            is_saved: row.get::<i64>(23).unwrap_or(0) == 1,
+            created_at: row.get::<i64>(24).unwrap_or(0),
+            updated_at: row.get::<i64>(25).unwrap_or(0),
         });
     }
 
@@ -1454,13 +1467,15 @@ pub async fn send_chat_message(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Check if CLI provider (e.g. cli:claude, cli:codex) and read session's stored domain
+    // 1. Check if CLI provider (e.g. cli:claude, cli:codex) and read session's stored domain & agent_id
+    super::tasks::ensure_agents_bot_schema(&conn).await;
     let mut eff_provider = provider.clone().unwrap_or_default().trim().to_lowercase();
     let mut session_domain: Option<String> = None;
+    let mut session_agent_id: Option<String> = None;
 
     if let Ok(mut s_rows) = conn
         .query(
-            "SELECT provider, domain FROM agent_chat_sessions WHERE id = ?1",
+            "SELECT provider, domain, agent_id FROM agent_chat_sessions WHERE id = ?1",
             crate::turso_params![session_id.clone()],
         )
         .await
@@ -1472,8 +1487,17 @@ pub async fn send_chat_message(
                 }
             }
             session_domain = s_row.get(1).unwrap_or(None);
+            session_agent_id = s_row.get(2).unwrap_or(None);
         }
     }
+
+    let active_bot = if let Some(ref aid) = session_agent_id {
+        super::bots::resolve_bot_for_chat(&conn, &profile_id, aid)
+            .await
+            .unwrap_or(None)
+    } else {
+        None
+    };
 
     // Tier 3 Server-Side Source of Truth:
     // Look up domain directly from stored agent_chat_sessions record.
@@ -1556,6 +1580,7 @@ pub async fn send_chat_message(
             reasoning_effort.as_deref(),
             eff_domain.as_deref(),
             source_command_id.as_deref(),
+            active_bot.as_ref(),
             &app,
             &state,
             &cancel_flag,
@@ -1575,7 +1600,7 @@ pub async fn send_chat_message(
     .await?;
 
     // 3. Build system prompt & load message history
-    let system_prompt = build_system_prompt_with_command(
+    let mut system_prompt = build_system_prompt_with_command(
         &conn,
         &profile_id,
         eff_domain.as_deref(),
@@ -1583,6 +1608,10 @@ pub async fn send_chat_message(
         source_command_id.as_deref(),
     )
     .await;
+    if let Some(ref bot) = active_bot {
+        system_prompt.push_str("\n\n");
+        system_prompt.push_str(&super::bots::build_bot_prompt_section(bot));
+    }
 
     // 3b. If an attachment is provided, upload it to configured storage (Webflow priority 1, R2 priority 2)
     let mut uploaded_media_info: Option<crate::commands::media::MediaRow> = None;
@@ -1722,37 +1751,48 @@ pub async fn send_chat_message(
     // Tier 2 (Fast-path Slash Command): If message matches an explicit slash command (/add-inventory-from-invoice),
     // pass ONLY the 1 exact tool needed.
     // Tier 3 (Domain Scoping): Otherwise, filter tools by session's stored domain (eff_domain).
-    let active_tools = if let Some(ref cmd_id) = source_command_id {
-        let req_tools = super::commands::get_command_required_tools(&conn, &profile_id, cmd_id)
-            .await
-            .unwrap_or_default();
-        if !req_tools.is_empty() {
-            let tool_refs: Vec<&str> = req_tools.iter().map(|s| s.as_str()).collect();
-            tools::registry_for_tools(&tool_refs)
+    let active_tools = {
+        let base_tools = if let Some(ref cmd_id) = source_command_id {
+            let req_tools = super::commands::get_command_required_tools(&conn, &profile_id, cmd_id)
+                .await
+                .unwrap_or_default();
+            if !req_tools.is_empty() {
+                let tool_refs: Vec<&str> = req_tools.iter().map(|s| s.as_str()).collect();
+                tools::registry_for_tools(&tool_refs)
+            } else if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
+                cmd_tools
+            } else {
+                tools::registry_for_domain(eff_domain.as_deref())
+            }
         } else if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
             cmd_tools
+        } else if let Some(slash_tok) = message
+            .trim()
+            .split_whitespace()
+            .next()
+            .filter(|s| s.starts_with('/') && s.len() > 1)
+        {
+            let req_tools = super::commands::get_command_required_tools(&conn, &profile_id, slash_tok)
+                .await
+                .unwrap_or_default();
+            if !req_tools.is_empty() {
+                let tool_refs: Vec<&str> = req_tools.iter().map(|s| s.as_str()).collect();
+                tools::registry_for_tools(&tool_refs)
+            } else {
+                tools::registry_for_domain(eff_domain.as_deref())
+            }
         } else {
             tools::registry_for_domain(eff_domain.as_deref())
-        }
-    } else if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
-        cmd_tools
-    } else if let Some(slash_tok) = message
-        .trim()
-        .split_whitespace()
-        .next()
-        .filter(|s| s.starts_with('/') && s.len() > 1)
-    {
-        let req_tools = super::commands::get_command_required_tools(&conn, &profile_id, slash_tok)
-            .await
-            .unwrap_or_default();
-        if !req_tools.is_empty() {
-            let tool_refs: Vec<&str> = req_tools.iter().map(|s| s.as_str()).collect();
-            tools::registry_for_tools(&tool_refs)
+        };
+
+        if let Some(ref bot) = active_bot {
+            super::bots::filter_tools_for_bot(bot, base_tools)
         } else {
-            tools::registry_for_domain(eff_domain.as_deref())
+            base_tools
+                .into_iter()
+                .filter(|t| t.name != "bot_memory_update")
+                .collect()
         }
-    } else {
-        tools::registry_for_domain(eff_domain.as_deref())
     };
 
     let cancel_flag = state.chat_cancels.register(&request_id).await;
@@ -1964,7 +2004,31 @@ pub async fn send_chat_message(
                 },
             );
 
-            let exec_res = tools::execute(&tool_use.name, tool_use.input.clone(), &ctx).await;
+            let exec_res = if tool_use.name == "bot_memory_update" {
+                super::bots::execute_bot_memory_update(
+                    &conn,
+                    &profile_id,
+                    active_bot.as_ref().map(|b| b.id.as_str()),
+                    &tool_use.input,
+                )
+                .await
+            } else if let Some(ref bot) = active_bot {
+                if super::bots::requires_bot_approval(&bot.approval_mode, &tool_use.name) {
+                    super::bots::queue_bot_approval_task(
+                        &conn,
+                        &profile_id,
+                        bot,
+                        &session_id,
+                        &tool_use.name,
+                        &tool_use.input,
+                    )
+                    .await
+                } else {
+                    tools::execute(&tool_use.name, tool_use.input.clone(), &ctx).await
+                }
+            } else {
+                tools::execute(&tool_use.name, tool_use.input.clone(), &ctx).await
+            };
 
             match exec_res {
                 Ok(val) => {
@@ -1987,19 +2051,22 @@ pub async fn send_chat_message(
                         "result": val.clone()
                     }));
 
+                    let llm_tool_content =
+                        super::bots::wrap_untrusted_tool_output_if_needed(&tool_use.name, &val);
+
                     match &resolved_provider {
                         ResolvedProvider::Anthropic { .. } => {
                             anthropic_tool_result_blocks.push(json!({
                                 "type": "tool_result",
                                 "tool_use_id": tool_use.id,
-                                "content": val.to_string()
+                                "content": llm_tool_content
                             }));
                         }
                         ResolvedProvider::OpenAICompatible { .. } => {
                             conversation_messages.push(json!({
                                 "role": "tool",
                                 "tool_call_id": tool_use.id,
-                                "content": val.to_string()
+                                "content": llm_tool_content
                             }));
                         }
                     }
@@ -2140,6 +2207,10 @@ pub async fn send_chat_message(
             reasoning_cost,
         ],
     ).await;
+
+    if let Some(ref bot) = active_bot {
+        super::tasks::rollup_agent_totals(&conn, &profile_id, &bot.id).await;
+    }
 
     // Aggregate into agent_analytics
     let _ = aggregate_agent_analytics(&conn, &profile_id).await;

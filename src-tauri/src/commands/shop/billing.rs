@@ -1058,6 +1058,40 @@ pub async fn shop_create_invoice(
         }
     }
 
+    let trigger_profile_id = profile_id.clone();
+    let trigger_doc_id = doc_id.clone();
+    let trigger_doc_number = doc_number.clone();
+    let trigger_status = final_status.to_string();
+    let trigger_customer_id = data.customer_id.clone();
+    let trigger_item_ids: Vec<String> = data
+        .lines
+        .iter()
+        .map(|l| l.item_id.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+
+    if trigger_status != "draft" {
+        crate::commands::agents::automations::spawn_event_trigger(
+            state.inner().clone(),
+            trigger_profile_id.clone(),
+            "invoice_created",
+            serde_json::json!({
+                "invoice_id": trigger_doc_id,
+                "doc_number": trigger_doc_number,
+                "status": trigger_status,
+                "customer_id": trigger_customer_id,
+                "grand_total": grand_total,
+                "amount_due": amount_due_init,
+            }),
+        );
+        crate::commands::agents::automations::spawn_low_stock_check(
+            state.inner().clone(),
+            trigger_profile_id,
+            trigger_item_ids,
+        );
+    }
+
     let invoice = Invoice {
         id: doc_id,
         profile_id,

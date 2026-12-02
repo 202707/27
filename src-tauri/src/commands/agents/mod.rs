@@ -1,4 +1,6 @@
 pub mod analytics;
+pub mod automations;
+pub mod bots;
 pub mod brand;
 pub mod chat;
 pub mod cli;
@@ -15,6 +17,8 @@ pub mod pty;
 
 // Re-export all commands and types
 pub use analytics::*;
+pub use automations::*;
+pub use bots::*;
 pub use brand::*;
 pub use chat::*;
 pub use cli::*;

@@ -2171,6 +2171,7 @@ export interface ChatSession {
   profile_id: string;
   user_id?: string | null;
   staff_id?: string | null;
+  agent_id?: string | null;
   title: string;
   model?: string | null;
   provider?: string | null;
@@ -2933,4 +2934,230 @@ export interface SocialBroadcastRow {
   segmentConfig: string | null;
   createdAt: number;
   updatedAt: number;
+}
+
+// ── Cloud Automations (P1) Types ─────────────────────────────────────────────
+
+export type AutomationTriggerType = "manual" | "cron" | "schedule" | "event" | "webhook";
+
+export type AutomationApprovalMode = "auto" | "ask" | "always_ask";
+
+export type FlowStepType = "action" | "ai" | "filter" | "delay" | "approval_gate" | "branch";
+
+export interface FlowStep {
+  id: string;
+  type: FlowStepType;
+  label?: string;
+  // type === "action"
+  action?: string;
+  args?: Record<string, any>;
+  // type === "ai"
+  prompt?: string;
+  provider?: string;
+  model?: string;
+  allowedTools?: string[];
+  outputSchema?: Record<string, any>;
+  // type === "filter" | "branch"
+  condition?: string;
+  field?: string;
+  op?: "eq" | "neq" | "contains" | "gt" | "lt" | "exists";
+  value?: any;
+  // type === "branch"
+  thenSteps?: FlowStep[];
+  elseSteps?: FlowStep[];
+  // type === "delay"
+  duration?: string;
+  // type === "approval_gate"
+  reason?: string;
+}
+
+export interface AutomationCfStatus {
+  cloudflareConnected: boolean;
+  cfAccountId: string | null;
+  workerDeployed: boolean;
+  workerUrl: string | null;
+  workerName: string | null;
+  profileTimezone: string;
+  connectedAiProviders: string[];
+  syncedAiProviders: string[];
+}
+
+export interface AutomationAgentRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  description: string | null;
+  role: string | null;
+  domain: string | null;
+  mode: string;
+  provider: string | null;
+  model: string | null;
+  system_prompt: string | null;
+  user_prompt: string | null;
+  temperature: number | null;
+  allowed_tools: string | null;
+  approval_mode: string;
+  max_steps: number | null;
+  handoff_targets: string | null;
+  flow_steps: string | null;
+  trigger_type: string | null;
+  schedule_cron: string | null;
+  schedule_tz: string | null;
+  trigger_config: string | null;
+  workflow_name: string | null;
+  is_active: number | boolean;
+  is_published?: number | boolean;
+  is_archived: number | boolean;
+  is_bot?: number | boolean;
+  memory?: string | null;
+  cms_id?: string | null;
+  cms_slug?: string | null;
+  image_url?: string | null;
+  slug?: string | null;
+  total_runs: number;
+  total_tokens: number;
+  total_cost: number;
+  last_run_at: number | null;
+  next_run_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface AutomationRunRow {
+  id: string;
+  agent_id: string;
+  profile_id: string;
+  parent_task_id: string | null;
+  workflow_instance_id: string | null;
+  wait_event_type: string | null;
+  title: string;
+  input: string | null;
+  output: string | null;
+  status: string;
+  task_type: string | null;
+  source_id: string | null;
+  provider_used: string | null;
+  model_used: string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost: number | null;
+  is_read: number | null;
+  error: string | null;
+  started_at: number | null;
+  completed_at: number | null;
+  next_run_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface AutomationStepLog {
+  stepId?: string;
+  stepType?: string;
+  action?: string;
+  status?: string;
+  output?: any;
+  error?: string;
+}
+
+export interface CreateAutomationInput {
+  name: string;
+  description?: string | null;
+  domain?: string | null;
+  approvalMode?: string | null;
+  flowSteps?: string | null;
+  triggerType?: string | null;
+  scheduleCron?: string | null;
+  scheduleTz?: string | null;
+  triggerConfig?: string | null;
+  allowedTools?: string | null;
+  systemPrompt?: string | null;
+  userPrompt?: string | null;
+  provider?: string | null;
+  model?: string | null;
+}
+
+export interface UpdateAutomationInput {
+  id: string;
+  name?: string | null;
+  description?: string | null;
+  domain?: string | null;
+  approvalMode?: string | null;
+  flowSteps?: string | null;
+  clearFlowSteps?: boolean | null;
+  triggerType?: string | null;
+  scheduleCron?: string | null;
+  scheduleTz?: string | null;
+  triggerConfig?: string | null;
+  allowedTools?: string | null;
+  systemPrompt?: string | null;
+  userPrompt?: string | null;
+  provider?: string | null;
+  model?: string | null;
+}
+
+export interface DescribedAutomationDraft {
+  name: string;
+  description?: string;
+  domain?: string;
+  triggerType: AutomationTriggerType;
+  scheduleCron?: string | null;
+  eventName?: string | null;
+  approvalMode?: AutomationApprovalMode;
+  steps: FlowStep[];
+}
+
+export interface AutomationTriggerResult {
+  ok: boolean;
+  instanceId?: string;
+  taskId?: string;
+  profileId?: string;
+  status?: string;
+}
+
+export interface BotRow extends AutomationAgentRow {
+  last_session_id?: string | null;
+  last_message_preview?: string | null;
+  last_session_at?: number | null;
+  pending_approvals: number;
+  sessions_count: number;
+}
+
+export interface CreateBotInput {
+  name: string;
+  slug?: string | null;
+  description?: string | null;
+  role?: string | null;
+  domain?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  systemPrompt?: string | null;
+  allowedTools?: string | null;
+  approvalMode?: string | null;
+  cmsId?: string | null;
+  cmsSlug?: string | null;
+  imageUrl?: string | null;
+  memory?: string | null;
+  isActive?: boolean | null;
+}
+
+export interface UpdateBotInput {
+  id: string;
+  name?: string | null;
+  slug?: string | null;
+  description?: string | null;
+  role?: string | null;
+  domain?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  systemPrompt?: string | null;
+  allowedTools?: string | null;
+  approvalMode?: string | null;
+  cmsId?: string | null;
+  cmsSlug?: string | null;
+  clearCms?: boolean | null;
+  imageUrl?: string | null;
+  clearImage?: boolean | null;
+  memory?: string | null;
+  clearMemory?: boolean | null;
+  isActive?: boolean | null;
 }

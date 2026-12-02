@@ -12,6 +12,7 @@ import {
   LuShare2,
   LuDatabase,
   LuMessageSquare,
+  LuZap,
 } from "@qwikest/icons/lucide";
 import type { AgentCommand, CmsRow } from "~/lib/types";
 
@@ -25,7 +26,7 @@ export interface DomainOption {
  * Default always-available agent domains.
  * The rest are on-demand only if installed in installedApps.
  */
-export const DEFAULT_AGENT_DOMAINS = ["system", "crm", "content", "pages"];
+export const DEFAULT_AGENT_DOMAINS = ["system", "crm", "content", "pages", "automation"];
 
 export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "all", name: "All Domains", shortName: "All" },
@@ -33,6 +34,7 @@ export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
   { id: "content", name: "Blog, Docs & Guides", shortName: "Content" },
   { id: "pages", name: "Website & Pages", shortName: "Pages" },
+  { id: "automation", name: "Automations & Flows", shortName: "Automations" },
   // On-demand installable app domains
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "domains", name: "Domains & SSL", shortName: "Domains" },
@@ -81,6 +83,8 @@ export const getDomainIcon = (id: string) => {
       return LuMessageSquare;
     case "chat":
       return LuMessageSquare;
+    case "automation":
+      return LuZap;
     default:
       return LuLayers;
   }
@@ -161,6 +165,13 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_inbox_otp", cmd: "/otp", name: "Extract OTP Code", desc: "Find latest verification codes or login links in inbox", iconType: "sparkles", requiredTools: ["inbox_tool_search_threads", "inbox_tool_extract_verification_code"] },
     { id: "cmd_inbox_rules", cmd: "/inbox-rules", name: "Manage Inbox Rules", desc: "Inspect or create plain-English triage & address rules", iconType: "sparkles", requiredTools: ["inbox_tool_list_rules", "inbox_tool_create_rule"] },
   ],
+  automation: [
+    { id: "cmd_automation_list", cmd: "/automations", name: "List Automations", desc: "List cloud automations, schedules, statuses, and runs", iconType: "sparkles", requiredTools: ["automation_list"] },
+    { id: "cmd_automation_create", cmd: "/create-automation", name: "Create Automation", desc: "Draft an inactive cloud workflow or AI loop from a prompt", iconType: "sparkles", requiredTools: ["automation_create", "system_get_capabilities"] },
+    { id: "cmd_automation_update", cmd: "/update-automation", name: "Update Automation", desc: "Modify steps, schedule, or approval policy safely", iconType: "sparkles", requiredTools: ["automation_list", "automation_get", "automation_update"] },
+    { id: "cmd_automation_test", cmd: "/test-automation", name: "Test Run Automation", desc: "Queue an immediate test run and inspect logs", iconType: "sparkles", requiredTools: ["automation_list", "automation_run_now", "automation_runs"] },
+    { id: "cmd_automation_runs", cmd: "/automation-runs", name: "Automation Run Logs", desc: "Inspect recent runs, approvals, and token cost", iconType: "sparkles", requiredTools: ["automation_list", "automation_get", "automation_runs"] },
+  ],
 };
 
 export interface SlashCommandItem {
@@ -179,6 +190,7 @@ export const SLASH_CATEGORIES: { id: string; name: string }[] = [
   { id: "crm", name: "CRM" },
   { id: "content", name: "Content" },
   { id: "pages", name: "Pages" },
+  { id: "automation", name: "Automations" },
   { id: "social", name: "Social" },
   { id: "inbox", name: "Inbox" },
   { id: "shop", name: "Shop" },
@@ -535,6 +547,48 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     category: "inbox",
     requiredTools: ["inbox_tool_list_rules", "inbox_tool_create_rule"],
   },
+
+  // ── Cloud Automations Domain (Default) ──
+  {
+    id: "cmd_automation_list",
+    slash: "/automations",
+    name: "List Automations",
+    desc: "List cloud automations, schedules, active state, and recent run stats",
+    category: "automation",
+    requiredTools: ["automation_list"],
+  },
+  {
+    id: "cmd_automation_create",
+    slash: "/create-automation",
+    name: "Create Automation",
+    desc: "Draft a new inactive cloud automation workflow from plain English",
+    category: "automation",
+    requiredTools: ["automation_create", "system_get_capabilities"],
+  },
+  {
+    id: "cmd_automation_update",
+    slash: "/update-automation",
+    name: "Update Automation",
+    desc: "Modify steps, schedule, or approval policy on an automation",
+    category: "automation",
+    requiredTools: ["automation_list", "automation_get", "automation_update"],
+  },
+  {
+    id: "cmd_automation_test",
+    slash: "/test-automation",
+    name: "Test Run Automation",
+    desc: "Trigger an immediate test run and inspect workflow execution logs",
+    category: "automation",
+    requiredTools: ["automation_list", "automation_run_now", "automation_runs"],
+  },
+  {
+    id: "cmd_automation_runs",
+    slash: "/automation-runs",
+    name: "Automation Run Logs",
+    desc: "Inspect recent automation run history, step logs, approvals, and cost",
+    category: "automation",
+    requiredTools: ["automation_list", "automation_get", "automation_runs"],
+  },
 ];
 
 export interface FollowupChip {
@@ -578,6 +632,9 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_social_today", label: "Social Digest", text: "/social ", requiredTools: ["social_tool_get_digest", "social_tool_list_accounts"] },
   { id: "cmd_social_post", label: "Draft social post", text: "/post ", requiredTools: ["social_tool_list_accounts", "social_tool_create_post_draft"] },
   { id: "cmd_social_repurpose", label: "Repurpose to social", text: "/repurpose ", requiredTools: ["social_tool_repurpose"] },
+  { id: "cmd_automation_list", label: "List automations", text: "/automations ", requiredTools: ["automation_list"] },
+  { id: "cmd_automation_create", label: "Create automation", text: "/create-automation ", requiredTools: ["automation_create", "system_get_capabilities"] },
+  { id: "cmd_automation_test", label: "Test automation", text: "/test-automation ", requiredTools: ["automation_list", "automation_run_now", "automation_runs"] },
 ];
 
 export function resolveCommandIdFromText(
@@ -675,6 +732,18 @@ export function detectDomainFromCommand(
     return "inbox";
   }
 
+  // 2.7 Check automation commands
+  if (
+    trimmed.startsWith("/automations") ||
+    trimmed.startsWith("/create-automation") ||
+    trimmed.startsWith("/update-automation") ||
+    trimmed.startsWith("/test-automation") ||
+    trimmed.startsWith("/automation-runs") ||
+    trimmed.startsWith("/run-automation")
+  ) {
+    return "automation";
+  }
+
   // 3. Check content commands
   if (
     trimmed.startsWith("/write-blog") ||
@@ -745,6 +814,9 @@ export function detectDomainFromCommand(
  */
 export function detectDomainFromRoute(pathname: string): string | null {
   const p = (pathname || "").toLowerCase();
+  if (p.includes("/automations")) {
+    return "automation";
+  }
   if (p.includes("/social")) {
     return "social";
   }

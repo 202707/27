@@ -84,7 +84,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.26", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.27", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -220,7 +220,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.26");
+  const currentAppVersion = useSignal("0.0.27");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -1172,6 +1172,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
                             Shop
                           </Link>
                         )
+                          : loc.url.pathname.startsWith("/dashboard/automations") ? "Automations"
                           : loc.url.pathname.startsWith("/dashboard/agents") ? "Agents"
                             : loc.url.pathname.startsWith("/dashboard/media") ? "Media Library"
                               : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
@@ -1271,7 +1272,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
           {loc.url.pathname.startsWith("/dashboard/media") && (
             <MediaTabs />
           )}
-          {loc.url.pathname.startsWith("/dashboard/agents") && (
+          {(loc.url.pathname.startsWith("/dashboard/agents") || loc.url.pathname.startsWith("/dashboard/automations")) && (
             <AgentTabs />
           )}
           {loc.url.pathname.startsWith("/dashboard/domains") && (

@@ -517,6 +517,46 @@ pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
         }
     }
 
+    // 1.5 Best-effort rotation of automation signing secret on sign-out (§12 #9)
+    if let (Some(profile_id), Some(org_id)) = (
+        state.active_profile_id.read().await.clone(),
+        state.organization.read().await.as_ref().map(|o| o.id.clone()),
+    ) {
+        if let Some(user_db) = state.user_db.read().await.clone() {
+            if let Ok(uconn) = user_db.conn() {
+                if let (Ok((cf_acc, cf_tok)), Ok(cdb)) = (
+                    crate::commands::deploy::load_cloudflare_connection(&uconn, &profile_id).await,
+                    state.cdb().await,
+                ) {
+                    if let Ok(deps) = cdb.get_deployments(&org_id).await {
+                        if let Some(worker_name) = deps
+                            .into_iter()
+                            .find(|d| d.profile_id == profile_id)
+                            .and_then(|d| d.cf_worker_name)
+                        {
+                            if let Ok(new_secret) =
+                                crate::commands::deploy::rotate_automation_signing_secret_in_db(
+                                    &uconn,
+                                    &profile_id,
+                                )
+                                .await
+                            {
+                                let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_acc, cf_tok);
+                                let _ = cf
+                                    .put_worker_secret(
+                                        &worker_name,
+                                        "AUTOMATION_SIGNING_SECRET",
+                                        &new_secret,
+                                    )
+                                    .await;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 2. Clear in-memory session cache & disconnect DB
     state.ready_profiles.write().await.clear();
     *state.user_db.write().await = None;

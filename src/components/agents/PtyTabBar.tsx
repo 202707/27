@@ -5,6 +5,7 @@
 import {
   component$,
   useStylesScoped$,
+  type ReadonlySignal,
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
@@ -122,8 +123,9 @@ export interface PtyTab {
 }
 
 export interface PtyTabBarProps {
-  tabs: Signal<PtyTab[]>;
+  tabs: ReadonlySignal<PtyTab[]>;
   activeTabId: Signal<string>;
+  showAddButton?: boolean;
   onSelectTab$: PropFunction<(id: string) => void>;
   onCloseTab$: PropFunction<(id: string) => void>;
   onAddTab$: PropFunction<() => void>;
@@ -132,6 +134,7 @@ export interface PtyTabBarProps {
 export const PtyTabBar = component$<PtyTabBarProps>((props) => {
   useStylesScoped$(STYLES);
   const { tabs, activeTabId } = props;
+  const showAdd = props.showAddButton !== false;
 
   return (
     <>
@@ -160,14 +163,16 @@ export const PtyTabBar = component$<PtyTabBarProps>((props) => {
         ))}
       </div>
 
-      <button
-        type="button"
-        class="pty-tab-add"
-        title="Open new terminal session"
-        onClick$={props.onAddTab$}
-      >
-        <LuPlus style="width:0.975rem;height:0.975rem;" />
-      </button>
+      {showAdd && (
+        <button
+          type="button"
+          class="pty-tab-add"
+          title="Open new terminal session"
+          onClick$={props.onAddTab$}
+        >
+          <LuPlus style="width:0.975rem;height:0.975rem;" />
+        </button>
+      )}
     </>
   );
 });

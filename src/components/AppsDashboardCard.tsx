@@ -24,6 +24,7 @@ import {
   LuDatabase,
   LuBot,
   LuShare2,
+  LuZap,
 } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
 
@@ -52,6 +53,7 @@ export type AppsDashboardCardIconId =
   | "bookings"
   | "crm"
   | "agents"
+  | "automation"
   | "community"
   | "social"
   // Installable apps
@@ -162,6 +164,8 @@ export function IconForId(props: { id: AppsDashboardCardIconId | string; style?:
       return <LuDatabase style={sizeStyle} />;
     case "agents":
       return <LuBot style={sizeStyle} />;
+    case "automation":
+      return <LuZap style={sizeStyle} />;
     case "community":
       return <LuUsers style={sizeStyle} />;
     case "social":
