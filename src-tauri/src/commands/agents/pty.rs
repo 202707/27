@@ -607,6 +607,11 @@ pub async fn start_terminal_session(
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("PATH", enriched_pty_path());
+    if let Some(ref bid) = eff_agent_id {
+        if !bid.trim().is_empty() {
+            cmd.env("BIZKIT_BOT_ID", bid.trim());
+        }
+    }
     // Remove inherited API keys — CLI uses its own subscription login.
     cmd.env_remove("ANTHROPIC_API_KEY");
     cmd.env_remove("ANTHROPIC_AUTH_TOKEN");

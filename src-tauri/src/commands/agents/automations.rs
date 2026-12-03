@@ -234,6 +234,42 @@ pub fn compute_next_cron_utc_fallback(cron_expr: &str, after_sec: i64) -> Option
     None
 }
 
+pub fn is_valid_cron_expr(cron_expr: &str) -> bool {
+    compute_next_cron_utc_fallback(cron_expr.trim(), 0).is_some()
+}
+
+pub async fn compute_next_cron_run(
+    state: &Arc<AppState>,
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    cron_expr: &str,
+    schedule_tz: &str,
+    after_sec: i64,
+) -> Option<i64> {
+    let trimmed = cron_expr.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(ref wurl) = resolve_worker_base_url(state, profile_id).await {
+        if let Ok(secret) = get_or_create_automation_signing_secret(conn, profile_id).await {
+            let q = format!(
+                "/automation/cron-next?cron={}&tz={}&after={}",
+                urlencoding::encode(trimmed),
+                urlencoding::encode(schedule_tz),
+                after_sec
+            );
+            if let Ok(resp) =
+                signed_worker_request(wurl, &q, reqwest::Method::GET, &secret, None).await
+            {
+                if let Some(ts) = resp.get("nextRunAt").and_then(|v| v.as_i64()) {
+                    return Some(ts);
+                }
+            }
+        }
+    }
+    compute_next_cron_utc_fallback(trimmed, after_sec)
+}
+
 async fn resolve_worker_base_url(
     state: &Arc<AppState>,
     profile_id: &str,
@@ -827,8 +863,8 @@ pub async fn update_automation(
         .map(|s| normalize_trigger_type(Some(s)));
 
     // §7b: Any edit to an automation puts it back to inactive until re-approved
-    let updated = conn
-        .execute(
+    let mut updated_rows = conn
+        .query(
             "UPDATE agents SET \
                name           = COALESCE(?1, name), \
                description    = COALESCE(?2, description), \
@@ -848,7 +884,8 @@ pub async fn update_automation(
                is_published   = 0, \
                next_run_at    = NULL, \
                updated_at     = unixepoch() \
-             WHERE id = ?16 AND profile_id = ?17 AND COALESCE(is_bot, 0) = 0",
+             WHERE id = ?16 AND profile_id = ?17 AND COALESCE(is_bot, 0) = 0 \
+             RETURNING id",
             crate::turso_params![
                 data.name,
                 data.description,
@@ -872,7 +909,7 @@ pub async fn update_automation(
         .await
         .map_err(|e| e.to_string())?;
 
-    if updated == 0 {
+    if updated_rows.next().await.map_err(|e| e.to_string())?.is_none() {
         return Err("Automation not found".into());
     }
 
@@ -957,25 +994,7 @@ pub async fn activate_automation(
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| "Cron schedule expression is required".to_string())?;
-            if let Some(ref wurl) = worker_url {
-                if let Ok(secret) = get_or_create_automation_signing_secret(&conn, &profile_id).await {
-                    let q = format!(
-                        "/automation/cron-next?cron={}&tz={}&after={}",
-                        urlencoding::encode(cron_str),
-                        urlencoding::encode(&schedule_tz),
-                        now
-                    );
-                    if let Ok(resp) = signed_worker_request(wurl, &q, reqwest::Method::GET, &secret, None).await {
-                        resp.get("nextRunAt").and_then(|v| v.as_i64())
-                    } else {
-                        compute_next_cron_utc_fallback(cron_str, now)
-                    }
-                } else {
-                    compute_next_cron_utc_fallback(cron_str, now)
-                }
-            } else {
-                compute_next_cron_utc_fallback(cron_str, now)
-            }
+            compute_next_cron_run(state.inner(), &conn, &profile_id, cron_str, &schedule_tz, now).await
         } else {
             None
         };

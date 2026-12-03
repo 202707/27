@@ -34,6 +34,8 @@ export interface AutomationEditorSavePayload {
   systemPrompt?: string | null;
   userPrompt?: string | null;
   allowedTools?: string | null;
+  isActive: boolean;
+  isPublished: boolean;
   runAfterSave?: boolean;
 }
 
@@ -81,13 +83,70 @@ const STYLES = `
   .aes-input, .aes-select, .aes-textarea {
     width: 100%;
     box-sizing: border-box;
-    background: var(--surface-1);
+    background: var(--field-fill, var(--surface-1));
     border: 1px solid var(--border);
     border-radius: 7px;
     padding: 0.5rem 0.7rem;
     color: var(--text-primary);
     font-size: 0.85rem;
     font-family: inherit;
+  }
+  .aes-input, .aes-select {
+    height: 38px;
+    line-height: 1.25;
+  }
+  .aes-switch-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+  }
+  .aes-switch-title {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+  .aes-switch-sub {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+  .aes-switch {
+    width: 2.75rem;
+    height: 1.5rem;
+    border-radius: 9999px;
+    border: none;
+    cursor: pointer;
+    background: var(--border);
+    position: relative;
+    transition: background 200ms ease;
+    flex-shrink: 0;
+  }
+  .aes-switch[aria-checked="true"] {
+    background: var(--accent);
+  }
+  .aes-switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .aes-switch-thumb {
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 1.125rem;
+    height: 1.125rem;
+    background: #ffffff;
+    border-radius: 9999px;
+    transition: left 200ms ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+  .aes-switch[aria-checked="true"] .aes-switch-thumb {
+    left: 1.3125rem;
+    background: var(--button-primary-text, #ffffff);
   }
   .aes-textarea {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -273,7 +332,8 @@ const STYLES = `
     align-items: center;
     justify-content: flex-end;
     gap: 0.6rem;
-    padding: 0.75rem 1.5rem 1rem;
+    padding: 0.85rem 1.5rem;
+    border-top: 1px solid var(--border);
   }
   .aes-btn {
     display: inline-flex;
@@ -294,7 +354,7 @@ const STYLES = `
   }
   @media (max-width: 640px) {
     .aes-footer {
-      padding: 0.65rem 1rem 0.85rem;
+      padding: 0.75rem 1rem;
     }
     .aes-cancel-btn {
       display: none;
@@ -384,6 +444,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
     systemPrompt: string;
     userPrompt: string;
     autonomousToolsCsv: string;
+    isActive: boolean;
+    isPublished: boolean;
     steps: DraftStep[];
   }>({
     id: undefined,
@@ -401,6 +463,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
     systemPrompt: "",
     userPrompt: "",
     autonomousToolsCsv: "contact_create, crm_add_tag, crm_create_task, inbox_tool_draft_reply",
+    isActive: false,
+    isPublished: false,
     steps: [],
   });
 
@@ -429,6 +493,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       state.isCliAgent = editRow.mode === "cli";
       state.systemPrompt = editRow.system_prompt || "";
       state.userPrompt = editRow.user_prompt || "";
+      state.isActive = Number(editRow.is_active) === 1;
+      state.isPublished = Number(editRow.is_published) === 1 && editRow.mode !== "cli";
       let parsedTools: string[] = [];
       try {
         parsedTools = JSON.parse(editRow.allowed_tools || "[]");
@@ -456,6 +522,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       state.isCliAgent = false;
       state.systemPrompt = "";
       state.userPrompt = "";
+      state.isActive = false;
+      state.isPublished = false;
       state.steps = preset.steps.map(toDraftStep);
     } else {
       state.id = undefined;
@@ -472,6 +540,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       state.isCliAgent = false;
       state.systemPrompt = "";
       state.userPrompt = "";
+      state.isActive = false;
+      state.isPublished = false;
       state.steps = [toDraftStep({ id: "s1", type: "action", action: "system.noop", args: { note: "Hello" } }, 0)];
     }
   });
@@ -691,6 +761,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       systemPrompt: state.execKind === "autonomous" ? state.systemPrompt.trim() || null : null,
       userPrompt: state.execKind === "autonomous" ? state.userPrompt.trim() || null : null,
       allowedTools: state.execKind === "autonomous" ? JSON.stringify(allowedToolsArr) : undefined,
+      isActive: state.isActive,
+      isPublished: state.isActive && !state.isCliAgent ? state.isPublished : false,
       runAfterSave,
     });
   });
@@ -706,7 +778,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
     <SlideOver
       open={props.open}
       title={state.id ? "Edit Automation" : "New Automation"}
-      subtitle="Saved changes start Paused so you can review before activating."
+      subtitle="Configure triggers, steps, active state, and Cloud Workflow publishing."
       width="580px"
     >
       <div class="aes-form">
@@ -1242,6 +1314,58 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
           </>
         )}
 
+        <div class="aes-switch-card">
+          <div>
+            <div class="aes-switch-title">Active Automation</div>
+            <div class="aes-switch-sub">
+              Enable this workflow for its configured trigger (Cron, Event, or Webhook)
+            </div>
+          </div>
+          <button
+            type="button"
+            class="aes-switch"
+            role="switch"
+            aria-checked={state.isActive}
+            onClick$={() => {
+              state.isActive = !state.isActive;
+              if (!state.isActive) {
+                state.isPublished = false;
+              }
+            }}
+          >
+            <span class="aes-switch-thumb" />
+          </button>
+        </div>
+
+        <div class="aes-switch-card">
+          <div>
+            <div class="aes-switch-title">Publish to Cloud Workflows</div>
+            <div class="aes-switch-sub">
+              {state.isCliAgent
+                ? "Unavailable for CLI mode — runs locally while app is open"
+                : state.isPublished
+                  ? "Runs 24/7 on Cloudflare Workers (desktop cron skips duplicate runs)"
+                  : "Keep off to run only in desktop app background when due"}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="aes-switch"
+            role="switch"
+            aria-checked={state.isPublished && !state.isCliAgent}
+            disabled={state.isCliAgent}
+            onClick$={() => {
+              const next = !state.isPublished;
+              state.isPublished = next;
+              if (next) {
+                state.isActive = true;
+              }
+            }}
+          >
+            <span class="aes-switch-thumb" />
+          </button>
+        </div>
+
         {errorMsg.value && <div class="aes-err">{errorMsg.value}</div>}
       </div>
 
@@ -1273,7 +1397,13 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
           onClick$={() => submit$(false)}
         >
           <LuSave style="width:0.85rem;height:0.85rem;" />
-          {props.saving.value ? "Saving..." : "Save (Paused)"}
+          {props.saving.value
+            ? "Saving..."
+            : state.isActive
+              ? state.isPublished && !state.isCliAgent
+                ? "Save & Publish"
+                : "Save & Activate"
+              : "Save (Paused)"}
         </button>
       </div>
     </SlideOver>

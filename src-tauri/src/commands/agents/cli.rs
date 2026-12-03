@@ -1180,7 +1180,7 @@ pub async fn run_cli_turn(
     source_command_id: Option<&str>,
     active_bot: Option<&crate::commands::agents::tasks::AgentRow>,
     app: &AppHandle,
-    state: &State<'_, Arc<AppState>>,
+    state: &Arc<AppState>,
     cancel_flag: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
@@ -1267,6 +1267,9 @@ pub async fn run_cli_turn(
             );
             cmd.args(&args);
             enrich_child_env(&mut cmd);
+            if let Some(bot) = active_bot {
+                cmd.env("BIZKIT_BOT_ID", &bot.id);
+            }
             cmd.stdin(Stdio::piped());
             cmd.stdout(Stdio::piped());
             cmd.stderr(Stdio::piped());
@@ -1688,6 +1691,9 @@ pub async fn run_cli_turn(
         cmd.args(&args);
 
         enrich_child_env(&mut cmd);
+        if let Some(bot) = active_bot {
+            cmd.env("BIZKIT_BOT_ID", &bot.id);
+        }
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
 
@@ -1834,6 +1840,9 @@ pub async fn run_cli_turn(
         cmd.args(&args);
 
         enrich_child_env(&mut cmd);
+        if let Some(bot) = active_bot {
+            cmd.env("BIZKIT_BOT_ID", &bot.id);
+        }
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
 

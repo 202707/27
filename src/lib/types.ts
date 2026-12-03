@@ -3138,6 +3138,11 @@ export interface CreateBotInput {
   imageUrl?: string | null;
   memory?: string | null;
   isActive?: boolean | null;
+  triggerType?: "manual" | "cron" | null;
+  scheduleCron?: string | null;
+  scheduleTz?: string | null;
+  userPrompt?: string | null;
+  isPublished?: boolean | null;
 }
 
 export interface UpdateBotInput {
@@ -3160,4 +3165,9 @@ export interface UpdateBotInput {
   memory?: string | null;
   clearMemory?: boolean | null;
   isActive?: boolean | null;
+  triggerType?: "manual" | "cron" | null;
+  scheduleCron?: string | null;
+  scheduleTz?: string | null;
+  userPrompt?: string | null;
+  isPublished?: boolean | null;
 }

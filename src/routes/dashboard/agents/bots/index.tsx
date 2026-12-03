@@ -141,6 +141,8 @@ const STYLES = `
     background: var(--background);
     padding: 0.75rem;
     box-sizing: border-box;
+    container-type: inline-size;
+    container-name: bots-workspace;
   }
   .bots-shell {
     display: flex;
@@ -449,7 +451,7 @@ const STYLES = `
     padding: 0.65rem 1rem;
     border-bottom: 1px solid var(--border);
     background: var(--surface-2);
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .bots-pty-hover-bar {
     position: absolute;
@@ -478,6 +480,29 @@ const STYLES = `
     align-items: center;
     gap: 0.65rem;
     min-width: 0;
+    flex: 1;
+  }
+  .bots-back-top-btn {
+    display: none;
+    flex-shrink: 0;
+  }
+  .bots-head-avatar-btn {
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    flex-shrink: 0;
+    transition: opacity 0.12s ease, transform 0.12s ease;
+  }
+  .bots-head-avatar-btn:hover {
+    opacity: 0.9;
+  }
+  .bots-head-avatar-btn:active {
+    transform: scale(0.96);
   }
   .bots-head-title {
     font-size: 0.94rem;
@@ -502,6 +527,7 @@ const STYLES = `
     align-items: center;
     gap: 0.45rem;
     position: relative;
+    flex-shrink: 0;
   }
   .bots-thread {
     flex: 1;
@@ -706,15 +732,21 @@ const STYLES = `
   .bots-spin {
     animation: bots-spin 0.75s linear infinite;
   }
-  .bots-mobile-bottom {
-    display: none;
+  @container bots-workspace (max-width: 980px) {
+    .bots-rail {
+      width: 245px;
+    }
+    .bots-pill-desktop-only {
+      display: none;
+    }
   }
-  @media (max-width: 860px) {
+  @container bots-workspace (max-width: 760px) {
     .bots-page-wrap {
-      padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom, 0px)) 0.5rem;
+      padding: 0.5rem;
     }
     .bots-rail {
       width: 100%;
+      border-right: none;
     }
     .bots-rail-hidden-mobile {
       display: none;
@@ -722,17 +754,46 @@ const STYLES = `
     .bots-main-hidden-mobile {
       display: none;
     }
+    .bots-head {
+      padding: 0.55rem 0.75rem;
+      gap: 0.5rem;
+    }
+    .bots-back-top-btn {
+      display: inline-flex;
+    }
     .bots-head-settings-desktop {
       display: none;
     }
-    .bots-mobile-bottom {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0.4rem 0.875rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
-      border-top: 1px solid var(--border);
-      background: var(--surface-2);
-      flex-shrink: 0;
+    .bots-pill {
+      display: none;
+    }
+  }
+  @media (max-width: 860px) {
+    .bots-page-wrap {
+      padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom, 0px)) 0.5rem;
+    }
+    .bots-rail {
+      width: 100%;
+      border-right: none;
+    }
+    .bots-rail-hidden-mobile {
+      display: none;
+    }
+    .bots-main-hidden-mobile {
+      display: none;
+    }
+    .bots-head {
+      padding: 0.55rem 0.75rem;
+      gap: 0.5rem;
+    }
+    .bots-back-top-btn {
+      display: inline-flex;
+    }
+    .bots-head-settings-desktop {
+      display: none;
+    }
+    .bots-pill {
+      display: none;
     }
   }
 `;
@@ -1439,6 +1500,11 @@ export const BotsPage = component$(() => {
           memory: payload.memory,
           clearMemory: !payload.memory.trim(),
           isActive: payload.isActive,
+          triggerType: payload.triggerType,
+          scheduleCron: payload.scheduleCron,
+          scheduleTz: payload.scheduleTz,
+          userPrompt: payload.userPrompt,
+          isPublished: payload.isPublished,
         });
       } else {
         saved = await createBot({
@@ -1457,6 +1523,11 @@ export const BotsPage = component$(() => {
           imageUrl: payload.imageUrl,
           memory: payload.memory || null,
           isActive: payload.isActive,
+          triggerType: payload.triggerType,
+          scheduleCron: payload.scheduleCron,
+          scheduleTz: payload.scheduleTz,
+          userPrompt: payload.userPrompt,
+          isPublished: payload.isPublished,
         });
       }
       const pid = ctx.activeProfileId.value || "default";
@@ -1878,7 +1949,10 @@ export const BotsPage = component$(() => {
       </aside>
 
       {/* Right Chat Workspace */}
-      <section class={`bots-main ${!mobileShowChat.value ? "bots-main-hidden-mobile" : ""}`}>
+      <section
+        class={`bots-main ${!mobileShowChat.value ? "bots-main-hidden-mobile" : ""}`}
+        data-bot-chat-active={mobileShowChat.value ? "true" : undefined}
+      >
         {!selectedBot.value ? (
           <div class="bots-empty">
             <LuBot style="width:2.4rem;height:2.4rem;color:var(--text-secondary);" />
@@ -1925,22 +1999,59 @@ export const BotsPage = component$(() => {
             <div class="bots-top-zone">
             <header class="bots-head">
               <div class="bots-head-id">
-                <BotAvatar
-                  botId={selectedBot.value.id}
-                  name={selectedBot.value.name}
-                  imageUrl={selectedBot.value.image_url}
-                  size={36}
-                  rounded={11}
-                />
+                <button
+                  type="button"
+                  class="bots-btn bots-btn-icon bots-back-top-btn"
+                  title="Back to Bots"
+                  onClick$={() => {
+                    mobileShowChat.value = false;
+                  }}
+                >
+                  <LuChevronDown style="width:0.9rem;height:0.9rem;transform:rotate(90deg);" />
+                </button>
+                <button
+                  type="button"
+                  class="bots-head-avatar-btn"
+                  title="Bot Settings, Tools & Memory"
+                  onClick$={() => {
+                    editingBot.value = selectedBot.value;
+                    editorOpen.value = true;
+                  }}
+                >
+                  <BotAvatar
+                    botId={selectedBot.value.id}
+                    name={selectedBot.value.name}
+                    imageUrl={selectedBot.value.image_url}
+                    size={36}
+                    rounded={11}
+                  />
+                </button>
                 <div style="min-width:0;">
                   <div class="bots-head-title">
-                    <span>{selectedBot.value.name}</span>
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                      {selectedBot.value.name}
+                    </span>
                     {selectedBot.value.slug && (
-                      <span class="bots-pill">@{selectedBot.value.slug}</span>
+                      <span class="bots-pill bots-pill-desktop-only">@{selectedBot.value.slug}</span>
                     )}
                     <span class="bots-pill">{selectedBot.value.domain || "all"}</span>
                     {selectedBot.value.cms_slug && (
-                      <span class="bots-pill">App: {selectedBot.value.cms_slug}</span>
+                      <span class="bots-pill bots-pill-desktop-only">
+                        App: {selectedBot.value.cms_slug}
+                      </span>
+                    )}
+                    {selectedBot.value.trigger_type === "cron" && selectedBot.value.schedule_cron && (
+                      <span
+                        class="bots-pill bots-pill-desktop-only"
+                        title={
+                          Number(selectedBot.value.is_published) === 1
+                            ? `Cloud Routine (${selectedBot.value.schedule_cron})`
+                            : `Local Background Routine (${selectedBot.value.schedule_cron})`
+                        }
+                      >
+                        {Number(selectedBot.value.is_published) === 1 ? "Cloud" : "Local"} ·{" "}
+                        {selectedBot.value.schedule_cron}
+                      </span>
                     )}
                   </div>
                   <div style="font-size:0.74rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
@@ -2458,30 +2569,6 @@ export const BotsPage = component$(() => {
                   />
                 </div>
               )}
-            </div>
-
-            <div class="bots-mobile-bottom">
-              <button
-                type="button"
-                class="bots-btn bots-btn-icon"
-                title="Back to Bots"
-                onClick$={() => {
-                  mobileShowChat.value = false;
-                }}
-              >
-                <LuChevronDown style="width:0.9rem;height:0.9rem;transform:rotate(90deg);" />
-              </button>
-              <button
-                type="button"
-                class="bots-btn bots-btn-icon"
-                title="Bot Settings, Tools & Memory"
-                onClick$={() => {
-                  editingBot.value = selectedBot.value;
-                  editorOpen.value = true;
-                }}
-              >
-                <LuSettings style="width:0.88rem;height:0.88rem;" />
-              </button>
             </div>
           </>
         )}

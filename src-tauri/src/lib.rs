@@ -503,6 +503,22 @@ pub fn run() {
                     }
                 });
 
+                // 1c. App-open local Bot & Routine cron scheduler (ticks every 60 seconds while app is open)
+                let routine_timer_state = state.clone();
+                let routine_app_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+                    interval.tick().await; // skip immediate tick right at boot
+                    loop {
+                        interval.tick().await;
+                        crate::commands::agents::bots::tick_local_agent_routines_if_due(
+                            Some(&routine_app_handle),
+                            &routine_timer_state,
+                        )
+                        .await;
+                    }
+                });
+
                 // 2. Check for app updates in the background (NON-BLOCKING after DB is ready)
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {

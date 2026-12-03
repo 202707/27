@@ -659,7 +659,9 @@ body {
   body:has(.print-overlay) .tabs-mobile-dock,
   body:has(.article-modal-backdrop) .tabs-mobile-dock,
   body:has(.bsm-backdrop) .tabs-mobile-dock,
-  body:has([data-modal-overlay="true"]) .tabs-mobile-dock {
+  body:has([data-modal-overlay="true"]) .tabs-mobile-dock,
+  body:has([data-bot-chat-active="true"]) .tabs-mobile-dock,
+  body:has([data-bot-chat-active="true"]) .tabs-mobile-dock-spacer {
     display: none !important;
     opacity: 0 !important;
     pointer-events: none !important;

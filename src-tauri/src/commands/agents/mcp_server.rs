@@ -168,6 +168,19 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     })
                     .collect();
 
+                if std::env::var("BIZKIT_BOT_ID")
+                    .ok()
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false)
+                {
+                    let mem_tool = tools::bot_memory_update_spec();
+                    mcp_tools.push(json!({
+                        "name": mem_tool.name,
+                        "description": mem_tool.description,
+                        "inputSchema": mem_tool.input_schema
+                    }));
+                }
+
                 mcp_tools.push(json!({
                     "name": "profile_list",
                     "description": "List all business/organization profiles available on this machine and check which one is currently active.",
@@ -418,7 +431,29 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         media_attachment_url: None,
                     };
 
-                    match tools::execute(clean_name, arguments, &ctx).await {
+                    let tool_result = if clean_name == "bot_memory_update" {
+                        let env_bot_id = std::env::var("BIZKIT_BOT_ID")
+                            .ok()
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        let arg_bot_id = arguments
+                            .get("bot_id")
+                            .and_then(Value::as_str)
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        let target_bot_id = env_bot_id.or(arg_bot_id);
+                        crate::commands::agents::bots::execute_bot_memory_update(
+                            conn,
+                            &target_profile_id,
+                            target_bot_id.as_deref(),
+                            &arguments,
+                        )
+                        .await
+                    } else {
+                        tools::execute(clean_name, arguments, &ctx).await
+                    };
+
+                    match tool_result {
                         Ok(tool_res) => {
                             let text_content = match &tool_res {
                                 Value::String(s) => s.clone(),

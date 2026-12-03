@@ -532,6 +532,73 @@ const TOOL_PICKER_STYLES = `
     width: 100%;
     max-width: 320px;
   }
+  .bk-picker-box {
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--surface-1);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .bk-picker-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--surface-3);
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    flex-shrink: 0;
+  }
+  .bk-picker-header::-webkit-scrollbar {
+    display: none;
+  }
+  .bk-picker-tab-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 0 0.55rem;
+    height: 26px;
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: all 0.15s ease;
+    text-transform: capitalize;
+  }
+  .bk-picker-tab-btn.active {
+    background: var(--surface-2);
+    color: var(--text-primary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    font-weight: 600;
+  }
+  .bk-picker-tab-btn.inactive {
+    background: transparent;
+    color: var(--text-secondary);
+  }
+  .bk-picker-tab-btn.inactive:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .bk-picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 0.375rem;
+    background: var(--surface-1);
+  }
   .bk-tool-viewer-card {
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -681,7 +748,7 @@ const TOOL_PICKER_STYLES = `
 export interface AgentToolsPickerProps {
   tools?: ToolCatalogItem[];
   selectedTools?: Signal<string[]>;
-  domainContext?: "shop" | "crm" | "content" | "pages" | "domains" | "system";
+  domainContext?: string;
   domainFilter?: string;
   searchQuery?: Signal<string>;
   hideSearch?: boolean;
@@ -693,9 +760,25 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
   useStyles$(TOOL_PICKER_STYLES);
 
   const internalSearchQuery = useSignal("");
+  const pickerDomain = useSignal<string>("all");
   const expandedSchemaTool = useSignal<string | null>(null);
 
   const catalog = useComputed$(() => normalizeCatalogTools(props.tools));
+
+  const pickerDomainTabs = useComputed$(() => {
+    const counts = new Map<string, number>();
+    for (const t of catalog.value) {
+      const d = (t.domain || "other").toLowerCase();
+      counts.set(d, (counts.get(d) || 0) + 1);
+    }
+    const orderedKeys = Object.keys(TOOL_DOMAIN_INFO).filter((k) => counts.has(k));
+    const extraKeys = Array.from(counts.keys()).filter((k) => !orderedKeys.includes(k));
+    return ["all", ...orderedKeys, ...extraKeys].map((key) => ({
+      key,
+      label: key === "all" ? "All" : TOOL_DOMAIN_INFO[key]?.shortLabel || key,
+      count: key === "all" ? catalog.value.length : counts.get(key) || 0,
+    }));
+  });
 
   const toggleTool = $((toolName: string) => {
     if (!props.selectedTools) return;
@@ -713,9 +796,14 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
 
   const selectDomainTools = $(() => {
     if (!props.selectedTools) return;
-    const ctxDomain = props.domainContext || "shop";
+    const ctxDomain =
+      pickerDomain.value !== "all"
+        ? pickerDomain.value
+        : props.domainContext && props.domainContext !== "all"
+          ? props.domainContext
+          : "shop";
     const domainTools = catalog.value
-      .filter((t) => t.domain === ctxDomain)
+      .filter((t) => t.domain.toLowerCase() === ctxDomain.toLowerCase())
       .map((t) => t.name);
     const combined = Array.from(new Set([...props.selectedTools.value, ...domainTools]));
     props.selectedTools.value = combined;
@@ -761,16 +849,22 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
   });
 
   const orderedPickerTools = useComputed$(() => {
+    const activeDomain = pickerDomain.value.toLowerCase().trim();
+    const scoped =
+      activeDomain && activeDomain !== "all"
+        ? catalog.value.filter((t) => t.domain.toLowerCase() === activeDomain)
+        : catalog.value;
+
     const ctxDomain = (props.domainContext || "").toLowerCase().trim();
-    if (!ctxDomain) return catalog.value;
-    const primary = catalog.value.filter((t) => t.domain.toLowerCase() === ctxDomain);
-    const others = catalog.value.filter((t) => t.domain.toLowerCase() !== ctxDomain);
+    if (!ctxDomain || activeDomain !== "all") return scoped;
+    const primary = scoped.filter((t) => t.domain.toLowerCase() === ctxDomain);
+    const others = scoped.filter((t) => t.domain.toLowerCase() !== ctxDomain);
     return [...primary, ...others];
   });
 
   const mode = props.mode || "picker";
 
-  // ── PICKER MODE (Used inside AddCommand slideover) ──
+  // ── PICKER MODE (Used inside AddCommand & BotEditorSlideOver) ──
   if (mode === "picker") {
     const selectedList = props.selectedTools;
     const isNoneSelected = !selectedList || selectedList.value.length === 0;
@@ -788,7 +882,9 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
               onClick$={selectDomainTools}
               style={{ background: "none", border: "none", color: "var(--accent, #3b82f6)", cursor: "pointer", padding: 0, fontWeight: 500 }}
             >
-              Select Domain Tools
+              {pickerDomain.value !== "all"
+                ? `Select All ${TOOL_DOMAIN_INFO[pickerDomain.value]?.shortLabel || pickerDomain.value}`
+                : "Select Domain Tools"}
             </button>
             <span style={{ color: "var(--border)" }}>•</span>
             <button
@@ -831,20 +927,31 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
             : "Only checked tool schemas will be injected when this command runs, saving token context."}
         </p>
 
-        {/* Checkbox List */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.375rem",
-            maxHeight: "260px",
-            overflowY: "auto",
-            border: "1px solid var(--border)",
-            borderRadius: "0.375rem",
-            padding: "0.375rem",
-            background: "var(--surface-1)",
-          }}
-        >
+        {/* Picker Container with Sticky CommandSelector-Style Domain Filter Strip */}
+        <div class="bk-picker-box">
+          <div class="bk-picker-header">
+            {pickerDomainTabs.value.map((tab) => {
+              const active = pickerDomain.value === tab.key;
+              const DomainIcon = tab.key === "all" ? LuWrench : TOOL_DOMAIN_INFO[tab.key]?.icon || LuCpu;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick$={() => {
+                    pickerDomain.value = tab.key;
+                  }}
+                  class={`bk-picker-tab-btn ${active ? "active" : "inactive"}`}
+                  title={`${tab.label} (${tab.count})`}
+                >
+                  <DomainIcon style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+                  <span>{tab.label}</span>
+                  <span style={{ opacity: 0.65, fontSize: "0.6875rem" }}>{tab.count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div class="bk-picker-list">
           {orderedPickerTools.value.map((tool) => {
             const isSelected = selectedList ? selectedList.value.includes(tool.name) : false;
             const dInfo = TOOL_DOMAIN_INFO[tool.domain] || TOOL_DOMAIN_INFO.shop;
@@ -914,6 +1021,7 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
               </div>
             );
           })}
+          </div>
         </div>
       </div>
     );

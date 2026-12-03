@@ -1463,6 +1463,35 @@ pub async fn send_chat_message(
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     state.require_license().await?;
+    execute_chat_turn_internal(
+        session_id,
+        message,
+        request_id,
+        provider,
+        model,
+        domain,
+        attachment,
+        reasoning_effort,
+        source_command_id,
+        app,
+        state.inner(),
+    )
+    .await
+}
+
+pub(crate) async fn execute_chat_turn_internal(
+    session_id: String,
+    message: String,
+    request_id: String,
+    provider: Option<String>,
+    model: Option<String>,
+    domain: Option<String>,
+    attachment: Option<AttachmentPayload>,
+    reasoning_effort: Option<String>,
+    source_command_id: Option<String>,
+    app: AppHandle,
+    state: &Arc<AppState>,
+) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -1582,7 +1611,7 @@ pub async fn send_chat_message(
             source_command_id.as_deref(),
             active_bot.as_ref(),
             &app,
-            &state,
+            state,
             &cancel_flag,
         )
         .await;
