@@ -360,6 +360,11 @@ pub async fn get_userdb_status(
             is_core: true,
         },
         SchemaSliceDef {
+            module: "artifacts.rs",
+            stmts: crate::db::schema::artifacts::SCHEMA_SQL,
+            is_core: true,
+        },
+        SchemaSliceDef {
             module: "links.rs",
             stmts: crate::db::schema::links::SCHEMA_SQL,
             is_core: false,
@@ -1119,8 +1124,45 @@ pub async fn sync_profile_seed_to_userdb(
                 )
                 .await;
 
+            // 5. Auto-install default apps ("artifacts") in profile_apps during onboarding provision
+            let mut default_installed: Vec<String> = Vec::new();
+            if let Ok(mut app_rows) = conn
+                .query(
+                    "SELECT installed FROM profile_apps WHERE profile_id = ?1 LIMIT 1",
+                    crate::turso_params![p.id.clone()],
+                )
+                .await
+            {
+                if let Ok(Some(row)) = app_rows.next().await {
+                    let raw: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
+                    if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&raw) {
+                        default_installed = parsed;
+                    }
+                }
+            }
+            if !default_installed.iter().any(|a| a == "artifacts") {
+                default_installed.push("artifacts".to_string());
+                if let Ok(installed_json) = serde_json::to_string(&default_installed) {
+                    let _ = conn
+                        .execute(
+                            "INSERT INTO profile_apps (id, profile_id, installed, updated_at)
+                             VALUES (?1, ?2, ?3, ?4)
+                             ON CONFLICT(profile_id) DO UPDATE SET
+                               installed  = excluded.installed,
+                               updated_at = excluded.updated_at",
+                            crate::turso_params![
+                                format!("apps-{}", p.id),
+                                p.id.clone(),
+                                installed_json,
+                                now,
+                            ],
+                        )
+                        .await;
+                }
+            }
+
             log::info!(
-                "Owner user, AI agents, Profile, and Home page synced in UserDB for {}",
+                "Owner user, AI agents, Profile, Home page, and default apps synced in UserDB for {}",
                 profile_id
             );
         }

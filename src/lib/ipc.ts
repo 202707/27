@@ -225,7 +225,7 @@ export const upsertLinkPage = (data: import("./types").UpsertLinkPageData) =>
 
 // ── Window management ─────────────────────────────────────────────────────────
 export const toggleFullscreen = () => invoke<void>("toggle_fullscreen");
-export const reorderLinks = (updates: {id: string, order_index: number}[]) => invoke('reorder_links', { updates });
+export const reorderLinks = (updates: { id: string, order_index: number }[]) => invoke('reorder_links', { updates });
 
 // ── Products ──────────────────────────────────────────────────────────────────
 export const getProducts = (productType?: string) =>
@@ -1434,3 +1434,140 @@ export const listBotSessions = (botId: string) =>
 
 export const seedStarterBots = () =>
   invoke<BotRow[]>('seed_starter_bots');
+
+// ── Artifacts (slides, report, video, carousel) IPC ──────────────────────────
+
+export const listArtifacts = (
+  opts?:
+    | string
+    | null
+    | {
+      typeFilter?: string | null;
+      domainFilter?: string | null;
+      cmsIdFilter?: string | null;
+      includeArchived?: boolean;
+    },
+) => {
+  const params =
+    typeof opts === 'string' || opts == null
+      ? { typeFilter: opts ?? null, domainFilter: null, cmsIdFilter: null, includeArchived: false }
+      : {
+        typeFilter: opts.typeFilter ?? null,
+        domainFilter: opts.domainFilter ?? null,
+        cmsIdFilter: opts.cmsIdFilter ?? null,
+        includeArchived: Boolean(opts.includeArchived),
+      };
+  return safeInvoke<import('./types').ArtifactRecord[]>('list_artifacts', params, [], 15000);
+};
+
+export const getArtifact = (id: string) =>
+  safeInvoke<import('./types').ArtifactRecord | null>('get_artifact', { id }, undefined, 15000);
+
+export const createArtifact = (data: {
+  name: string;
+  description?: string | null;
+  type: import('./types').ArtifactType;
+  domain?: string | null;
+  cms_id?: string | null;
+  cms_slug?: string | null;
+  html: string;
+  css?: string | null;
+  js?: string | null;
+  schema?: string | null;
+  metadata?: string | null;
+  source?: string | null;
+  source_id?: string | null;
+  source_type?: string | null;
+  collection?: string | null;
+  agent_id?: string | null;
+  session_id?: string | null;
+  slug?: string | null;
+  thumbnail_url?: string | null;
+  user_id?: string | null;
+  updated_by?: string | null;
+}) => invoke<import('./types').ArtifactRecord>('create_artifact', { data });
+
+export const updateArtifact = (
+  id: string,
+  baseRev: number,
+  patch: {
+    name?: string;
+    description?: string;
+    domain?: string;
+    cms_id?: string;
+    cms_slug?: string;
+    html?: string;
+    css?: string;
+    js?: string;
+    schema?: string;
+    metadata?: string;
+    collection?: string;
+    thumbnail_url?: string;
+    session_id?: string;
+    slug?: string;
+    is_posted?: number;
+    is_archived?: number;
+    updated_by?: string;
+  },
+) =>
+  invoke<import('./types').UpdateArtifactResult>('update_artifact', {
+    id,
+    baseRev,
+    patch,
+  });
+
+export const archiveArtifact = (id: string, archived = true) =>
+  invoke<import('./types').ArtifactRecord>('archive_artifact', { id, archived });
+
+export const deleteArtifact = (id: string) =>
+  invoke<void>('delete_artifact', { id });
+
+export const revertArtifact = (id: string) =>
+  invoke<import('./types').ArtifactRecord>('revert_artifact', { id });
+
+export const publishArtifact = (id: string, slug?: string | null) =>
+  invoke<import('./types').ArtifactRecord>('publish_artifact', {
+    id,
+    slug: slug ?? null,
+  });
+
+export const unpublishArtifact = (id: string) =>
+  invoke<import('./types').ArtifactRecord>('unpublish_artifact', { id });
+
+export const getArtifactShareInfo = () =>
+  safeInvoke<import('./types').ArtifactShareInfo>(
+    'get_artifact_share_info',
+    {},
+    { cloudflareConnected: false, workerDeployed: false, siteUrl: null, profileSlug: '' },
+    15000,
+  );
+
+export const renderArtifactVideo = (id: string) =>
+  invoke<import('./types').RenderArtifactResult>('render_artifact_video', { id });
+
+export const openArtifactInStudio = (id: string) =>
+  invoke<import('./types').StudioPreviewInfo>('open_artifact_in_studio', { id });
+
+export const pullArtifactFromStudio = (id: string, baseRev?: number | null) =>
+  invoke<import('./types').UpdateArtifactResult>('pull_artifact_from_studio', {
+    id,
+    baseRev: baseRev ?? null,
+  });
+
+export const checkHyperframesSetup = () =>
+  safeInvoke<import('./types').HyperframesSetupStatus>(
+    'check_hyperframes_setup',
+    {},
+    {
+      supported: false,
+      nodeOk: false,
+      nodeVersion: null,
+      ffmpegOk: false,
+      ffprobeOk: false,
+      hyperframesOk: false,
+      hyperframesVersion: null,
+      message: 'Check timed out',
+    },
+    5000,
+  );
+

@@ -78,6 +78,20 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
         return "Article Loaded";
       case "content_update":
         return "Article Updated";
+      case "artifact_get":
+        return "Loaded Artifact";
+      case "artifact_list":
+        return "Listed Artifacts";
+      case "artifact_create":
+        return "Artifact Created";
+      case "artifact_edit":
+        return "Artifact Updated";
+      case "artifact_publish":
+        return "Publish Queued";
+      case "artifact_unpublish":
+        return "Unpublished";
+      case "artifact_render":
+        return "Video Rendered";
       default:
         return tool.tool;
     }
@@ -110,6 +124,12 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
     return String(v);
   };
 
+  const showBody = Boolean(
+    tool.result &&
+      (!tool.tool.startsWith("artifact_") ||
+        (typeof tool.result === "object" && tool.result.error)),
+  );
+
   return (
     <div style="border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);overflow:hidden;display:flex;flex-direction:column;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
       <div
@@ -120,7 +140,7 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
           gap: "0.5rem",
           padding: "0.5rem 0.75rem",
           background: "var(--surface-3)",
-          borderBottom: tool.result ? "1px solid var(--border)" : "none",
+          borderBottom: showBody ? "1px solid var(--border)" : "none",
           userSelect: "none",
         }}
       >
@@ -149,7 +169,7 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
         </div>
       </div>
 
-      {tool.result && (
+      {tool.result && !tool.tool.startsWith("artifact_") && (
         <div style="padding:0.5rem 0.75rem;font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;line-height:1.55;">
           {typeof tool.result === "object" ? (
             <div style="display:flex;flex-direction:column;gap:3px;">
@@ -163,6 +183,11 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
           ) : (
             String(tool.result)
           )}
+        </div>
+      )}
+      {tool.result && tool.tool.startsWith("artifact_") && (typeof tool.result === "object" ? tool.result.error : null) && (
+        <div style="padding:0.4rem 0.75rem;font-size:0.7rem;color:var(--error,#ef4444);">
+          {String(tool.result.error)}
         </div>
       )}
     </div>

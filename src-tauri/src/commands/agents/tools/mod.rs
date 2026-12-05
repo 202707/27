@@ -21,6 +21,7 @@
 //   - content: blog_post_create, content_list, content_get, content_update
 //   - helpers: common DB lookup, item/vendor resolution, warehouse resolution
 
+pub mod artifacts;
 pub mod automations;
 pub mod content;
 pub mod crm;
@@ -1659,6 +1660,146 @@ pub fn registry() -> Vec<ToolSpec> {
                 "required": ["id"]
             }),
         },
+        ToolSpec {
+            name: "artifact_list",
+            domain: "artifacts",
+            description: "List created artifacts (slides, report, video, carousel), optionally filtered by type, domain, cms_id, or publish status.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "type": { "type": "string", "enum": ["slides", "report", "video", "carousel", "all"], "description": "Optional type filter" },
+                    "domain": { "type": "string", "description": "Optional business domain filter (e.g. 'social', 'shop', 'crm', 'inbox', 'content')" },
+                    "cms_id": { "type": "string", "description": "Optional linked CMS item / post / page / campaign ID" },
+                    "is_published": { "type": "integer", "enum": [0, 1], "description": "Optional publish status filter (1 = published, 0 = draft)" },
+                    "include_archived": { "type": "boolean", "description": "Set true to include soft-archived artifacts (default false)" },
+                    "limit": { "type": "integer", "description": "Maximum number of rows (default 50)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "artifact_get",
+            domain: "artifacts",
+            description: "Fetch an artifact by id or slug, including its current revision (`rev`), metadata, and HTML source.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Artifact ID or slug" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "artifact_create",
+            domain: "artifacts",
+            description: "Create a new self-contained HTML artifact (report, slides deck, carousel, or HyperFrames video). Sets source='agent'.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Human-readable title of the artifact" },
+                    "description": { "type": "string", "description": "Short summary or subtitle shown in list/share cards" },
+                    "type": { "type": "string", "enum": ["slides", "report", "video", "carousel"], "description": "Artifact type" },
+                    "html": { "type": "string", "description": "Self-contained HTML5 document (<= 2 MB, no base64 media, no GSAP, no external script src)" },
+                    "css": { "type": "string", "description": "Optional additional CSS merged on compose" },
+                    "js": { "type": "string", "description": "Optional additional JS merged on compose" },
+                    "domain": { "type": "string", "description": "Optional app domain tag (e.g. 'social', 'shop', 'crm', 'inbox', 'content')" },
+                    "cms_id": { "type": "string", "description": "Optional linked CMS entity ID" },
+                    "cms_slug": { "type": "string", "description": "Optional linked CMS entity slug" },
+                    "metadata": { "type": "object", "description": "Optional JSON metadata (aspectRatio, platform, theme, caption, signature)" },
+                    "source_id": { "type": "string", "description": "Optional originating record ID" },
+                    "source_type": { "type": "string", "description": "Optional originating record type (e.g. 'content', 'social_post', 'campaign')" },
+                    "agent_id": { "type": "string", "description": "Optional creating agent/bot ID" },
+                    "user_id": { "type": "string", "description": "Optional owner user/staff ID (defaults to 'owner')" },
+                    "updated_by": { "type": "string", "description": "Optional last-editor user/staff/agent ID" },
+                    "slug": { "type": "string", "description": "Optional URL slug for sharing" },
+                    "collection": { "type": "string", "description": "Optional collection label (default: 'Artifacts')" },
+                    "session_id": { "type": "string", "description": "Optional chat session ID that created it" }
+                },
+                "required": ["name", "type", "html"]
+            }),
+        },
+        ToolSpec {
+            name: "artifact_edit",
+            domain: "artifacts",
+            description: "Apply all-or-nothing exact search/replace edits to an artifact HTML document with optimistic concurrency `base_rev`. Copies prior HTML to `prev_html` for one-step undo.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Artifact ID" },
+                    "base_rev": { "type": "integer", "description": "Expected current revision (`rev`) from artifact_get" },
+                    "name": { "type": "string", "description": "Optional updated title" },
+                    "description": { "type": "string", "description": "Optional updated summary" },
+                    "domain": { "type": "string", "description": "Optional updated domain tag" },
+                    "cms_id": { "type": "string", "description": "Optional updated linked CMS ID" },
+                    "cms_slug": { "type": "string", "description": "Optional updated linked CMS slug" },
+                    "metadata": { "type": "object", "description": "Optional updated JSON metadata" },
+                    "updated_by": { "type": "string", "description": "Optional editor user/staff/agent ID" },
+                    "edits": {
+                        "type": "array",
+                        "description": "Ordered list of exact search/replace pairs; each old_str must match exactly once.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "old_str": { "type": "string" },
+                                "new_str": { "type": "string" }
+                            },
+                            "required": ["old_str", "new_str"]
+                        }
+                    }
+                },
+                "required": ["id", "base_rev", "edits"]
+            }),
+        },
+        ToolSpec {
+            name: "artifact_publish",
+            domain: "artifacts",
+            description: "Queue an approval-gated request to publish an artifact at /a/{slug} (creates an awaiting_approval item in agent_tasks).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Artifact ID" },
+                    "slug": { "type": "string", "description": "Optional public URL slug" },
+                    "reason": { "type": "string", "description": "Summary of what is being shared publicly" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "artifact_unpublish",
+            domain: "artifacts",
+            description: "Unpublish an artifact (sets is_published = 0).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Artifact ID" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "artifact_render",
+            domain: "artifacts",
+            description: "Render a 'video' artifact to MP4 using HyperFrames CLI (desktop only) and upload to R2.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Video artifact ID" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "artifact_list_media",
+            domain: "artifacts",
+            description: "List uploaded R2/CDN image, video, and audio assets from the Media Library so artifacts can embed hosted HTTPS URLs (never base64).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "file_type": { "type": "string", "enum": ["image", "video", "audio", "all"], "description": "Optional media type filter (default 'all')" },
+                    "search": { "type": "string", "description": "Optional filename/name/alt_text search filter" },
+                    "limit": { "type": "integer", "description": "Maximum items to return (1-100, default 30)" }
+                }
+            }),
+        },
     ]
 }
 
@@ -1730,6 +1871,50 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/expiring-domains" | "/domains" => Some(&["domain_list_expiring"]),
         "/domain-notes" => Some(&["domain_set_agent_notes"]),
         "/capabilities" | "/tools" | "/help" => Some(&["system_get_capabilities"]),
+        "/report" => Some(&[
+            "artifact_create",
+            "artifact_get",
+            "artifact_list",
+            "artifact_edit",
+            "artifact_list_media",
+            "inventory_get_levels",
+            "crm_search_contacts",
+            "crm_list_deals",
+            "crm_get_client_billing",
+            "content_list",
+            "social_tool_get_analytics",
+            "inbox_tool_get_digest",
+            "system_get_capabilities",
+        ]),
+        "/slides" => Some(&[
+            "artifact_create",
+            "artifact_get",
+            "artifact_list",
+            "artifact_edit",
+            "artifact_list_media",
+            "content_list",
+            "crm_list_deals",
+            "system_get_capabilities",
+        ]),
+        "/carousel" => Some(&[
+            "artifact_create",
+            "artifact_get",
+            "artifact_list",
+            "artifact_edit",
+            "artifact_list_media",
+            "content_list",
+            "social_tool_list_accounts",
+            "system_get_capabilities",
+        ]),
+        "/video" => Some(&[
+            "artifact_create",
+            "artifact_get",
+            "artifact_list",
+            "artifact_edit",
+            "artifact_render",
+            "artifact_list_media",
+            "system_get_capabilities",
+        ]),
         _ => None,
     };
 
@@ -1879,6 +2064,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
         ("inbox", "Unified inbox — thread triage, labelling, reply drafting, scheduling, and archiving"),
         ("social", "Social media accounts, content repurposing, draft composer, inbox conversations, and analytics"),
         ("automation", "Cloud automations — draft/inspect workflows, check run logs, and queue test runs"),
+        ("artifacts", "Artifacts studio — create, edit, render, and publish interactive slides, reports, and HyperFrames videos"),
         ("system", "Platform introspection and agent system utilities"),
     ];
 
@@ -2017,6 +2203,14 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "automation_create" => automations::automation_create(args, ctx).await,
         "automation_update" => automations::automation_update(args, ctx).await,
         "automation_run_now" => automations::automation_run_now(args, ctx).await,
+        "artifact_list" => artifacts::artifact_list(args, ctx).await,
+        "artifact_get" => artifacts::artifact_get(args, ctx).await,
+        "artifact_create" => artifacts::artifact_create(args, ctx).await,
+        "artifact_edit" => artifacts::artifact_edit(args, ctx).await,
+        "artifact_publish" => artifacts::artifact_publish(args, ctx).await,
+        "artifact_unpublish" => artifacts::artifact_unpublish(args, ctx).await,
+        "artifact_render" => artifacts::artifact_render(args, ctx).await,
+        "artifact_list_media" => artifacts::artifact_list_media(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
@@ -2037,8 +2231,16 @@ mod tests {
     #[test]
     fn test_registry_contains_all_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 100);
+        assert_eq!(tools.len(), 108);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
+        assert!(names.contains(&"artifact_list"));
+        assert!(names.contains(&"artifact_get"));
+        assert!(names.contains(&"artifact_create"));
+        assert!(names.contains(&"artifact_edit"));
+        assert!(names.contains(&"artifact_publish"));
+        assert!(names.contains(&"artifact_unpublish"));
+        assert!(names.contains(&"artifact_render"));
+        assert!(names.contains(&"artifact_list_media"));
         assert!(names.contains(&"automation_create"));
         assert!(names.contains(&"automation_list"));
         assert!(names.contains(&"automation_run_now"));
@@ -2175,7 +2377,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 100);
+        assert_eq!(summary["total_tools"], 108);
         assert!(summary["domains"].is_array());
     }
 

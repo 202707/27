@@ -4,6 +4,7 @@ pub mod affiliate;
 pub mod agents;
 pub mod analytics;
 pub mod app_commands;
+pub mod artifacts;
 pub mod auth;
 pub mod community;
 pub mod composio_integration;

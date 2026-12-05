@@ -4,7 +4,7 @@
 
 import { component$, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuBot, LuMessageSquare, LuBarChart3, LuTerminal, LuWrench, LuBell, LuZap } from "@qwikest/icons/lucide";
+import { LuBot, LuMessageSquare, LuBarChart3, LuTerminal, LuLayers, LuBell, LuZap } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 import { getAgentAnalytics, listChatSessions, listAgentCommands, listAgentTools } from "~/lib/ipc";
 import {
@@ -44,10 +44,10 @@ const TAB_ITEMS = [
   { id: "agents", label: "Agents", href: "/dashboard/agents/" },
   { id: "bots", label: "Bots", href: "/dashboard/agents/bots/" },
   { id: "automations", label: "Automations", href: "/dashboard/automations/" },
-  { id: "notifications", label: "Approvals", href: "/dashboard/agents/notifications/" },
+  { id: "artifacts", label: "Artifacts", href: "/dashboard/artifacts/" },
   { id: "commands", label: "Commands", href: "/dashboard/agents/commands/" },
-  { id: "tools", label: "Tools", href: "/dashboard/agents/tools/" },
   { id: "analytics", label: "Analytics", href: "/dashboard/agents/analytics/" },
+  { id: "notifications", label: "Approvals", href: "/dashboard/agents/notifications/" },
 ] as const;
 
 export const AgentTabs = component$(() => {
@@ -99,7 +99,6 @@ export const AgentTabs = component$(() => {
           setCachedCommandsList(cmds);
         }).catch(() => {});
       }
-    } else if (href === "/dashboard/agents/tools/") {
       if (!getCachedToolsList()) {
         listAgentTools().then((tools) => {
           setCachedToolsList(normalizeCatalogTools(tools));
@@ -114,6 +113,9 @@ export const AgentTabs = component$(() => {
     }
     const cleanHref = href.replace(/\/$/, "");
     const cleanPath = path.replace(/\/$/, "");
+    if (cleanHref === "/dashboard/agents/commands" && cleanPath.startsWith("/dashboard/agents/tools")) {
+      return true;
+    }
     return cleanPath === cleanHref || (cleanPath.startsWith(cleanHref + "/") && cleanHref !== "/dashboard/agents");
   };
 
@@ -145,12 +147,12 @@ export const AgentTabs = component$(() => {
                   <LuMessageSquare style="width: 1rem; height: 1rem;" />
                 ) : t.id === "automations" ? (
                   <LuZap style="width: 1rem; height: 1rem;" />
+                ) : t.id === "artifacts" ? (
+                  <LuLayers style="width: 1rem; height: 1rem;" />
                 ) : t.id === "notifications" ? (
                   <LuBell style="width: 1rem; height: 1rem;" />
                 ) : t.id === "commands" ? (
                   <LuTerminal style="width: 1rem; height: 1rem;" />
-                ) : t.id === "tools" ? (
-                  <LuWrench style="width: 1rem; height: 1rem;" />
                 ) : (
                   <LuBarChart3 style="width: 1rem; height: 1rem;" />
                 )}
@@ -161,8 +163,8 @@ export const AgentTabs = component$(() => {
         })}
       </div>
 
-      {/* Mobile Floating macOS Dock Slider (Shown on Bots, Automations, Notifications, Commands, Tools, and Analytics pages) */}
-      {(path.includes("/bots") || path.includes("/automations") || path.includes("/notifications") || path.includes("/analytics") || path.includes("/commands") || path.includes("/tools")) && (
+      {/* Mobile Floating macOS Dock Slider (Shown on Bots, Automations, Artifacts, Notifications, Commands, Tools, and Analytics pages) */}
+      {(path.includes("/bots") || path.includes("/automations") || (path.includes("/artifacts") && !path.includes("/edit")) || path.includes("/notifications") || path.includes("/analytics") || path.includes("/commands") || path.includes("/tools")) && (
         <MobileDock>
           <div class="tabs-dock-slider">
             {TAB_ITEMS.map((t) => {
@@ -180,12 +182,12 @@ export const AgentTabs = component$(() => {
                     <LuMessageSquare style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   ) : t.id === "automations" ? (
                     <LuZap style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
+                  ) : t.id === "artifacts" ? (
+                    <LuLayers style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   ) : t.id === "notifications" ? (
                     <LuBell style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   ) : t.id === "commands" ? (
                     <LuTerminal style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
-                  ) : t.id === "tools" ? (
-                    <LuWrench style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   ) : (
                     <LuBarChart3 style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
                   )}

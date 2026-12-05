@@ -8,7 +8,7 @@
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { LuBell, LuCheck, LuX, LuArrowRight, LuShieldAlert, LuCheckCheck, LuLoader } from "@qwikest/icons/lucide";
+import { LuBell, LuCheck, LuX, LuArrowRight, LuCheckCheck, LuLoader } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { safeInvoke } from "~/components/insights/types";
 import {
@@ -36,7 +36,7 @@ const STYLES = `
     height: 2rem;
     border-radius: 0.5rem;
     border: 1px solid var(--border);
-    background: var(--surface-1);
+    background: var(--surface-2);
     color: var(--text-secondary);
     cursor: pointer;
     padding: 0;
@@ -55,30 +55,31 @@ const STYLES = `
     min-width: 1rem;
     height: 1rem;
     padding: 0 0.25rem;
-    border-radius: 999px;
-    background: #ef4444;
-    color: #ffffff;
+    border-radius: 0.25rem;
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    border: 1px solid var(--border);
     font-size: 0.65rem;
     font-weight: 700;
-    line-height: 1rem;
+    line-height: 0.9rem;
     text-align: center;
     box-sizing: border-box;
     pointer-events: none;
   }
   .nb-badge.is-pending {
-    background: #f59e0b;
-    color: #111827;
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
   }
   .nb-popover {
     position: absolute;
-    top: calc(100% + 0.5rem);
+    top: calc(100% + 0.45rem);
     right: 0;
-    width: 390px;
-    max-width: calc(100vw - 1.5rem);
+    width: 352px;
+    max-width: calc(100vw - 1.25rem);
     background: var(--surface-2);
     border: 1px solid var(--border);
-    border-radius: 0.75rem;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+    border-radius: 0.625rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
     z-index: 1200;
     display: flex;
     flex-direction: column;
@@ -89,138 +90,204 @@ const STYLES = `
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.75rem 0.9rem;
+    padding: 0.65rem 0.85rem;
     border-bottom: 1px solid var(--border);
-    background: var(--surface-1);
+    background: var(--surface-2);
   }
   .nb-head-title {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    font-size: 0.85rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-primary);
   }
-  .nb-pill {
-    font-size: 0.6875rem;
-    font-weight: 600;
-    padding: 0.1rem 0.45rem;
-    border-radius: 999px;
-    background: rgba(245, 158, 11, 0.16);
-    color: #f59e0b;
+  .nb-head-sub {
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--text-secondary);
   }
   .nb-mark-all {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    background: transparent;
+    background: var(--surface-2);
     border: none;
     color: var(--text-secondary);
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 500;
     cursor: pointer;
-    padding: 0.2rem 0.4rem;
-    border-radius: 0.35rem;
+    padding: 0.2rem 0.35rem;
+    border-radius: 0.3rem;
   }
   .nb-mark-all:hover {
     color: var(--text-primary);
-    background: var(--surface-3);
+  }
+  .nb-tabs-wrap {
+    padding: 0.45rem 0.85rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .nb-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    padding: 2px;
+    border-radius: 0.5rem;
+    height: 32px;
+    box-sizing: border-box;
+    align-items: center;
+  }
+  .nb-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    height: 100%;
+    padding: 0 0.75rem;
+    border: none;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .nb-tab:hover {
+    color: var(--text-primary);
+  }
+  .nb-tab.is-active {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  }
+  .nb-tab-count {
+    font-size: 0.65rem;
+    font-weight: 600;
+    padding: 0 0.3rem;
+    border-radius: 0.25rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    line-height: 1.3;
+  }
+  .nb-tab.is-active .nb-tab-count {
+    background: transparent;
+    border: 1px solid currentColor;
+    color: var(--button-primary-text);
+    opacity: 0.85;
   }
   .nb-list {
-    max-height: 380px;
+    max-height: 360px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.625rem;
+    background: var(--surface-2);
   }
   .nb-item {
-    background: var(--surface-3);
-    border: 1px solid var(--border);
-    border-radius: 0.55rem;
-    padding: 0.65rem 0.75rem;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 0.7rem 0.85rem;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.25rem;
   }
-  .nb-item.is-unread {
-    border-color: rgba(99, 102, 241, 0.35);
+  .nb-item:last-child {
+    border-bottom: none;
   }
   .nb-item-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.4rem;
+    gap: 0.5rem;
   }
   .nb-meta {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    font-size: 0.6875rem;
+    font-size: 0.7rem;
     color: var(--text-secondary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .nb-tag {
-    padding: 0.08rem 0.4rem;
-    border-radius: 0.25rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    font-weight: 600;
-    text-transform: uppercase;
-    font-size: 0.625rem;
-    color: var(--text-secondary);
+  .nb-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 1.5px;
+    background: var(--button-primary-bg);
+    flex-shrink: 0;
   }
-  .nb-tag.is-approval {
-    background: rgba(245, 158, 11, 0.14);
-    border-color: rgba(245, 158, 11, 0.35);
-    color: #f59e0b;
+  .nb-dot.is-alert {
+    background: var(--button-primary-bg);
   }
-  .nb-tag.is-failed {
-    background: rgba(239, 68, 68, 0.14);
-    border-color: rgba(239, 68, 68, 0.35);
-    color: #ef4444;
+  .nb-dot.is-err {
+    background: var(--button-primary-bg);
   }
   .nb-item-title {
-    font-size: 0.8125rem;
-    font-weight: 600;
+    font-size: 0.8rem;
+    font-weight: 500;
     color: var(--text-primary);
     line-height: 1.35;
   }
+  .nb-item.is-unread .nb-item-title {
+    font-weight: 600;
+  }
   .nb-item-reason {
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     color: var(--text-secondary);
     line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .nb-actions {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.4rem;
-    margin-top: 0.15rem;
+    margin-top: 0.25rem;
   }
   .nb-approve {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    padding: 0.25rem 0.6rem;
-    border-radius: 0.375rem;
-    border: none;
-    background: var(--text-primary);
-    color: var(--surface-1);
+    height: 1.65rem;
+    padding: 0 0.55rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-primary);
     font-size: 0.72rem;
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
+  }
+  .nb-approve:hover:not(:disabled) {
+    border-color: var(--text-primary);
   }
   .nb-reject {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    padding: 0.25rem 0.6rem;
-    border-radius: 0.375rem;
+    height: 1.65rem;
+    padding: 0 0.55rem;
+    border-radius: 0.35rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-secondary);
     font-size: 0.72rem;
     font-weight: 500;
     cursor: pointer;
+  }
+  .nb-reject:hover:not(:disabled) {
+    color: var(--text-primary);
+    border-color: var(--text-secondary);
   }
   .nb-approve:disabled, .nb-reject:disabled {
     opacity: 0.55;
@@ -229,69 +296,23 @@ const STYLES = `
   .nb-empty {
     padding: 2rem 1rem;
     text-align: center;
-    font-size: 0.8125rem;
+    font-size: 0.78rem;
     color: var(--text-secondary);
   }
   .nb-footer {
     border-top: 1px solid var(--border);
-    background: var(--surface-1);
-    padding: 0.55rem 0.9rem;
+    background: var(--surface-2);
+    padding: 0.5rem 0.85rem;
     display: flex;
     align-items: center;
-    justify-content: space-between;
   }
   .nb-footer-link {
     width: 100%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--text-primary);
+    color: var(--text-secondary);
     text-decoration: none;
   }
   .nb-footer-link:hover {
-    text-decoration: underline;
-  }
-  .nb-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface-1);
-  }
-  .nb-tab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    padding: 0.5rem 0.6rem;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 0.78rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
-  }
-  .nb-tab:hover {
     color: var(--text-primary);
-  }
-  .nb-tab.is-active {
-    color: var(--text-primary);
-    border-bottom-color: var(--accent);
-  }
-  .nb-tab-count {
-    font-size: 0.65rem;
-    font-weight: 700;
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
-    background: var(--surface-3);
-    color: var(--text-secondary);
-  }
-  .nb-tab.is-active .nb-tab-count {
-    background: var(--accent);
-    color: #ffffff;
   }
 `;
 
@@ -505,43 +526,44 @@ export const NotificationBell = component$(() => {
         <div data-notif-popover="true" class="nb-popover">
           <div class="nb-head">
             <span class="nb-head-title">
-              <LuShieldAlert style="width:0.9rem;height:0.9rem;color:#f59e0b;" />
               <span>Notifications</span>
               {totalPending > 0 && (
-                <span class="nb-pill">{totalPending} pending</span>
+                <span class="nb-head-sub">· {totalPending} pending</span>
               )}
             </span>
             {activeTab.value === "agents" && unreadCount.value > 0 && (
               <button type="button" onClick$={handleMarkAllRead} class="nb-mark-all">
-                <LuCheckCheck style="width:0.8rem;height:0.8rem;" />
+                <LuCheckCheck style="width:0.75rem;height:0.75rem;" />
                 Mark read
               </button>
             )}
           </div>
 
-          <div class="nb-tabs">
-            <button
-              type="button"
-              class={`nb-tab ${activeTab.value === "agents" ? "is-active" : ""}`}
-              onClick$={() => { activeTab.value = "agents"; }}
-            >
-              <span>Agents</span>
-              {unreadCount.value > 0 && <span class="nb-tab-count">{unreadCount.value}</span>}
-            </button>
-            <button
-              type="button"
-              class={`nb-tab ${activeTab.value === "inbox" ? "is-active" : ""}`}
-              onClick$={() => { activeTab.value = "inbox"; }}
-            >
-              <span>Inbox</span>
-              {inboxTotal > 0 && <span class="nb-tab-count">{inboxTotal}</span>}
-            </button>
+          <div class="nb-tabs-wrap">
+            <div class="nb-tabs">
+              <button
+                type="button"
+                class={`nb-tab ${activeTab.value === "agents" ? "is-active" : ""}`}
+                onClick$={() => { activeTab.value = "agents"; }}
+              >
+                <span>Agents</span>
+                {unreadCount.value > 0 && <span class="nb-tab-count">{unreadCount.value}</span>}
+              </button>
+              <button
+                type="button"
+                class={`nb-tab ${activeTab.value === "inbox" ? "is-active" : ""}`}
+                onClick$={() => { activeTab.value = "inbox"; }}
+              >
+                <span>Inbox</span>
+                {inboxTotal > 0 && <span class="nb-tab-count">{inboxTotal}</span>}
+              </button>
+            </div>
           </div>
 
           <div class="nb-list">
             {activeTab.value === "inbox" ? (
               inboxTotal === 0 ? (
-                <div class="nb-empty">Reply Zero clear — no Inbox drafts, approvals, or held items.</div>
+                <div class="nb-empty">No pending Inbox drafts, approvals, or held items.</div>
               ) : (
                 <>
                   {inboxDrafts.slice(0, 5).map((d) => {
@@ -549,11 +571,11 @@ export const NotificationBell = component$(() => {
                     return (
                       <div key={d.id} class="nb-item is-unread">
                         <div class="nb-item-top">
-                          <div class="nb-meta">
-                            <span class="nb-tag">draft</span>
-                            <span class="nb-tag is-approval">Reply Zero</span>
-                          </div>
-                          <span class="nb-meta">{formatRelTime(d.created_at)}</span>
+                          <span class="nb-meta">
+                            <span class="nb-dot is-alert" />
+                            <span>Reply Zero · Draft</span>
+                          </span>
+                          <span class="nb-meta" style="flex-shrink:0;">{formatRelTime(d.created_at)}</span>
                         </div>
                         <div class="nb-item-title">{d.subject || d.thread_subject || "(AI Draft)"}</div>
                         <div class="nb-item-reason">To: {d.to_addrs}</div>
@@ -564,7 +586,7 @@ export const NotificationBell = component$(() => {
                             onClick$={() => handleInboxDraftAction(d.id, true)}
                             class="nb-approve"
                           >
-                            <LuCheck style="width:0.75rem;height:0.75rem;" />
+                            <LuCheck style="width:0.7rem;height:0.7rem;" />
                             Approve &amp; Send
                           </button>
                           <button
@@ -573,7 +595,7 @@ export const NotificationBell = component$(() => {
                             onClick$={() => handleInboxDraftAction(d.id, false)}
                             class="nb-reject"
                           >
-                            <LuX style="width:0.75rem;height:0.75rem;" />
+                            <LuX style="width:0.7rem;height:0.7rem;" />
                             Reject
                           </button>
                         </div>
@@ -586,11 +608,11 @@ export const NotificationBell = component$(() => {
                     return (
                       <div key={a.id} class="nb-item is-unread">
                         <div class="nb-item-top">
-                          <div class="nb-meta">
-                            <span class="nb-tag">inbox</span>
-                            <span class="nb-tag is-approval">Approval</span>
-                          </div>
-                          <span class="nb-meta">{formatRelTime(a.created_at)}</span>
+                          <span class="nb-meta">
+                            <span class="nb-dot is-alert" />
+                            <span>Inbox · Approval</span>
+                          </span>
+                          <span class="nb-meta" style="flex-shrink:0;">{formatRelTime(a.created_at)}</span>
                         </div>
                         <div class="nb-item-title">{a.title}</div>
                         <div class="nb-actions">
@@ -600,7 +622,7 @@ export const NotificationBell = component$(() => {
                             onClick$={() => handleInboxApprovalAction(a.id, true)}
                             class="nb-approve"
                           >
-                            <LuCheck style="width:0.75rem;height:0.75rem;" />
+                            <LuCheck style="width:0.7rem;height:0.7rem;" />
                             Approve
                           </button>
                           <button
@@ -609,7 +631,7 @@ export const NotificationBell = component$(() => {
                             onClick$={() => handleInboxApprovalAction(a.id, false)}
                             class="nb-reject"
                           >
-                            <LuX style="width:0.75rem;height:0.75rem;" />
+                            <LuX style="width:0.7rem;height:0.7rem;" />
                             Reject
                           </button>
                         </div>
@@ -622,11 +644,11 @@ export const NotificationBell = component$(() => {
                     return (
                       <div key={h.id} class="nb-item is-unread">
                         <div class="nb-item-top">
-                          <div class="nb-meta">
-                            <span class="nb-tag is-failed">{h.screen_status}</span>
-                            <span class="nb-tag">held</span>
-                          </div>
-                          <span class="nb-meta">{formatRelTime(h.received_at)}</span>
+                          <span class="nb-meta">
+                            <span class="nb-dot is-err" />
+                            <span>Held · {h.screen_status}</span>
+                          </span>
+                          <span class="nb-meta" style="flex-shrink:0;">{formatRelTime(h.received_at)}</span>
                         </div>
                         <div class="nb-item-title">{h.subject || "(No subject)"}</div>
                         <div class="nb-item-reason">From: {h.from_addr}</div>
@@ -647,15 +669,16 @@ export const NotificationBell = component$(() => {
               )
             ) : loading.value && items.value.length === 0 ? (
               <div class="nb-empty">
-                <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" />
+                <LuLoader style="width:0.9rem;height:0.9rem;animation:spin 1s linear infinite;" />
               </div>
             ) : items.value.length === 0 ? (
-              <div class="nb-empty">No agent notifications or pending approvals.</div>
+              <div class="nb-empty">All caught up.</div>
             ) : (
               items.value.slice(0, 10).map((item) => {
                 const isApproval = item.status === "awaiting_approval";
                 const isFailed = item.status === "failed" || item.status === "rejected";
                 const isBusy = busyId.value === item.id;
+                const statusLabel = isApproval ? "Needs approval" : item.status;
 
                 return (
                   <div
@@ -663,13 +686,15 @@ export const NotificationBell = component$(() => {
                     class={`nb-item ${!item.isRead || isApproval ? "is-unread" : ""}`}
                   >
                     <div class="nb-item-top">
-                      <div class="nb-meta">
-                        <span class="nb-tag">{item.agentId || "agent"}</span>
-                        <span class={`nb-tag ${isApproval ? "is-approval" : isFailed ? "is-failed" : ""}`}>
-                          {isApproval ? "Approval" : item.status}
-                        </span>
-                      </div>
-                      <span class="nb-meta">{formatRelTime(item.createdAt)}</span>
+                      <span class="nb-meta">
+                        {(!item.isRead || isApproval || isFailed) && (
+                          <span
+                            class={`nb-dot ${isApproval ? "is-alert" : isFailed ? "is-err" : ""}`}
+                          />
+                        )}
+                        <span>{item.agentId || "Agent"} · {statusLabel}</span>
+                      </span>
+                      <span class="nb-meta" style="flex-shrink:0;">{formatRelTime(item.createdAt)}</span>
                     </div>
 
                     <div class="nb-item-title">{item.title}</div>
@@ -728,11 +753,14 @@ export const NotificationBell = component$(() => {
                 isOpen.value = false;
               }}
               class="nb-footer-link"
+              style="width:100%;display:block;text-decoration:none;color:var(--text-secondary);"
             >
-              <span>
-                {activeTab.value === "inbox" ? "Open Reply Zero review" : "View all notifications"}
+              <span style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem;width:100%;font-size:0.72rem;font-weight:500;">
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  {activeTab.value === "inbox" ? "Open Reply Zero review" : "View all notifications"}
+                </span>
+                <LuArrowRight style="width:0.78rem;height:0.78rem;flex-shrink:0;" />
               </span>
-              <LuArrowRight style="width:0.85rem;height:0.85rem;" />
             </Link>
           </div>
         </div>

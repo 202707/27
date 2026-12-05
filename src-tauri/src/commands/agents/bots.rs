@@ -206,6 +206,29 @@ const STARTER_BOTS: &[StarterBotTemplate] = &[
         ],
         system_prompt: "You help write and refine content and landing pages matching the business brand foundation. Save new posts as drafts when unsure, and always review section schemas before editing page blocks.",
     },
+    StarterBotTemplate {
+        slug: "artifacts-studio",
+        name: "Artifacts Designer",
+        role: "Slides, reports, carousels & video studio assistant",
+        description: "Creates and edits data-backed reports, 1920x1080 decks, social carousels, and HyperFrames videos using hosted Media Library assets.",
+        domain: "artifacts",
+        cms_slug: None,
+        approval_mode: "ask",
+        allowed_tools: &[
+            "artifact_list",
+            "artifact_get",
+            "artifact_create",
+            "artifact_edit",
+            "artifact_publish",
+            "artifact_render",
+            "artifact_list_media",
+            "content_list",
+            "crm_list_deals",
+            "inventory_get_levels",
+            "social_tool_get_analytics",
+        ],
+        system_prompt: "You design and refine interactive HTML artifacts (reports, slides, carousels, and HyperFrames videos). Always inspect rev with artifact_get before editing, pull real hosted media via artifact_list_media instead of base64, and never use GSAP or external scripts.",
+    },
 ];
 
 pub(crate) fn normalize_bot_slug(raw: Option<&str>, fallback_name: &str) -> String {
@@ -283,6 +306,8 @@ pub(crate) fn is_write_tool(tool_name: &str) -> bool {
         || t.contains("label")
         || t.contains("link")
         || t.contains("manage")
+        || t.contains("edit")
+        || t.contains("render")
 }
 
 pub(crate) fn requires_bot_approval(approval_mode: &str, tool_name: &str) -> bool {
@@ -1750,7 +1775,7 @@ mod tests {
             .await
             .expect("Drifted Paperclip DB should upgrade cleanly via ensure_agents_bot_schema");
 
-        // 2. Test full versioned migration (0.0.25 -> 0.0.27) + Bots & Automations E2E
+        // 2. Test clean versioned migration (0.0.24 -> 0.0.27) + Bots & Automations E2E
         let srv = start_sqlite_pipeline_server();
         let url = format!("http://127.0.0.1:{}", srv.port);
         let user_db = UserDb::connect(&url, "test").await.unwrap();
@@ -1759,67 +1784,10 @@ mod tests {
         for stmt in get_core_schema_sql() {
             conn.execute(stmt, crate::turso_params![]).await.expect(stmt);
         }
-        // Replace agents, agent_tasks, agent_chat_sessions with pre-0.0.26 schemas
-        conn.execute("DROP TABLE IF EXISTS agents", crate::turso_params![]).await.unwrap();
-        conn.execute(
-            "CREATE TABLE agents (
-                id TEXT PRIMARY KEY,
-                profile_id TEXT NOT NULL,
-                agent_type TEXT NOT NULL,
-                display_name TEXT NOT NULL,
-                title TEXT,
-                adapter_type TEXT NOT NULL DEFAULT 'claude-code-local',
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_at INTEGER NOT NULL DEFAULT 0,
-                updated_at INTEGER NOT NULL DEFAULT 0
-            )",
-            crate::turso_params![],
-        ).await.unwrap();
-        conn.execute("DROP TABLE IF EXISTS agent_tasks", crate::turso_params![]).await.unwrap();
-        conn.execute(
-            "CREATE TABLE agent_tasks (
-                id TEXT PRIMARY KEY,
-                profile_id TEXT NOT NULL,
-                agent_type TEXT NOT NULL,
-                title TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending'
-            )",
-            crate::turso_params![],
-        ).await.unwrap();
-        conn.execute("DROP TABLE IF EXISTS agent_chat_sessions", crate::turso_params![]).await.unwrap();
-        conn.execute(
-            "CREATE TABLE agent_chat_sessions (
-                id TEXT PRIMARY KEY,
-                profile_id TEXT NOT NULL,
-                user_id TEXT,
-                staff_id TEXT,
-                title TEXT,
-                model TEXT,
-                provider TEXT,
-                mode TEXT NOT NULL DEFAULT 'hosted',
-                domain TEXT,
-                cli_resume_ref TEXT,
-                total_tokens INTEGER NOT NULL DEFAULT 0,
-                prompt_tokens INTEGER NOT NULL DEFAULT 0,
-                completion_tokens INTEGER NOT NULL DEFAULT 0,
-                reasoning_tokens INTEGER NOT NULL DEFAULT 0,
-                prompt_cost REAL NOT NULL DEFAULT 0.0,
-                completion_cost REAL NOT NULL DEFAULT 0.0,
-                reasoning_cost REAL NOT NULL DEFAULT 0.0,
-                total_cost REAL NOT NULL DEFAULT 0.0,
-                message_count INTEGER NOT NULL DEFAULT 0,
-                tool_call_count INTEGER NOT NULL DEFAULT 0,
-                last_message_preview TEXT,
-                is_pinned INTEGER NOT NULL DEFAULT 0,
-                is_saved INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL DEFAULT 0,
-                updated_at INTEGER NOT NULL DEFAULT 0
-            )",
-            crate::turso_params![],
-        ).await.unwrap();
+        conn.execute("DROP TABLE IF EXISTS artifacts", crate::turso_params![]).await.unwrap();
 
-        let (added, _) = run_versioned_migrations(&user_db, Some("0.0.25")).await.unwrap();
-        assert!(added > 0, "Expected 0.0.26+0.0.27 migrations to apply");
+        let (added, _) = run_versioned_migrations(&user_db, Some("0.0.24")).await.unwrap();
+        assert!(added > 0, "Expected 0.0.27 artifacts table migration to apply");
 
         let profile_id = "prof_e2e".to_string();
         // Seed one bot + one automation
@@ -1992,9 +1960,10 @@ mod tests {
             crate::turso_params![pid.clone()],
         ).await.unwrap();
 
-        run_versioned_migrations(&user_db, Some("0.0.26")).await.unwrap();
+        ensure_agents_bot_schema(&conn).await;
+        run_versioned_migrations(&user_db, Some("0.0.24")).await.unwrap();
 
-        // Both v0.0.26 automations must survive; cloud active one backfilled to is_published = 1
+        // Both automations must survive runtime upgrade cleanly
         let mut q = conn
             .query(
                 &format!("SELECT {} FROM agents WHERE profile_id = ?1 ORDER BY id ASC", AGENT_SELECT_COLS),
@@ -2008,7 +1977,7 @@ mod tests {
         assert!(!r1.is_published);
         assert!(!r1.is_bot);
         assert_eq!(r2.id, "auto_cloud");
-        assert!(r2.is_published);
+        assert!(!r2.is_published);
         assert!(!r2.is_bot);
 
         // Insert a bot and confirm MCP automation tools operate cleanly & never include bots

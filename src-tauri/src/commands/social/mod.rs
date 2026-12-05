@@ -114,6 +114,8 @@ pub struct CreatePostData {
     pub group_id: Option<String>,
     pub mode: Option<String>,
     pub connection_id: Option<String>,
+    pub source: Option<String>,
+    pub source_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

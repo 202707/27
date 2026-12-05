@@ -84,6 +84,29 @@ pub enum SocialDispatchPlan {
     },
 }
 
+pub(super) async fn mark_artifact_posted_if_applicable(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    source: Option<&str>,
+    source_id: Option<&str>,
+) {
+    let is_artifact = source
+        .map(|s| s.trim().eq_ignore_ascii_case("artifact"))
+        .unwrap_or(false);
+    let Some(artifact_id) = source_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if !is_artifact {
+        return;
+    }
+    let _ = conn
+        .execute(
+            "UPDATE artifacts SET is_posted = 1, updated_at = strftime('%s','now') WHERE id = ?1 AND profile_id = ?2",
+            crate::turso_params![artifact_id.to_string(), profile_id.to_string()],
+        )
+        .await;
+}
+
 pub(super) struct DispatchOutcome {
     pub(super) final_status: String,
     pub(super) external_post_id: Option<String>,
@@ -900,6 +923,16 @@ pub async fn publish_social_post_by_id(
     .await
     .map_err(|e| e.to_string())?;
 
-    fetch_social_post_row(conn, post_id).await
+    let updated_row = fetch_social_post_row(conn, post_id).await?;
+    if updated_row.status == "published" {
+        mark_artifact_posted_if_applicable(
+            conn,
+            profile_id,
+            Some(updated_row.source.as_str()),
+            updated_row.source_id.as_deref(),
+        )
+        .await;
+    }
+    Ok(updated_row)
 }
 

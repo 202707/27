@@ -854,6 +854,19 @@ pub async fn resolve_agent_approval(
             return Ok(val);
         }
 
+        // Route Artifacts publish approvals (`agent_id == 'artifacts'`)
+        if let Ok(val) = crate::commands::agents::tools::artifacts::resolve_artifact_approval_internal(
+            &conn,
+            &profile_id,
+            &approval_id,
+            approve,
+            reason.clone(),
+        )
+        .await
+        {
+            return Ok(val);
+        }
+
         // Route Inbox agent_tasks through the Inbox executor + cooldown helper
         match crate::commands::inbox::agent::resolve_inbox_approval_internal(
             &conn,

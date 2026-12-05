@@ -11,8 +11,8 @@ import {
   useStyles$,
   $,
 } from "@builder.io/qwik";
-import type { DocumentHead } from "@builder.io/qwik-city";
-import { LuSearch, LuRefreshCw } from "@qwikest/icons/lucide";
+import { Link, type DocumentHead } from "@builder.io/qwik-city";
+import { LuSearch, LuRefreshCw, LuTerminal, LuWrench } from "@qwikest/icons/lucide";
 import {
   AgentToolsPicker,
   DEFAULT_CATALOG_TOOLS,
@@ -33,26 +33,60 @@ const TOOLS_PAGE_STYLES = `
     justify-content: space-between;
     gap: 0.75rem;
     margin-bottom: 1rem;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .bk-tools-toolbar-left {
     display: flex;
     align-items: center;
     gap: 0.625rem;
-    flex-wrap: wrap;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .bk-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.2rem;
+    height: 2.125rem;
+    box-sizing: border-box;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    flex-shrink: 0;
+  }
+  .bk-mode-toggle-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    height: 100%;
+    padding: 0 0.55rem;
+    border-radius: 0.275rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-decoration: none;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
+  }
+  .bk-mode-toggle-item.active {
+    background: var(--surface-1);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
   }
   .bk-tools-toolbar-right {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    flex-wrap: wrap;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
   }
   .bk-tools-search-box {
     position: relative;
-    min-width: 220px;
-    max-width: 300px;
+    width: 200px;
+    min-width: 150px;
   }
-  @media (max-width: 640px) {
+  @media (max-width: 768px) {
     .bk-tools-toolbar {
       flex-direction: column;
       align-items: stretch !important;
@@ -64,17 +98,19 @@ const TOOLS_PAGE_STYLES = `
     .bk-tools-toolbar-right {
       width: 100%;
       display: flex;
+      flex-wrap: wrap;
       gap: 0.5rem;
     }
     .bk-tools-search-box {
-      flex: 1 !important;
+      flex: 1 1 140px !important;
+      width: auto !important;
       min-width: 0 !important;
       max-width: none !important;
     }
   }
 `;
 
-const CANONICAL_DOMAIN_ORDER = ["shop", "crm", "content", "pages", "domains", "system"];
+const CANONICAL_DOMAIN_ORDER = ["shop", "crm", "inbox", "social", "automation", "content", "pages", "domains", "artifacts", "system"];
 
 export default component$(() => {
   useStyles$(TOOLS_PAGE_STYLES);
@@ -196,6 +232,17 @@ export default component$(() => {
         </div>
 
         <div class="bk-tools-toolbar-right">
+          <div class="bk-mode-toggle" role="tablist" aria-label="Commands and Tools view toggle">
+            <Link href="/dashboard/agents/commands/" class="bk-mode-toggle-item">
+              <LuTerminal style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span>Commands</span>
+            </Link>
+            <Link href="/dashboard/agents/tools/" class="bk-mode-toggle-item active">
+              <LuWrench style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span>Tools</span>
+            </Link>
+          </div>
+
           <div class="bk-tools-search-box">
             <LuSearch
               style={{

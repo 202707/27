@@ -198,6 +198,17 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
   // ── Content / Blog ──────────────────────────────────────────────────────────
   {
     category: "Content / Blog",
+    name: "Artifacts",
+    description: "Create, edit & share slides, reports & videos",
+    tagline: "Agent-first slides, reports & videos.",
+    iconId: "artifacts",
+    href: "/dashboard/artifacts",
+    color: "#6366F1",
+    status: "live",
+    liveCaption: "Open Artifacts",
+  },
+  {
+    category: "Content / Blog",
     name: "Content",
     description: "Manage content hubs, blogs, docs & notes",
     tagline: "Manage your content hubs",
@@ -281,7 +292,6 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     liveCaption: "Open Agents",
   },
   {
-    id: "automation",
     category: "AI & Customer Engagement",
     name: "Automations",
     description: "Scheduled workflows & event triggers",
@@ -289,6 +299,8 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     iconId: "automation",
     href: "/dashboard/automations/",
     color: "#F59E0B",
+    status: "live",
+    liveCaption: "Open Automations",
   },
   {
     id: "forms",
@@ -773,7 +785,11 @@ export default component$(() => {
             ? isLinksInstalled
             : installedAppsList.value.includes(app.id)) ||
         (app.id === "chat-agent" && installedAppsList.value.includes("chat"));
-      const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
+      const isFreeApp =
+        app.id === "store" ||
+        app.id === "links" ||
+        app.id === "link-in-bio" ||
+        app.id === "artifacts";
       const cardUpgradeRequired = showUpgrade && !isFreeApp;
       const isInstalling = installingApp.value === app.id;
       return (

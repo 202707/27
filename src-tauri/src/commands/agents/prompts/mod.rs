@@ -6,6 +6,7 @@
 // - Tier 3: Command Directives (e.g. /create-page, /add-inventory-from-invoice)
 // - Critical Safety Rules
 
+pub mod artifacts;
 pub mod automation;
 pub mod content;
 pub mod crm;
@@ -14,6 +15,7 @@ pub mod pages;
 pub mod shop;
 pub mod social;
 
+pub use artifacts::*;
 pub use automation::*;
 pub use content::*;
 pub use crm::*;
@@ -52,6 +54,7 @@ pub async fn build_system_prompt_with_command(
     installed_apps.insert("pages".to_string());
     installed_apps.insert("crm".to_string());
     installed_apps.insert("content".to_string());
+    installed_apps.insert("artifacts".to_string());
     installed_apps.insert("system".to_string());
 
     let apps_q = "SELECT installed FROM profile_apps WHERE profile_id = ?1 LIMIT 1";
@@ -88,6 +91,10 @@ pub async fn build_system_prompt_with_command(
     let is_inbox = d == "inbox" || is_all || trimmed_msg.map_or(false, |t| inbox::inbox_command_directive(t).is_some());
     let is_social = d == "social" || is_all || trimmed_msg.map_or(false, |t| social::social_command_directive(t).is_some());
     let is_automation = d == "automation" || is_all || trimmed_msg.map_or(false, |t| automation::automation_command_directive(t).is_some());
+    let is_artifacts = d == "artifacts"
+        || d == "artefacts"
+        || (is_all && installed_apps.contains("artifacts"))
+        || trimmed_msg.map_or(false, |t| artifacts::artifacts_command_directive(t).is_some());
     let is_content = d == "content" || (is_all && installed_apps.contains("content")) || cmd_has_content;
 
     // 3. Pull Active Logged-in User (Owner / Operator)
@@ -123,10 +130,11 @@ pub async fn build_system_prompt_with_command(
     let mut settings_country: Option<String> = None;
     let mut settings_currency: Option<String> = None;
     let mut settings_location: Option<String> = None;
+    let mut settings_theme: Option<String> = None;
 
     if let Ok(mut rows) = conn
         .query(
-            "SELECT site_title, industry, country, currency, location FROM settings WHERE profile_id = ?1 LIMIT 1",
+            "SELECT site_title, industry, country, currency, location, theme FROM settings WHERE profile_id = ?1 LIMIT 1",
             crate::turso_params![profile_id],
         )
         .await
@@ -137,6 +145,7 @@ pub async fn build_system_prompt_with_command(
             settings_country = row.get(2).unwrap_or(None);
             settings_currency = row.get(3).unwrap_or(None);
             settings_location = row.get(4).unwrap_or(None);
+            settings_theme = row.get(5).unwrap_or(None);
         }
     }
 
@@ -359,6 +368,43 @@ pub async fn build_system_prompt_with_command(
     if is_automation {
         prompt.push_str(automation::automation_domain_prompt());
     }
+    if is_artifacts {
+        let mut brand_parts: Vec<String> = Vec::new();
+        if let Ok(mut bf_rows) = conn
+            .query(
+                "SELECT brand_voice, about_me, working_style FROM brand_foundation WHERE profile_id = ?1 LIMIT 1",
+                crate::turso_params![profile_id],
+            )
+            .await
+        {
+            if let Ok(Some(row)) = bf_rows.next().await {
+                if let Ok(Some(v)) = row.get::<Option<String>>(0) {
+                    if !v.trim().is_empty() {
+                        brand_parts.push(format!("- Voice: {}", v.trim()));
+                    }
+                }
+                if let Ok(Some(a)) = row.get::<Option<String>>(1) {
+                    if !a.trim().is_empty() {
+                        brand_parts.push(format!("- About: {}", a.trim()));
+                    }
+                }
+                if let Ok(Some(w)) = row.get::<Option<String>>(2) {
+                    if !w.trim().is_empty() {
+                        brand_parts.push(format!("- Style: {}", w.trim()));
+                    }
+                }
+            }
+        }
+        if let Some(th) = settings_theme.as_deref().map(str::trim).filter(|s| !s.is_empty() && *s != "{}") {
+            brand_parts.push(format!("- Theme colors JSON: {th}"));
+        }
+        let brand_ctx = if brand_parts.is_empty() {
+            None
+        } else {
+            Some(brand_parts.join("\n"))
+        };
+        prompt.push_str(&artifacts::artifacts_domain_prompt(brand_ctx.as_deref()));
+    }
     if is_content {
         prompt.push_str(&content::content_domain_prompt_for(
             message,
@@ -388,6 +434,9 @@ pub async fn build_system_prompt_with_command(
     if is_automation {
         prompt.push_str(automation::automation_commands_directory());
     }
+    if is_artifacts {
+        prompt.push_str(artifacts::artifacts_commands_directory());
+    }
     if is_content {
         prompt.push_str(content::content_commands_directory());
     }
@@ -405,6 +454,8 @@ pub async fn build_system_prompt_with_command(
         } else if let Some(dir) = social::social_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = automation::automation_command_directive(trimmed) {
+            prompt.push_str(dir);
+        } else if let Some(dir) = artifacts::artifacts_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(ref dir) = content_directive {
             prompt.push_str(dir);

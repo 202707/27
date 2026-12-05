@@ -206,7 +206,7 @@ impl TursoConn {
         }
     }
 
-    pub async fn query(&self, sql: &str, params: Vec<TursoParam>) -> Result<TursoRows> {
+    async fn execute_pipeline_result(&self, sql: &str, params: Vec<TursoParam>) -> Result<Value> {
         let args: Vec<Value> = params.iter().map(|p| p.to_json()).collect();
         let body = json!({
             "requests": [
@@ -223,7 +223,11 @@ impl TursoConn {
             return Err(anyhow!("Turso query error: {}", msg));
         }
 
-        let result = &first["response"]["result"];
+        Ok(first["response"]["result"].clone())
+    }
+
+    pub async fn query(&self, sql: &str, params: Vec<TursoParam>) -> Result<TursoRows> {
+        let result = self.execute_pipeline_result(sql, params).await?;
 
         // Capture column names from response
         let col_names: Vec<String> = result["cols"]
@@ -247,8 +251,8 @@ impl TursoConn {
     }
 
     pub async fn execute(&self, sql: &str, params: Vec<TursoParam>) -> Result<u64> {
-        let _ = self.query(sql, params).await?;
-        Ok(0)
+        let result = self.execute_pipeline_result(sql, params).await?;
+        Ok(result["affected_row_count"].as_u64().unwrap_or(0))
     }
 
     /// Prepared-statement shim — returns a TursoStmt that sends the query at call time.

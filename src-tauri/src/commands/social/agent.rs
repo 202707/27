@@ -983,6 +983,15 @@ pub async fn social_approve_post_draft(
             .map_err(|e| e.to_string())?;
 
             let post = super::dispatch::fetch_social_post_row(&conn, &post_id).await?;
+            if post.status == "published" || outcome.final_status == "published" {
+                super::dispatch::mark_artifact_posted_if_applicable(
+                    &conn,
+                    &profile_id,
+                    Some(post.source.as_str()),
+                    post.source_id.as_deref(),
+                )
+                .await;
+            }
             Ok(json!({
                 "approved": true,
                 "mode": effective_mode,

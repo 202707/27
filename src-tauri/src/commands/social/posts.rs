@@ -2,8 +2,9 @@
 // Social post CRUD, creation, scheduling, syncing, and deletion.
 
 use super::dispatch::{
-    dispatch_remote_post, fetch_social_post_row, prepare_social_media_items,
-    resolve_social_dispatch_connection, resolve_zernio_api_key_for_account, SocialDispatchPlan,
+    dispatch_remote_post, fetch_social_post_row, mark_artifact_posted_if_applicable,
+    prepare_social_media_items, resolve_social_dispatch_connection,
+    resolve_zernio_api_key_for_account, SocialDispatchPlan,
 };
 use super::{post_from_row, CreatePostData, SocialPostRow};
 use crate::AppState;
@@ -163,23 +164,47 @@ pub async fn create_social_post(
         }
     }
 
-    let is_publish_now = if mode == "publish" { 1 } else { 0 };
+    let is_publish_now = if mode == "publish" || mode == "now" { 1 } else { 0 };
     let is_use_queue = if mode == "queue" { 1 } else { 0 };
+    let clean_source = data
+        .source
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("manual")
+        .to_string();
+    let clean_source_id = data
+        .source_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
 
     // Insert into local database
     conn.execute(
         "INSERT INTO social_posts
            (id, profile_id, group_id, account_id, platform, content, media_items,
             status, scheduled_for, published_at, created_at, updated_at, external_post_id, external_account_id,
-            publish_now, use_queue, platform_post_id, platform_post_url, error, scheduled_via)
-         VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9,?10, unixepoch(), unixepoch(), ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            publish_now, use_queue, platform_post_id, platform_post_url, error, scheduled_via, source, source_id)
+         VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9,?10, unixepoch(), unixepoch(), ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         crate::turso_params![
-            id.clone(), profile_id, data.group_id, data.account_id,
-            data.platform, data.content, final_media, final_status, data.scheduled_for, published_at,
+            id.clone(), profile_id.clone(), data.group_id, data.account_id,
+            data.platform, data.content, final_media, final_status.clone(), data.scheduled_for, published_at,
             external_post_id, external_account_id, is_publish_now, is_use_queue,
-            platform_post_id, platform_post_url, error_message, scheduled_via
+            platform_post_id, platform_post_url, error_message, scheduled_via,
+            clean_source.clone(), clean_source_id.clone()
         ],
     ).await.map_err(|e| e.to_string())?;
+
+    if final_status == "published" {
+        mark_artifact_posted_if_applicable(
+            &conn,
+            &profile_id,
+            Some(clean_source.as_str()),
+            clean_source_id.as_deref(),
+        )
+        .await;
+    }
 
     let created = fetch_social_post_row(&conn, &id).await?;
     let _ = app_handle.emit(
@@ -350,13 +375,14 @@ pub async fn sync_social_posts(
     }
 
     let mut rows = conn.query(
-        "SELECT CAST(sp.id AS TEXT), CAST(sp.external_post_id AS TEXT), CAST(sp.platform AS TEXT), CAST(COALESCE(c.access_token, c.client_id) AS TEXT)
+        "SELECT CAST(sp.id AS TEXT), CAST(sp.external_post_id AS TEXT), CAST(sp.platform AS TEXT), CAST(COALESCE(c.access_token, c.client_id) AS TEXT),
+                CAST(COALESCE(sp.source, 'manual') AS TEXT), CAST(sp.source_id AS TEXT)
          FROM social_posts sp
          JOIN social_accounts sa ON sp.account_id = sa.id
          JOIN social_account_connections sac ON sa.id = sac.social_account_id AND sac.is_primary = 1
          JOIN connections c ON sac.connection_id = c.id
          WHERE sp.profile_id = ?1 AND (sp.status IN ('publishing', 'scheduled') OR (sp.status = 'published' AND sp.platform_post_url IS NULL)) AND sp.external_post_id IS NOT NULL",
-        crate::turso_params![profile_id],
+        crate::turso_params![profile_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
     let mut pending_syncs = Vec::new();
@@ -368,13 +394,15 @@ pub async fn sync_social_posts(
             .get::<String>(3)
             .ok()
             .or_else(|| std::env::var("ZERNIO_API_KEY").ok());
-        pending_syncs.push((post_id, external_post_id, platform, api_key));
+        let source = row.get::<String>(4).unwrap_or_else(|_| "manual".to_string());
+        let source_id: Option<String> = row.get(5).unwrap_or(None);
+        pending_syncs.push((post_id, external_post_id, platform, api_key, source, source_id));
     }
     drop(rows); // release the read lock!
 
     let client = crate::db::turso::create_shared_http_client();
 
-    for (post_id, external_post_id, platform, api_key) in pending_syncs {
+    for (post_id, external_post_id, platform, api_key, post_source, post_source_id) in pending_syncs {
         if let Some(key) = api_key {
             let res = client
                 .get(&format!(
@@ -439,7 +467,7 @@ pub async fn sync_social_posts(
                                  published_at = COALESCE(?5, published_at), updated_at = unixepoch()
                              WHERE id = ?6",
                             crate::turso_params![
-                                p_status,
+                                p_status.clone(),
                                 platform_id,
                                 platform_url,
                                 error_msg,
@@ -449,6 +477,15 @@ pub async fn sync_social_posts(
                         )
                         .await
                         .map_err(|e| e.to_string())?;
+                        if p_status == "published" {
+                            mark_artifact_posted_if_applicable(
+                                &conn,
+                                &profile_id,
+                                Some(post_source.as_str()),
+                                post_source_id.as_deref(),
+                            )
+                            .await;
+                        }
                         updated_count += 1;
                     }
                 }

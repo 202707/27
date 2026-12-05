@@ -26,6 +26,7 @@ use crate::db::schema::accounts::ACCOUNTS_SCHEMA;
 use crate::db::schema::ads::SCHEMA_SQL as ADS_SCHEMA;
 use crate::db::schema::affiliate::SCHEMA_SQL as AFFILIATE_SCHEMA;
 use crate::db::schema::agents::SCHEMA_SQL as AGENTS_SCHEMA;
+use crate::db::schema::artifacts::SCHEMA_SQL as ARTIFACTS_SCHEMA;
 use crate::db::schema::chat_agent::SCHEMA_SQL as CHAT_AGENT_SCHEMA;
 use crate::db::schema::community::SCHEMA_SQL as COMMUNITY_SCHEMA;
 use crate::db::schema::community_triggers::SCHEMA_SQL as COMMUNITY_TRIGGERS_SCHEMA;
@@ -124,7 +125,7 @@ pub async fn install_app(
 
     let is_free_app = matches!(
         app_id.as_str(),
-        "store" | "store-digital" | "store_digital" | "links" | "link-in-bio" | "link_in_bio"
+        "store" | "store-digital" | "store_digital" | "links" | "link-in-bio" | "link_in_bio" | "artifacts" | "artefacts"
     );
     if plan.to_uppercase() == "FREE" && !is_free_app {
         return Err("Plan limit reached: Please upgrade your plan to install this app.".to_string());
@@ -151,6 +152,7 @@ pub async fn install_app(
         "domains" | "my_domains" | "my-domains" => &[MY_DOMAINS_SCHEMA],
         "links" | "link-in-bio" | "link_in_bio" => &[LINKS_SCHEMA],
         "store" | "store-digital" | "store_digital" => &[PRODUCTS_SCHEMA, PRODUCT_TRIGGERS_SCHEMA],
+        "artifacts" | "artefacts" => &[ARTIFACTS_SCHEMA],
         other => return Err(format!("Unknown app: {}", other)),
     };
 

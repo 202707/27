@@ -311,9 +311,9 @@ pub const SCHEMA_SQL: &[&str] = &[
 
     -- Content origin / attribution
     source TEXT,
-    -- 'manual' | 'agent' | 'blog_crosspost' | 'product_launch'
+    -- 'manual' | 'agent' | 'blog_crosspost' | 'product_launch' | 'artifact'
     -- | 'rss' | 'n8n' | 'automation' | 'competitor_inspired'
-    source_id TEXT,              -- FK → posts.id / products.id when cross-posted
+    source_id TEXT,              -- FK → posts.id / products.id / artifacts.id when cross-posted or published
 
     -- AI generation
     ai_generated INTEGER NOT NULL DEFAULT 0,

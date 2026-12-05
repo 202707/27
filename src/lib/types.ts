@@ -3171,3 +3171,94 @@ export interface UpdateBotInput {
   userPrompt?: string | null;
   isPublished?: boolean | null;
 }
+
+// ── Artifacts (slides, report, video, carousel) ───────────────────────────────
+
+export type ArtifactType = "slides" | "report" | "video" | "carousel";
+
+export interface ArtifactMetadata {
+  aspectRatio?: "4:5" | "1:1" | "9:16" | "16:9";
+  platform?: "linkedin" | "instagram" | "x" | "general";
+  theme?: string;
+  caption?: string;
+  signatureName?: string;
+  signatureHandle?: string;
+  signatureAvatar?: string;
+  writtenBy?: string;
+  brandKit?: string;
+  [key: string]: unknown;
+}
+
+export interface ArtifactRecord {
+  id: string;
+  profile_id: string;
+  user_id: string;
+  updated_by: string | null;
+  name: string;
+  description: string | null;
+  type: ArtifactType;
+  domain: string | null;
+  cms_id: string | null;
+  cms_slug: string | null;
+  thumbnail_url: string | null;
+  html: string;
+  css: string | null;
+  js: string | null;
+  schema: string;
+  metadata: string;
+  source: string;
+  source_id: string | null;
+  source_type: string | null;
+  collection: string;
+  agent_id: string | null;
+  session_id: string | null;
+  rev: number;
+  prev_html: string | null;
+  slug: string | null;
+  is_published: number;
+  is_posted: number;
+  is_archived: number;
+  published_html: string | null;
+  published_at: number | null;
+  export_url: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface UpdateArtifactResult {
+  conflict: boolean;
+  artifact: ArtifactRecord;
+}
+
+export interface ArtifactShareInfo {
+  cloudflareConnected: boolean;
+  workerDeployed: boolean;
+  siteUrl: string | null;
+  profileSlug: string;
+}
+
+export interface RenderArtifactResult {
+  artifact: ArtifactRecord;
+  localPath: string;
+  r2Uploaded: boolean;
+  warning: string | null;
+}
+
+export interface HyperframesSetupStatus {
+  supported: boolean;
+  nodeOk: boolean;
+  nodeVersion: string | null;
+  ffmpegOk: boolean;
+  ffprobeOk: boolean;
+  hyperframesOk: boolean;
+  hyperframesVersion: string | null;
+  message: string | null;
+}
+
+export interface StudioPreviewInfo {
+  id: string;
+  dir: string;
+  htmlPath: string;
+  url: string;
+}
+

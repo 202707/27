@@ -2244,8 +2244,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cur = db.execute(sql, args)
                 cols = [{"name": d[0]} for d in (cur.description or [])]
                 rows = [[encode_cell(cell) for cell in row] for row in cur.fetchall()] if cur.description else []
+                affected = cur.rowcount if (cur.rowcount is not None and cur.rowcount >= 0) else 0
                 db.commit()
-                results.append({"type": "ok", "response": {"type": "execute", "result": {"cols": cols, "rows": rows}}})
+                results.append({"type": "ok", "response": {"type": "execute", "result": {"cols": cols, "rows": rows, "affected_row_count": affected}}})
             except Exception as e:
                 results.append({"type": "error", "error": {"message": str(e)}})
         payload = json.dumps({"results": results}).encode("utf-8")

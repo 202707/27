@@ -398,8 +398,86 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_log::Builder::new().build())
+        .on_menu_event(|app, event| {
+            use tauri::Emitter;
+            if event.id() == "app_undo" {
+                let _ = app.emit("app:undo", ());
+            } else if event.id() == "app_redo" {
+                let _ = app.emit("app:redo", ());
+            }
+        })
         .setup(|app| {
             use tauri::Listener;
+
+            #[cfg(target_os = "macos")]
+            {
+                use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID, HELP_SUBMENU_ID};
+                let handle = app.handle();
+                let pkg_name = handle.package_info().name.clone();
+                let about_meta = AboutMetadata::default();
+                let undo_item = MenuItem::with_id(handle, "app_undo", "Undo", true, Some("CmdOrCtrl+Z"))?;
+                let redo_item = MenuItem::with_id(handle, "app_redo", "Redo", true, Some("CmdOrCtrl+Shift+Z"))?;
+
+                let app_menu = Submenu::with_items(
+                    handle,
+                    pkg_name,
+                    true,
+                    &[
+                        &PredefinedMenuItem::about(handle, None, Some(about_meta))?,
+                        &PredefinedMenuItem::separator(handle)?,
+                        &PredefinedMenuItem::services(handle, None)?,
+                        &PredefinedMenuItem::separator(handle)?,
+                        &PredefinedMenuItem::hide(handle, None)?,
+                        &PredefinedMenuItem::hide_others(handle, None)?,
+                        &PredefinedMenuItem::separator(handle)?,
+                        &PredefinedMenuItem::quit(handle, None)?,
+                    ],
+                )?;
+                let file_menu = Submenu::with_items(
+                    handle,
+                    "File",
+                    true,
+                    &[&PredefinedMenuItem::close_window(handle, None)?],
+                )?;
+                let edit_menu = Submenu::with_items(
+                    handle,
+                    "Edit",
+                    true,
+                    &[
+                        &undo_item,
+                        &redo_item,
+                        &PredefinedMenuItem::separator(handle)?,
+                        &PredefinedMenuItem::cut(handle, None)?,
+                        &PredefinedMenuItem::copy(handle, None)?,
+                        &PredefinedMenuItem::paste(handle, None)?,
+                        &PredefinedMenuItem::select_all(handle, None)?,
+                    ],
+                )?;
+                let view_menu = Submenu::with_items(
+                    handle,
+                    "View",
+                    true,
+                    &[&PredefinedMenuItem::fullscreen(handle, None)?],
+                )?;
+                let window_menu = Submenu::with_id_and_items(
+                    handle,
+                    WINDOW_SUBMENU_ID,
+                    "Window",
+                    true,
+                    &[
+                        &PredefinedMenuItem::minimize(handle, None)?,
+                        &PredefinedMenuItem::maximize(handle, None)?,
+                        &PredefinedMenuItem::separator(handle)?,
+                        &PredefinedMenuItem::close_window(handle, None)?,
+                    ],
+                )?;
+                let help_menu = Submenu::with_id_and_items(handle, HELP_SUBMENU_ID, "Help", true, &[])?;
+                let mac_menu = Menu::with_items(
+                    handle,
+                    &[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu, &help_menu],
+                )?;
+                app.set_menu(mac_menu)?;
+            }
             
             // Force macOS to bring the app to the front when a deep link is received
             let app_handle = app.handle().clone();
@@ -616,6 +694,21 @@ pub fn run() {
             commands::pages::update_page,
             commands::pages::delete_page,
             commands::pages::get_user_components,
+            // Artifacts (slides, report, video, carousel)
+            commands::artifacts::list_artifacts,
+            commands::artifacts::get_artifact,
+            commands::artifacts::create_artifact,
+            commands::artifacts::update_artifact,
+            commands::artifacts::archive_artifact,
+            commands::artifacts::delete_artifact,
+            commands::artifacts::revert_artifact,
+            commands::artifacts::publish_artifact,
+            commands::artifacts::unpublish_artifact,
+            commands::artifacts::get_artifact_share_info,
+            commands::artifacts::render_artifact_video,
+            commands::artifacts::open_artifact_in_studio,
+            commands::artifacts::pull_artifact_from_studio,
+            commands::artifacts::check_hyperframes_setup,
             // Phase 2 — Page Settings
             commands::profile::get_page_settings,
             commands::profile::update_page_settings,

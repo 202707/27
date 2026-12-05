@@ -24,6 +24,7 @@
 pub mod ads;
 pub mod affiliate;
 pub mod agents;
+pub mod artifacts;
 #[path = "chat-agent.rs"]
 pub mod chat_agent;
 pub mod community;
@@ -55,6 +56,7 @@ pub mod payroll;
 pub mod tax;
 
 use accounts::ACCOUNTS_SCHEMA;
+use artifacts::SCHEMA_SQL as ARTIFACTS_SCHEMA;
 use inbox::INBOX_SCHEMA;
 use payroll::PAYROLL_SCHEMA;
 use shop::SHOP_SCHEMA;
@@ -79,6 +81,7 @@ pub async fn provision_all(conn: &crate::db::turso::TursoConn) -> anyhow::Result
         ACCOUNTS_SCHEMA,
         PAYROLL_SCHEMA,
         INBOX_SCHEMA,
+        ARTIFACTS_SCHEMA,
     ];
 
     for group in all {

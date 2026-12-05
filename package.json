@@ -1,6 +1,6 @@
 {
   "name": "businesskit",
-  "version": "0.0.27",
+  "version": "0.0.28",
   "description": "Blank project with routing included",
   "engines": {
     "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
@@ -57,6 +57,8 @@
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
+    "@hyperframes/player": "0.10.10",
+    "@hyperframes/sdk": "0.10.10",
     "@lobehub/icons": "^5.18.0",
     "@lobehub/icons-static-svg": "^1.95.0",
     "@qwikest/icons": "^0.0.13",

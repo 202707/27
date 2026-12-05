@@ -29,12 +29,13 @@ import {
   LuChevronUp,
   LuCode,
   LuWrench,
+  LuLayers,
 } from "@qwikest/icons/lucide";
 
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  domain: "shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "system" | (string & {});
+  domain: "shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "artifacts" | "system" | (string & {});
   description: string;
   tokens: number;
   inputSchema?: any;
@@ -460,6 +461,15 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
   { name: "social_tool_analyze_competitor", label: "Analyze Competitor", domain: "social", description: "Save AI topic, hook, CTA, and score onto competitor items", tokens: 95 },
   { name: "social_tool_list_sequences", label: "List DM Sequences", domain: "social", description: "List branching DM drip sequences and broadcasts", tokens: 95 },
   { name: "social_tool_draft_broadcast", label: "Draft DM Broadcast", domain: "social", description: "Save a draft DM broadcast requiring human approval", tokens: 100 },
+  // Artifacts tools
+  { name: "artifact_list", label: "List Artifacts", domain: "artifacts", description: "List created slides, reports, carousels, and video compositions", tokens: 65 },
+  { name: "artifact_get", label: "Get Artifact", domain: "artifacts", description: "Fetch an artifact by id or slug with current rev and HTML", tokens: 65 },
+  { name: "artifact_create", label: "Create Artifact", domain: "artifacts", description: "Create a self-contained HTML report, slide deck, carousel, or video", tokens: 125 },
+  { name: "artifact_edit", label: "Edit Artifact", domain: "artifacts", description: "Apply exact search/replace edits with optimistic rev guard", tokens: 120 },
+  { name: "artifact_publish", label: "Publish Artifact", domain: "artifacts", description: "Queue approval-gated public share at /a/{slug}", tokens: 85 },
+  { name: "artifact_unpublish", label: "Unpublish Artifact", domain: "artifacts", description: "Unpublish artifact (sets is_published = 0)", tokens: 60 },
+  { name: "artifact_render", label: "Render Video Artifact", domain: "artifacts", description: "Desktop HyperFrames MP4 render and R2 upload", tokens: 75 },
+  { name: "artifact_list_media", label: "List Artifact Media", domain: "artifacts", description: "Browse hosted R2/CDN images, videos, and audio URLs for artifacts", tokens: 65 },
   // System tools
   {
     name: "system_get_capabilities",
@@ -480,8 +490,9 @@ export const TOOL_DOMAIN_INFO: Record<
   pages:   { label: "Website & Pages",     shortLabel: "Pages",   color: "#0EA5E9", bg: "rgba(14,165,233,0.1)",  icon: LuLaptop },
   domains: { label: "Domains & Renewal",   shortLabel: "Domains", color: "#F59E0B", bg: "rgba(245,158,11,0.1)",  icon: LuGlobe },
   inbox:   { label: "Inbox & Triage",      shortLabel: "Inbox",   color: "#EC4899", bg: "rgba(236,72,153,0.1)",  icon: LuMail },
-  social:  { label: "Social Media",        shortLabel: "Social",  color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuShare2 },
-  system:  { label: "System",              shortLabel: "System",  color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
+  social:    { label: "Social Media",        shortLabel: "Social",    color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuShare2 },
+  artifacts: { label: "Artifacts Studio",    shortLabel: "Artifacts", color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuLayers },
+  system:    { label: "System",              shortLabel: "System",    color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
 };
 
 /**

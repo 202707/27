@@ -194,6 +194,15 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 ---
 
+## Artifacts Studio (`src-tauri/src/db/schema/artifacts.rs`)
+
+**Table (`1` + `3` indexes):**
+
+- `artifacts` — Self-contained HTML/CSS/JS creative & analytical deliverables (`type`: `'slides' | 'report' | 'video' | 'carousel'`, `name`, `description`, `domain`, `cms_id`, `cms_slug`, `thumbnail_url`, `html`, `css`, `js`, `schema`, `metadata`, `source`, `source_id`, `source_type`, `collection`, `agent_id`, `session_id`, optimistic concurrency `rev`, single-step undo `prev_html`, public URL `slug`, `is_published`, `is_archived`, `published_html`, `published_at`, `export_url`, timestamps)
+  - Indexes: `idx_artifacts_profile` (`profile_id, is_archived, type, updated_at DESC`), `idx_artifacts_domain` (`profile_id, domain, cms_id, updated_at DESC`), unique `idx_artifacts_slug` (`profile_id, slug WHERE slug IS NOT NULL`).
+
+---
+
 ## Affiliate Program (`src-tauri/src/db/schema/affiliate.rs`)
 
 **Tables:**

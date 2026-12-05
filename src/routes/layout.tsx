@@ -312,8 +312,9 @@ export default component$(() => {
       });
     });
 
-    // Fallback trap from single-instance
-    import("@tauri-apps/api/event").then(({ listen }) => {
+    // Fallback trap from single-instance + macOS native Edit->Undo/Redo bridge
+    const unlistenUndo: Array<() => void> = [];
+    import("@tauri-apps/api/event").then(async ({ listen }) => {
       listen<string>("scheme-request-received", async (event) => {
         console.log("Deep link received (scheme-request-received):", event.payload);
         try {
@@ -331,6 +332,29 @@ export default component$(() => {
           console.error("Failed to process fallback deep link:", e);
         }
       });
+
+      const handleNativeUndoRedo = (isRedo: boolean) => {
+        const ae = document.activeElement as HTMLElement | null;
+        const tag = (ae?.tagName || "").toUpperCase();
+        const inputType = ((ae as HTMLInputElement | null)?.type || "text").toLowerCase();
+        const isTextEditing =
+          tag === "TEXTAREA" ||
+          Boolean(ae?.isContentEditable) ||
+          (tag === "INPUT" &&
+            !["button", "submit", "reset", "checkbox", "radio", "color", "range"].includes(inputType));
+        if (isTextEditing) {
+          try {
+            document.execCommand(isRedo ? "redo" : "undo");
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        window.dispatchEvent(new CustomEvent(isRedo ? "bk-app-redo" : "bk-app-undo"));
+      };
+
+      unlistenUndo.push(await listen("app:undo", () => handleNativeUndoRedo(false)));
+      unlistenUndo.push(await listen("app:redo", () => handleNativeUndoRedo(true)));
     });
 
     // ── Window Focus Listener: Auto-sync active profile to Rust backend ──────
@@ -351,6 +375,7 @@ export default component$(() => {
     return () => {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("focus", onWindowFocus);
+      for (const fn of unlistenUndo) fn();
     };
   });
 

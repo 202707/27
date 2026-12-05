@@ -52,6 +52,47 @@ pub const AGENTS_IDX_PROFILE_SQL: &str =
 pub const AGENTS_IDX_SCHEDULE_SQL: &str =
     "CREATE INDEX IF NOT EXISTS idx_agents_schedule ON agents (is_active, is_archived, trigger_type, next_run_at)";
 
+pub const AGENT_TASKS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS agent_tasks (
+    id                   TEXT PRIMARY KEY,
+    agent_id             TEXT NOT NULL,
+    profile_id           TEXT NOT NULL,
+    parent_task_id       TEXT,
+    workflow_instance_id TEXT,
+    wait_event_type      TEXT,
+    title                TEXT NOT NULL,
+    input                TEXT,
+    output               TEXT,
+    status               TEXT NOT NULL DEFAULT 'pending',
+    task_type            TEXT,
+    source_id            TEXT,
+    idempotency_key      TEXT,
+    provider_used        TEXT,
+    model_used           TEXT,
+    tokens_in            INTEGER,
+    tokens_out           INTEGER,
+    cost                 REAL NOT NULL DEFAULT 0.0,
+    is_read              INTEGER NOT NULL DEFAULT 0,
+    error                TEXT,
+    started_at           INTEGER,
+    completed_at         INTEGER,
+    next_run_at          INTEGER,
+    created_at           INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at           INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const AGENT_TASKS_IDX_PROFILE_STATUS_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agent_tasks_profile_status ON agent_tasks (profile_id, status, created_at DESC)";
+pub const AGENT_TASKS_IDX_AGENT_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agent_tasks_agent ON agent_tasks (profile_id, agent_id, status)";
+pub const AGENT_TASKS_IDX_UNREAD_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agent_tasks_unread ON agent_tasks (profile_id, is_read, status, created_at DESC)";
+pub const AGENT_TASKS_IDX_WF_INSTANCE_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agent_tasks_wf_instance ON agent_tasks (workflow_instance_id)";
+pub const AGENT_TASKS_IDX_PARENT_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agent_tasks_parent ON agent_tasks (parent_task_id)";
+pub const AGENT_TASKS_IDX_IDEM_SQL: &str =
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tasks_idem ON agent_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL";
+
 pub const SCHEMA_SQL: &[&str] = &[
     // ── agent_analytics (1 row per profile - AI Agent & Autonomous System usage) ──
     r#"CREATE TABLE IF NOT EXISTS agent_analytics (
@@ -177,39 +218,13 @@ pub const SCHEMA_SQL: &[&str] = &[
     // and CRM/Inbox human-in-the-loop approval gates.
     // agent_id may reference an `agents.id` or a logical agent identifier such as 'crm'.
     // status: 'pending' | 'running' | 'completed' | 'failed' | 'awaiting_approval' | 'approved' | 'rejected'
-    r#"CREATE TABLE IF NOT EXISTS agent_tasks (
-    id                   TEXT PRIMARY KEY,
-    agent_id             TEXT NOT NULL,
-    profile_id           TEXT NOT NULL,
-    parent_task_id       TEXT,
-    workflow_instance_id TEXT,
-    wait_event_type      TEXT,
-    title                TEXT NOT NULL,
-    input                TEXT,
-    output               TEXT,
-    status               TEXT NOT NULL DEFAULT 'pending',
-    task_type            TEXT,
-    source_id            TEXT,
-    idempotency_key      TEXT,
-    provider_used        TEXT,
-    model_used           TEXT,
-    tokens_in            INTEGER,
-    tokens_out           INTEGER,
-    cost                 REAL NOT NULL DEFAULT 0.0,
-    is_read              INTEGER NOT NULL DEFAULT 0,
-    error                TEXT,
-    started_at           INTEGER,
-    completed_at         INTEGER,
-    next_run_at          INTEGER,
-    created_at           INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at           INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agent_tasks_profile_status ON agent_tasks (profile_id, status, created_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agent_tasks_agent ON agent_tasks (profile_id, agent_id, status)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agent_tasks_unread ON agent_tasks (profile_id, is_read, status, created_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agent_tasks_wf_instance ON agent_tasks (workflow_instance_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_agent_tasks_parent ON agent_tasks (parent_task_id)"#,
-    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tasks_idem ON agent_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL"#,
+    AGENT_TASKS_CREATE_SQL,
+    AGENT_TASKS_IDX_PROFILE_STATUS_SQL,
+    AGENT_TASKS_IDX_AGENT_SQL,
+    AGENT_TASKS_IDX_UNREAD_SQL,
+    AGENT_TASKS_IDX_WF_INSTANCE_SQL,
+    AGENT_TASKS_IDX_PARENT_SQL,
+    AGENT_TASKS_IDX_IDEM_SQL,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[];

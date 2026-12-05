@@ -56,8 +56,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.0.27
-        CFBundleVersion: "29"
+        CFBundleShortVersionString: 0.0.28
+        CFBundleVersion: "30"
     entitlements:
       path: businesskit_iOS/businesskit_iOS.entitlements
     scheme:

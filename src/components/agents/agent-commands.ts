@@ -26,7 +26,7 @@ export interface DomainOption {
  * Default always-available agent domains.
  * The rest are on-demand only if installed in installedApps.
  */
-export const DEFAULT_AGENT_DOMAINS = ["system", "crm", "content", "pages", "automation"];
+export const DEFAULT_AGENT_DOMAINS = ["system", "crm", "content", "pages", "automation", "artifacts"];
 
 export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "all", name: "All Domains", shortName: "All" },
@@ -34,6 +34,7 @@ export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
   { id: "content", name: "Blog, Docs & Guides", shortName: "Content" },
   { id: "pages", name: "Website & Pages", shortName: "Pages" },
+  { id: "artifacts", name: "Artifacts Studio", shortName: "Artifacts" },
   { id: "automation", name: "Automations & Flows", shortName: "Automations" },
   // On-demand installable app domains
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
@@ -85,6 +86,8 @@ export const getDomainIcon = (id: string) => {
       return LuMessageSquare;
     case "automation":
       return LuZap;
+    case "artifacts":
+      return LuLayers;
     default:
       return LuLayers;
   }
@@ -139,6 +142,12 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
   system: [
     { id: "cmd_capabilities", cmd: "/capabilities", name: "Platform Capabilities", desc: "Discover all available BusinessKit platform capabilities", iconType: "sparkles", requiredTools: ["system_get_capabilities"] },
   ],
+  artifacts: [
+    { id: "cmd_artifact_report", cmd: "/report", name: "Create Business Report", desc: "Pull live metrics into a responsive, print-ready HTML report", iconType: "post", requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit"] },
+    { id: "cmd_artifact_slides", cmd: "/slides", name: "Create Slide Deck", desc: "Create a 1920x1080 HTML slide deck with speaker notes", iconType: "sparkles", requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit"] },
+    { id: "cmd_artifact_carousel", cmd: "/carousel", name: "Create Social Carousel", desc: "Create a LinkedIn/Instagram multi-card social carousel deck", iconType: "sparkles", requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit"] },
+    { id: "cmd_artifact_video", cmd: "/video", name: "Create Video Composition", desc: "Create a HyperFrames animated HTML video composition", iconType: "sparkles", requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit", "artifact_render"] },
+  ],
   shop: [
     { id: "cmd_add_inventory_from_invoice", cmd: "/add-inventory-from-invoice", name: "Receive Stock from Invoice", desc: "Scan purchase invoice or PDF to auto-restock items", iconType: "invoice", requiredTools: ["inventory_receive_purchase_invoice"] },
     { id: "cmd_check_stock", cmd: "/check-stock", name: "Check Stock Levels", desc: "Inspect inventory levels, reorder points & batches", iconType: "package", requiredTools: ["inventory_get_levels"] },
@@ -190,6 +199,7 @@ export const SLASH_CATEGORIES: { id: string; name: string }[] = [
   { id: "crm", name: "CRM" },
   { id: "content", name: "Content" },
   { id: "pages", name: "Pages" },
+  { id: "artifacts", name: "Artifacts" },
   { id: "automation", name: "Automations" },
   { id: "social", name: "Social" },
   { id: "inbox", name: "Inbox" },
@@ -198,6 +208,39 @@ export const SLASH_CATEGORIES: { id: string; name: string }[] = [
 ];
 
 export const SLASH_COMMANDS: SlashCommandItem[] = [
+  // ── Artifacts Domain ──
+  {
+    id: "cmd_artifact_report",
+    slash: "/report",
+    name: "Create Business Report",
+    desc: "Pull live metrics into a responsive, print-ready HTML report artifact",
+    category: "artifacts",
+    requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit"],
+  },
+  {
+    id: "cmd_artifact_slides",
+    slash: "/slides",
+    name: "Create Slide Deck",
+    desc: "Create a 1920x1080 HTML slide deck with speaker notes",
+    category: "artifacts",
+    requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit"],
+  },
+  {
+    id: "cmd_artifact_carousel",
+    slash: "/carousel",
+    name: "Create Social Carousel",
+    desc: "Create a LinkedIn/Instagram multi-card social carousel deck",
+    category: "artifacts",
+    requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit"],
+  },
+  {
+    id: "cmd_artifact_video",
+    slash: "/video",
+    name: "Create Video Composition",
+    desc: "Create a HyperFrames animated HTML video composition",
+    category: "artifacts",
+    requiredTools: ["artifact_create", "artifact_get", "artifact_list", "artifact_edit", "artifact_render"],
+  },
   // ── Pages Domain (Default) ──
   {
     id: "cmd_create_page",
@@ -768,7 +811,17 @@ export function detectDomainFromCommand(
     return "content";
   }
 
-  // 4. Check system commands
+  // 4. Check artifacts commands
+  if (
+    trimmed.startsWith("/report") ||
+    trimmed.startsWith("/slides") ||
+    trimmed.startsWith("/carousel") ||
+    trimmed.startsWith("/video")
+  ) {
+    return "artifacts";
+  }
+
+  // 4b. Check system commands
   if (
     trimmed.startsWith("/capabilities") ||
     trimmed.startsWith("/system") ||
@@ -814,6 +867,9 @@ export function detectDomainFromCommand(
  */
 export function detectDomainFromRoute(pathname: string): string | null {
   const p = (pathname || "").toLowerCase();
+  if (p.includes("/artifacts")) {
+    return "artifacts";
+  }
   if (p.includes("/automations")) {
     return "automation";
   }

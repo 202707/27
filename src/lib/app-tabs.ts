@@ -64,6 +64,14 @@ export const APP_TAB_CATALOG: ReadonlyArray<AppTabCatalogEntry> = [
   { id: "ads", name: "Ads", color: "#3B82F6", iconId: "sponsorships", baseHref: "/dashboard/ads/" },
 
   // Content / Blog
+  {
+    id: "artifacts",
+    name: "Artifacts",
+    color: "#6366F1",
+    iconId: "artifacts",
+    baseHref: "/dashboard/artifacts",
+    matchPrefixes: ["/dashboard/artifacts"],
+  },
   { id: "content", name: "Content", color: "#10B981", iconId: "blog", baseHref: "/dashboard/content/" },
   { id: "blog", name: "Blog", color: "#22C55E", iconId: "blog", baseHref: "/dashboard/content/blog/" },
   { id: "newsletter", name: "Newsletter", color: "#F43F5E", iconId: "newsletter", baseHref: "/dashboard/content/n/" },

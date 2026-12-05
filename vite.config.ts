@@ -7,6 +7,7 @@
  * Set VITE_PORT=5174 to run on a different port.
  */
 import { defineConfig } from "vite";
+import { fileURLToPath } from "node:url";
 import { qwikVite } from "@builder.io/qwik/optimizer";
 import { qwikCity } from "@builder.io/qwik-city/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -15,6 +16,11 @@ import tsconfigPaths from "vite-tsconfig-paths";
 export default defineConfig(() => {
   const port = parseInt(process.env.VITE_PORT ?? "5173", 10);
   return {
+    resolve: {
+      alias: {
+        os: fileURLToPath(new URL("./src/lib/artifacts/os-shim.ts", import.meta.url)),
+      },
+    },
     plugins: [
       tailwindcss(),          // Tailwind v4 — must come before qwikCity
       qwikCity(),

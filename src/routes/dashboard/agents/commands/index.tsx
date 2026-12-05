@@ -12,7 +12,7 @@ import {
   useComputed$,
   useStyles$,
 } from "@builder.io/qwik";
-import type { DocumentHead } from "@builder.io/qwik-city";
+import { Link, type DocumentHead } from "@builder.io/qwik-city";
 import {
   LuPlus,
   LuPencil,
@@ -61,16 +61,20 @@ export default component$(() => {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
+      gap: 0.625rem;
       margin-bottom: 1rem;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      width: 100%;
+      min-width: 0;
     }
     .bk-commands-tabs {
       display: flex;
       align-items: center;
-      gap: 0.375rem;
+      gap: 0.25rem;
+      flex: 1 1 auto;
+      min-width: 0;
       overflow-x: auto;
-      padding: 0.25rem;
+      padding: 0.2rem;
       background: var(--surface-3);
       border-radius: 0.5rem;
       border: 1px solid var(--border);
@@ -80,16 +84,67 @@ export default component$(() => {
     .bk-commands-tabs::-webkit-scrollbar {
       display: none;
     }
+    .bk-mode-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.125rem;
+      padding: 0.2rem;
+      height: 2.125rem;
+      box-sizing: border-box;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: 0.375rem;
+      flex-shrink: 0;
+    }
+    .bk-mode-toggle-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      height: 100%;
+      padding: 0 0.55rem;
+      border-radius: 0.275rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-decoration: none;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
+    }
+    .bk-mode-toggle-item.active {
+      background: var(--surface-1);
+      color: var(--text-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
     .bk-commands-toolbar-right {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      flex-wrap: wrap;
+      flex-shrink: 0;
+      flex-wrap: nowrap;
     }
     .bk-commands-search-box {
       position: relative;
-      min-width: 180px;
-      max-width: 260px;
+      width: 170px;
+      min-width: 140px;
+    }
+    @media (max-width: 900px) {
+      .bk-commands-toolbar {
+        flex-wrap: wrap;
+      }
+      .bk-commands-tabs {
+        width: 100%;
+        flex: 1 1 100%;
+      }
+      .bk-commands-toolbar-right {
+        width: 100%;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .bk-commands-search-box {
+        flex: 1 1 140px;
+        width: auto;
+      }
     }
     .bk-command-card {
       display: flex;
@@ -410,7 +465,7 @@ export default component$(() => {
         })}
       />
 
-      {/* ── Toolbar: Filter Tabs on Left, Search + Refresh + [+ New] on Right ── */}
+      {/* ── Toolbar: Filter Tabs on Left, Commands | Tools + Search + Refresh + [+ New] on Right (Single Line) ── */}
       <div class="bk-commands-toolbar">
         {/* Category Domain Tabs */}
         <div class="bk-commands-tabs">
@@ -421,7 +476,7 @@ export default component$(() => {
               visibleLimit.value = PAGE_SIZE;
             }}
             style={{
-              padding: "0.35rem 0.75rem",
+              padding: "0.3rem 0.55rem",
               borderRadius: "0.375rem",
               fontSize: "0.75rem",
               fontWeight: activeTab.value === "all" ? "600" : "500",
@@ -430,6 +485,7 @@ export default component$(() => {
               border: "none",
               cursor: "pointer",
               whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             All ({commands.value.length})
@@ -451,7 +507,7 @@ export default component$(() => {
                   visibleLimit.value = PAGE_SIZE;
                 }}
                 style={{
-                  padding: "0.35rem 0.75rem",
+                  padding: "0.3rem 0.55rem",
                   borderRadius: "0.375rem",
                   fontSize: "0.75rem",
                   fontWeight: activeTab.value === key ? "600" : "500",
@@ -460,12 +516,13 @@ export default component$(() => {
                   border: "none",
                   cursor: "pointer",
                   whiteSpace: "nowrap",
+                  flexShrink: 0,
                   display: "flex",
                   alignItems: "center",
-                  gap: "0.375rem",
+                  gap: "0.3rem",
                 }}
               >
-                <Icon style={{ width: "0.875rem", height: "0.875rem" }} />
+                <Icon style={{ width: "0.825rem", height: "0.825rem" }} />
                 <span>{info.shortLabel || info.label.split(" ")[0]}</span>
                 <span style={{ opacity: 0.7 }}>({count})</span>
               </button>
@@ -473,8 +530,19 @@ export default component$(() => {
           })}
         </div>
 
-        {/* Right: Search + Refresh Icon + [+ New] */}
+        {/* Right: Commands | Tools Toggle + Search + Refresh Icon + [+ New] */}
         <div class="bk-commands-toolbar-right">
+          <div class="bk-mode-toggle" role="tablist" aria-label="Commands and Tools view toggle">
+            <Link href="/dashboard/agents/commands/" class="bk-mode-toggle-item active">
+              <LuTerminal style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span>Commands</span>
+            </Link>
+            <Link href="/dashboard/agents/tools/" class="bk-mode-toggle-item">
+              <LuWrench style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span>Tools</span>
+            </Link>
+          </div>
+
           <div class="bk-commands-search-box">
             <LuSearch
               style={{
