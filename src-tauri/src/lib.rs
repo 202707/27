@@ -390,14 +390,7 @@ pub fn run() {
                 let _ = app.emit("scheme-request-received", url);
             }
         }))
-        .plugin(tauri_plugin_updater::Builder::new().build());
-    }
-
-    builder
-        .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_log::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_menu_event(|app, event| {
             use tauri::Emitter;
             if event.id() == "app_undo" {
@@ -405,7 +398,14 @@ pub fn run() {
             } else if event.id() == "app_redo" {
                 let _ = app.emit("app:redo", ());
             }
-        })
+        });
+    }
+
+    builder
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_log::Builder::new().build())
         .setup(|app| {
             use tauri::Listener;
 
