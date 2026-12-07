@@ -882,6 +882,46 @@ pub async fn run_crm_job_internal(
     })
 }
 
+/// Atomically claims a timed background job lease in `crm_config` using `idx_crm_config_profile_key`
+/// (`UNIQUE(profile_id, config_key)`) + conditional `UPDATE ... RETURNING`.
+/// Ensures at most one device runs the interval window when multiple devices are open.
+pub(crate) async fn try_claim_interval_lease(
+    conn: &TursoConn,
+    profile_id: &str,
+    config_key: &str,
+    min_interval_secs: i64,
+    now: i64,
+) -> bool {
+    let row_id = format!("{profile_id}:{config_key}");
+    let _ = conn
+        .execute(
+            "INSERT OR IGNORE INTO crm_config (id, profile_id, config_key, config_val, updated_at) \
+             VALUES (?1, ?2, ?3, '0', 0)",
+            turso_params![row_id, profile_id.to_string(), config_key.to_string()],
+        )
+        .await;
+
+    let cutoff = now - min_interval_secs.max(1);
+    match conn
+        .query(
+            "UPDATE crm_config SET config_val = ?1, updated_at = ?1 \
+             WHERE profile_id = ?2 AND config_key = ?3 \
+               AND COALESCE(CAST(config_val AS INTEGER), 0) <= ?4 \
+             RETURNING config_key",
+            turso_params![
+                now.to_string(),
+                profile_id.to_string(),
+                config_key.to_string(),
+                cutoff
+            ],
+        )
+        .await
+    {
+        Ok(mut rows) => rows.next().await.ok().flatten().is_some(),
+        Err(_) => false,
+    }
+}
+
 /// App-open periodic tick: silent unless jobs are enabled and 15+ minutes elapsed.
 pub async fn tick_crm_jobs_if_due(conn: &TursoConn, profile_id: &str) {
     let cfg = load_crm_config(conn, profile_id).await;
@@ -889,10 +929,8 @@ pub async fn tick_crm_jobs_if_due(conn: &TursoConn, profile_id: &str) {
         return;
     }
     let now = now_ts();
-    if let Some(last) = cfg.last_run_at {
-        if now - last < 900 {
-            return;
-        }
+    if !try_claim_interval_lease(conn, profile_id, "crm.last_run_at", 900, now).await {
+        return;
     }
     let _ = run_crm_job_internal(conn, profile_id, "all").await;
 }

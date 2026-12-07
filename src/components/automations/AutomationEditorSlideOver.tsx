@@ -829,7 +829,11 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
               <option value="manual">Manual / On-demand</option>
               <option value="cron">Schedule (Cron)</option>
               <option value="event">App Event</option>
-              <option value="webhook">Inbound Webhook (POST)</option>
+              <option value="webhook" disabled={!props.workerDeployed}>
+                {props.workerDeployed
+                  ? "Inbound Webhook (POST)"
+                  : "Inbound Webhook (POST) (Requires Worker)"}
+              </option>
             </select>
           </div>
 
@@ -1342,10 +1346,10 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
             <div class="aes-switch-title">Publish to Cloud Workflows</div>
             <div class="aes-switch-sub">
               {state.isCliAgent
-                ? "Unavailable for CLI mode — runs locally while app is open"
-                : state.isPublished
+                ? "Unavailable for CLI mode — runs only while the app is open"
+                : state.isPublished && props.workerDeployed
                   ? "Runs 24/7 on Cloudflare Workers (desktop cron skips duplicate runs)"
-                  : "Keep off to run only in desktop app background when due"}
+                  : "Runs only while the app is open (local runner, no Cloudflare Worker required)"}
             </div>
           </div>
           <button
@@ -1380,7 +1384,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
         >
           Cancel
         </button>
-        {props.workerDeployed && !state.isCliAgent && (
+        {!state.isCliAgent && (
           <button
             class="aes-btn"
             type="button"

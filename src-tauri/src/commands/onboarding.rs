@@ -1494,6 +1494,196 @@ pub async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> a
     Ok(())
 }
 
+static BG_USER_DB_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<String, crate::db::user::UserDb>>,
+> = std::sync::OnceLock::new();
+
+fn bg_user_db_cache(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<String, crate::db::user::UserDb>> {
+    BG_USER_DB_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+/// Opens (and caches) a `UserDb` handle for background/cron execution on any accessible
+/// `profile_id` without modifying `state.active_profile_id` or `state.user_db`.
+/// Skips profiles whose UserDB has never been provisioned yet.
+pub async fn connect_profile_user_db_background(
+    state: &Arc<AppState>,
+    profile_id: &str,
+) -> anyhow::Result<crate::db::user::UserDb> {
+    let cdb_opt = state.cdb().await.ok();
+
+    if cdb_opt.is_some() {
+        if let Err(e) = crate::commands::organization::verify_profile_access(state, profile_id).await {
+            bg_user_db_cache().write().await.remove(profile_id);
+            return Err(anyhow::anyhow!(e));
+        }
+    } else if state.active_profile_id.read().await.as_deref() != Some(profile_id) {
+        return Err(anyhow::anyhow!(
+            "Central DB unavailable; cannot verify access to non-active profile {}",
+            profile_id
+        ));
+    }
+
+    if state.active_profile_id.read().await.as_deref() == Some(profile_id) {
+        if let Some(active_db) = state.user_db.read().await.clone() {
+            return Ok(active_db);
+        }
+    }
+
+    if let Some(cached_db) = bg_user_db_cache().read().await.get(profile_id).cloned() {
+        return Ok(cached_db);
+    }
+
+    let mut cached_creds = load_from_keychain(profile_id).ok();
+
+    let (last_provisioned_at, schema_version, url, token) = match (cached_creds.take(), cdb_opt.as_ref()) {
+        (Some((u, t)), Some(cdb)) => {
+            let (lpa, sv) = cdb
+                .get_provision_status_light(profile_id)
+                .await
+                .unwrap_or((Some(1), Some(crate::db::schema_version::SCHEMA_VERSION.to_string())));
+            (lpa, sv, u, t)
+        }
+        (Some((u, t)), None) => {
+            (
+                Some(1),
+                Some(crate::db::schema_version::SCHEMA_VERSION.to_string()),
+                u,
+                t,
+            )
+        }
+        (None, Some(cdb)) => {
+            let (turso_url, encrypted_token, lpa, sv) = cdb
+                .get_userdb_creds_full(profile_id)
+                .await
+                .map_err(|e| anyhow::anyhow!("No UserDB creds for profile {}: {}", profile_id, e))?;
+            if lpa.is_none() {
+                return Err(anyhow::anyhow!("Profile {} UserDB not provisioned yet", profile_id));
+            }
+            let secret = crate::commands::settings::get_secret();
+            let plaintext = crate::vault::decrypt(&encrypted_token, &secret, profile_id)
+                .map_err(|e| anyhow::anyhow!("Decrypt failed for profile {}: {}", profile_id, e))?;
+            let _ = store_in_keychain(profile_id, &turso_url, &plaintext);
+            (lpa, sv, turso_url, plaintext)
+        }
+        (None, None) => {
+            return Err(anyhow::anyhow!(
+                "Central DB not ready and no local creds cached for profile {}",
+                profile_id
+            ));
+        }
+    };
+
+    if last_provisioned_at.is_none() {
+        return Err(anyhow::anyhow!("Profile {} UserDB not provisioned yet", profile_id));
+    }
+
+    let user_db = crate::db::user::UserDb::connect(&url, &token).await?;
+
+    if !state.ready_profiles.read().await.contains(profile_id) {
+        if let Some(ref cdb) = cdb_opt {
+            let current_version = crate::db::schema_version::SCHEMA_VERSION;
+            let db_version = schema_version.unwrap_or_default();
+            if crate::db::schema_version::should_run_migrations(&db_version, current_version) {
+                if let Err(e) =
+                    crate::db::provision::run_versioned_migrations(&user_db, Some(&db_version)).await
+                {
+                    log::warn!("[bg-db] Migration error for profile {}: {}", profile_id, e);
+                } else {
+                    let _ = cdb.update_schema_version(profile_id, current_version).await;
+                }
+            }
+            state.ready_profiles.write().await.insert(profile_id.to_string());
+        }
+    }
+
+    bg_user_db_cache()
+        .write()
+        .await
+        .insert(profile_id.to_string(), user_db.clone());
+    Ok(user_db)
+}
+
+/// Resolves `(profile_id, UserDb)` for ALL projects (profiles) across ALL organizations
+/// accessible to the signed-in user (prioritizing the currently active profile first).
+pub async fn resolve_all_user_profile_dbs(
+    state: &Arc<AppState>,
+) -> Vec<(String, crate::db::user::UserDb)> {
+    let mut ordered_ids: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    if let Ok(active_pid) = state.require_profile().await {
+        if seen.insert(active_pid.clone()) {
+            ordered_ids.push(active_pid);
+        }
+    }
+
+    if let Ok(cdb) = state.cdb().await {
+        let auth_info = crate::commands::auth::auth_status_native(state).await.ok().flatten();
+        let cached_uid = crate::license::load_cached_user_id();
+
+        let mut users_id = String::new();
+        if let Some(ref auth) = auth_info {
+            if !auth.user.id.is_empty() && !auth.user.id.starts_with("user_") {
+                users_id = auth.user.id.clone();
+            } else if !auth.user.workos_id.is_empty() {
+                if let Ok(res_id) = cdb.get_user_id_by_workos_id(&auth.user.workos_id).await {
+                    users_id = res_id;
+                }
+            }
+        }
+        if users_id.is_empty() {
+            if let Some(ref c_id) = cached_uid {
+                if c_id.starts_with("user_") {
+                    if let Ok(res_id) = cdb.get_user_id_by_workos_id(c_id).await {
+                        users_id = res_id;
+                    }
+                } else {
+                    users_id = c_id.clone();
+                }
+            }
+        }
+        if users_id.is_empty() {
+            let curr = state.get_current_user_id().await;
+            if curr != "owner" {
+                users_id = curr;
+            }
+        }
+
+        if !users_id.is_empty() {
+            if let Ok(orgs) = cdb.get_user_and_invited_organizations(&users_id).await {
+                for org in orgs {
+                    if let Ok(org_profiles) = cdb.get_profiles_for_org_and_invites(&org.id, &users_id).await {
+                        for p in org_profiles {
+                            if seen.insert(p.id.clone()) {
+                                ordered_ids.push(p.id);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Ok(user_profiles) = cdb.get_profiles_for_user(&users_id).await {
+                for p in user_profiles {
+                    if seen.insert(p.id.clone()) {
+                        ordered_ids.push(p.id);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(ordered_ids.len());
+    for pid in ordered_ids {
+        match connect_profile_user_db_background(state, &pid).await {
+            Ok(db) => out.push((pid, db)),
+            Err(e) => {
+                log::debug!("[bg-db] Skipping profile {}: {}", pid, e);
+            }
+        }
+    }
+    out
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct RawSqlResult {
     pub columns: Vec<String>,

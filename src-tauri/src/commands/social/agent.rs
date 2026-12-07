@@ -2118,8 +2118,18 @@ pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
         }
     }
 
-    // 2. Proactive inbox triage + capped AI reply drafts
-    let _ = run_social_triage_internal(conn, profile_id, None).await;
+    // 2. Proactive inbox triage + capped AI reply drafts (CAS lease prevents multi-device overlap)
+    if crate::commands::crm_agent::try_claim_interval_lease(
+        conn,
+        profile_id,
+        "social.triage_last_run_at",
+        270,
+        now,
+    )
+    .await
+    {
+        let _ = run_social_triage_internal(conn, profile_id, None).await;
+    }
 
     // 3. Auto-repurpose newly published content/shop/product when active `social_automations` rule exists
     let cfg = read_social_config_internal(conn, profile_id).await;

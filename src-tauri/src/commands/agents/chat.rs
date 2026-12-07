@@ -192,6 +192,16 @@ async fn resolve_provider(
     let req_p = requested_provider.unwrap_or("").trim().to_lowercase();
     let req_m = requested_model.unwrap_or("").trim();
 
+    #[cfg(test)]
+    if req_p == "test_mock" && !req_m.is_empty() {
+        return Ok(ResolvedProvider::OpenAICompatible {
+            api_key: "test-key".into(),
+            base_url: req_m.to_string(),
+            model: "mock-model".into(),
+            is_openrouter: false,
+        });
+    }
+
     // 1. Anthropic / Claude
     if req_p == "anthropic" || req_p == "claude" {
         if let Some(key) = get_connection_secret(conn, profile_id, &["anthropic", "claude"]).await {
@@ -676,7 +686,7 @@ async fn run_openai_compatible_turn(
     system_prompt: &str,
     messages: &[Value],
     tools_list: &[tools::ToolSpec],
-    app: &AppHandle,
+    app: Option<&AppHandle>,
     request_id: &str,
     session_id: &str,
     cancel_flag: &AtomicBool,
@@ -798,14 +808,16 @@ async fn run_openai_compatible_turn(
                                 if let Some(t) = delta.get("content").and_then(Value::as_str) {
                                     if !t.is_empty() {
                                         assistant_text.push_str(t);
-                                        let _ = app.emit(
-                                            "chat-token",
-                                            TokenEvent {
-                                                request_id: request_id.to_string(),
-                                                session_id: session_id.to_string(),
-                                                token: t.to_string(),
-                                            },
-                                        );
+                                        if let Some(a) = app {
+                                            let _ = a.emit(
+                                                "chat-token",
+                                                TokenEvent {
+                                                    request_id: request_id.to_string(),
+                                                    session_id: session_id.to_string(),
+                                                    token: t.to_string(),
+                                                },
+                                            );
+                                        }
                                     }
                                 }
 
@@ -884,7 +896,7 @@ async fn run_anthropic_turn(
     system_prompt: &str,
     messages: &[Value],
     tools_list: &[tools::ToolSpec],
-    app: &AppHandle,
+    app: Option<&AppHandle>,
     request_id: &str,
     session_id: &str,
     cancel_flag: &AtomicBool,
@@ -985,14 +997,16 @@ async fn run_anthropic_turn(
                                 if delta_type == "text_delta" {
                                     if let Some(t) = delta.get("text").and_then(Value::as_str) {
                                         assistant_text.push_str(t);
-                                        let _ = app.emit(
-                                            "chat-token",
-                                            TokenEvent {
-                                                request_id: request_id.to_string(),
-                                                session_id: session_id.to_string(),
-                                                token: t.to_string(),
-                                            },
-                                        );
+                                        if let Some(a) = app {
+                                            let _ = a.emit(
+                                                "chat-token",
+                                                TokenEvent {
+                                                    request_id: request_id.to_string(),
+                                                    session_id: session_id.to_string(),
+                                                    token: t.to_string(),
+                                                },
+                                            );
+                                        }
                                     }
                                 } else if delta_type == "thinking_delta" {
                                     if let Some(t) = delta.get("thinking").and_then(Value::as_str) {
@@ -1494,6 +1508,40 @@ pub(crate) async fn execute_chat_turn_internal(
 ) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
+    execute_chat_turn_for_profile(
+        session_id,
+        message,
+        request_id,
+        provider,
+        model,
+        domain,
+        attachment,
+        reasoning_effort,
+        source_command_id,
+        app,
+        state,
+        profile_id,
+        db,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn execute_chat_turn_for_profile(
+    session_id: String,
+    message: String,
+    request_id: String,
+    provider: Option<String>,
+    model: Option<String>,
+    domain: Option<String>,
+    attachment: Option<AttachmentPayload>,
+    reasoning_effort: Option<String>,
+    source_command_id: Option<String>,
+    app: AppHandle,
+    state: &Arc<AppState>,
+    profile_id: String,
+    db: crate::db::user::UserDb,
+) -> Result<(), String> {
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Check if CLI provider (e.g. cli:claude, cli:codex) and read session's stored domain & agent_id
@@ -1600,7 +1648,7 @@ pub(crate) async fn execute_chat_turn_internal(
     // If CLI mode, branch into CLI runner directly
     if is_cli {
         let cancel_flag = state.chat_cancels.register(&request_id).await;
-        let res = super::cli::run_cli_turn(
+        let res = super::cli::run_cli_turn_for_profile(
             &session_id,
             &message,
             &request_id,
@@ -1613,6 +1661,8 @@ pub(crate) async fn execute_chat_turn_internal(
             &app,
             state,
             &cancel_flag,
+            profile_id,
+            db,
         )
         .await;
         state.chat_cancels.remove(&request_id).await;
@@ -1898,7 +1948,7 @@ pub(crate) async fn execute_chat_turn_internal(
                     &system_prompt,
                     &conversation_messages,
                     &active_tools,
-                    &app,
+                    Some(&app),
                     &request_id,
                     &session_id,
                     &cancel_flag,
@@ -1914,7 +1964,7 @@ pub(crate) async fn execute_chat_turn_internal(
                     &system_prompt,
                     &conversation_messages,
                     &active_tools,
-                    &app,
+                    Some(&app),
                     &request_id,
                     &session_id,
                     &cancel_flag,
@@ -2257,6 +2307,157 @@ pub(crate) async fn execute_chat_turn_internal(
 
     state.chat_cancels.remove(&request_id).await;
     Ok(())
+}
+
+/// Runs a bounded headless AI prompt (with optional scoped tools) for local `flow_steps`
+/// `ai` steps and local prompt automations without requiring an `AppHandle` or `ChatSession`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_headless_ai_step(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    provider: Option<&str>,
+    model: Option<&str>,
+    system_prompt: &str,
+    user_message: &str,
+    allowed_tool_names: &[String],
+    max_turns: usize,
+) -> Result<(String, Vec<Value>, String, String), String> {
+    let resolved_provider = resolve_provider(conn, profile_id, provider, model).await?;
+    let active_tools: Vec<tools::ToolSpec> = if allowed_tool_names.is_empty() {
+        Vec::new()
+    } else {
+        let refs: Vec<&str> = allowed_tool_names.iter().map(String::as_str).collect();
+        tools::registry_for_tools(&refs)
+    };
+
+    let (provider_used, model_used) = match &resolved_provider {
+        ResolvedProvider::OpenAICompatible { model, is_openrouter, .. } => {
+            (if *is_openrouter { "openrouter" } else { "openai" }.to_string(), model.clone())
+        }
+        ResolvedProvider::Anthropic { model, .. } => ("anthropic".to_string(), model.clone()),
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let cancel_flag = AtomicBool::new(false);
+    let mut messages = vec![json!({ "role": "user", "content": user_message })];
+    let mut tool_results_out = Vec::new();
+    let mut final_text = String::new();
+    let req_id = format!("local_ai_{}", &Uuid::new_v4().to_string().replace('-', "")[..10]);
+
+    let ctx = ToolCtx {
+        user_db: conn,
+        profile_id: profile_id.to_string(),
+        agent_user_id: "automation".to_string(),
+        agent_name: "Local Automation".to_string(),
+        media_attachment_id: None,
+        media_attachment_url: None,
+    };
+
+    let limit = max_turns.clamp(1, 10);
+    for _ in 0..limit {
+        let turn_res = match &resolved_provider {
+            ResolvedProvider::OpenAICompatible {
+                api_key,
+                base_url,
+                model,
+                is_openrouter,
+            } => {
+                run_openai_compatible_turn(
+                    &client,
+                    base_url,
+                    api_key,
+                    model,
+                    *is_openrouter,
+                    None,
+                    system_prompt,
+                    &messages,
+                    &active_tools,
+                    None,
+                    &req_id,
+                    &req_id,
+                    &cancel_flag,
+                )
+                .await?
+            }
+            ResolvedProvider::Anthropic { api_key, model } => {
+                run_anthropic_turn(
+                    &client,
+                    api_key,
+                    model,
+                    None,
+                    system_prompt,
+                    &messages,
+                    &active_tools,
+                    None,
+                    &req_id,
+                    &req_id,
+                    &cancel_flag,
+                )
+                .await?
+            }
+        };
+
+        if !turn_res.assistant_text.is_empty() {
+            final_text = turn_res.assistant_text.clone();
+        }
+        if turn_res.tool_use_blocks.is_empty() {
+            break;
+        }
+
+        let is_anthropic = matches!(&resolved_provider, ResolvedProvider::Anthropic { .. });
+        if is_anthropic {
+            let mut blocks = Vec::new();
+            if !turn_res.assistant_text.is_empty() {
+                blocks.push(json!({ "type": "text", "text": turn_res.assistant_text }));
+            }
+            for tb in &turn_res.tool_use_blocks {
+                blocks.push(json!({ "type": "tool_use", "id": tb.id, "name": tb.name, "input": tb.input }));
+            }
+            messages.push(json!({ "role": "assistant", "content": blocks }));
+            let mut results_blocks = Vec::new();
+            for tb in &turn_res.tool_use_blocks {
+                let res = tools::execute(&tb.name, tb.input.clone(), &ctx).await;
+                let (content_str, res_json) = match res {
+                    Ok(v) => (v.to_string(), v),
+                    Err(e) => (json!({ "error": e }).to_string(), json!({ "error": e })),
+                };
+                tool_results_out.push(json!({ "tool": tb.name, "result": res_json }));
+                results_blocks.push(json!({ "type": "tool_result", "tool_use_id": tb.id, "content": content_str }));
+            }
+            messages.push(json!({ "role": "user", "content": results_blocks }));
+        } else {
+            let tc_json: Vec<Value> = turn_res
+                .tool_use_blocks
+                .iter()
+                .map(|tb| {
+                    json!({
+                        "id": tb.id,
+                        "type": "function",
+                        "function": { "name": tb.name, "arguments": tb.input.to_string() }
+                    })
+                })
+                .collect();
+            messages.push(json!({
+                "role": "assistant",
+                "content": turn_res.assistant_text,
+                "tool_calls": tc_json
+            }));
+            for tb in &turn_res.tool_use_blocks {
+                let res = tools::execute(&tb.name, tb.input.clone(), &ctx).await;
+                let (content_str, res_json) = match res {
+                    Ok(v) => (v.to_string(), v),
+                    Err(e) => (json!({ "error": e }).to_string(), json!({ "error": e })),
+                };
+                tool_results_out.push(json!({ "tool": tb.name, "result": res_json }));
+                messages.push(json!({ "role": "tool", "tool_call_id": tb.id, "content": content_str }));
+            }
+        }
+    }
+
+    Ok((final_text, tool_results_out, provider_used, model_used))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

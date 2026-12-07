@@ -77,16 +77,30 @@ import { NewChat, type NewChatMode } from "~/components/agents/NewChat";
 import { PtyTabBar, type PtyTab } from "~/components/agents/PtyTabBar";
 import { SessionIcon } from "~/components/agents/AgentSessionsSidebar";
 import {
+  deleteCachedSession,
   detectDefaultAiConnection,
+  getCachedActiveBotId,
+  getCachedBotActiveSession,
+  getCachedBotPtyState,
+  getCachedBotSessions,
+  getCachedBotsList,
   getCachedCliStatus,
   getCachedCmsList,
   getCachedCommandsList,
+  getCachedSessionMessages,
   getCliProviderForSession,
   getDefaultModelForProvider,
   getModelDisplayName,
   getModelReasoningConfig,
+  mapBotHistoryMessages,
+  setCachedActiveBotId,
+  setCachedBotActiveSession,
+  setCachedBotPtyState,
+  setCachedBotSessions,
+  setCachedBotsList,
   setCachedCliStatus,
   setCachedCmsList,
+  setCachedSessionMessages,
 } from "~/lib/agent-config";
 import {
   SLASH_CATEGORIES,
@@ -123,10 +137,109 @@ interface UiBotMessage {
   created_at: number;
 }
 
-// Module-level caches for instant AgentTabs switching (0ms)
-const _botsCache: Record<string, BotRow[]> = {};
-const _activeBotIdCache: Record<string, string> = {};
-const _botMsgsCache: Record<string, UiBotMessage[]> = {};
+interface BotSessionModeResolution {
+  isPtySess: boolean;
+  isCliSess: boolean;
+  cli: "antigravity" | "codex" | "claude";
+  label: string;
+  mode: NewChatMode;
+  provider: string;
+  model: string;
+}
+
+function resolveBotSessionMode(
+  sess: Partial<ChatSession> | null | undefined,
+  botObj?: BotRow | null,
+): BotSessionModeResolution {
+  const sessId = sess?.id || "";
+  const isPtySess =
+    Boolean(sessId.startsWith("pty-")) ||
+    (sess?.mode === "pty" && Boolean(sessId.startsWith("pty-"))) ||
+    Boolean(sess?.provider?.includes("terminal"));
+  if (isPtySess) {
+    let cli: "antigravity" | "codex" | "claude" = "claude";
+    if (sessId.startsWith("pty-codex") || sess?.model?.includes("codex")) cli = "codex";
+    else if (sessId.startsWith("pty-agy") || sess?.model?.includes("antigravity")) cli = "antigravity";
+    const prov = cli === "antigravity" ? "cli_antigravity" : cli === "codex" ? "cli_codex" : "cli_claude";
+    const label = cli === "antigravity" ? "Antigravity" : cli === "codex" ? "Codex" : "Claude Code";
+    const mode = `cli_terminal_${cli}` as NewChatMode;
+    return {
+      isPtySess: true,
+      isCliSess: false,
+      cli,
+      label,
+      mode,
+      provider: prov,
+      model: sess?.model || getDefaultModelForProvider(prov),
+    };
+  }
+
+  const rawProv = sess?.provider || botObj?.provider || "";
+  const rawModel = sess?.model || botObj?.model || "";
+  const isCliSess =
+    sess?.mode === "cli" ||
+    Boolean(rawProv.startsWith("cli")) ||
+    Boolean(rawModel.startsWith("cli:"));
+  if (isCliSess) {
+    let cliProv: "cli_claude" | "cli_antigravity" | "cli_codex" = "cli_claude";
+    if (rawProv === "cli_antigravity" || rawModel.includes("antigravity")) {
+      cliProv = "cli_antigravity";
+    } else if (rawProv === "cli_codex" || rawModel.includes("codex")) {
+      cliProv = "cli_codex";
+    }
+    return {
+      isPtySess: false,
+      isCliSess: true,
+      cli: cliProv === "cli_antigravity" ? "antigravity" : cliProv === "cli_codex" ? "codex" : "claude",
+      label: cliProv,
+      mode: cliProv,
+      provider: cliProv,
+      model: (rawModel.startsWith("cli:") ? rawModel : "") || getDefaultModelForProvider(cliProv),
+    };
+  }
+
+  const fallbackProv =
+    (sess?.provider && !sess.provider.startsWith("cli") ? sess.provider : null) ||
+    (botObj?.provider && !botObj.provider.startsWith("cli") ? botObj.provider : null) ||
+    "openrouter";
+  const fallbackModel =
+    (sess?.model && !sess.model.startsWith("cli:") ? sess.model : null) ||
+    (botObj?.model && !botObj.model.startsWith("cli:") ? botObj.model : null) ||
+    getDefaultModelForProvider(fallbackProv);
+  return {
+    isPtySess: false,
+    isCliSess: false,
+    cli: "claude",
+    label: fallbackProv,
+    mode: "chat",
+    provider: fallbackProv,
+    model: fallbackModel,
+  };
+}
+
+function prewarmBotsInBackground(list: BotRow[]): void {
+  for (const b of (list || []).slice(0, 8)) {
+    if (!getCachedBotSessions(b.id)) {
+      listBotSessions(b.id)
+        .then((sessList) => {
+          const rows = sessList || [];
+          setCachedBotSessions(b.id, rows);
+          if (rows.length > 0 && !getCachedBotActiveSession(b.id)) {
+            setCachedBotActiveSession(b.id, rows[0]);
+          }
+        })
+        .catch(() => {});
+    }
+    const sid = b.last_session_id;
+    if (sid && !getCachedSessionMessages(sid)) {
+      getChatHistory(sid)
+        .then((hist) => {
+          setCachedSessionMessages(sid, mapBotHistoryMessages(hist));
+        })
+        .catch(() => {});
+    }
+  }
+}
 
 const BOT_DOMAIN_IDS = ["all", "inbox", "crm", "shop", "content", "pages", "social", "domains", "system"];
 
@@ -838,30 +951,56 @@ function describeToolActivity(toolName: string): string {
   return `Running ${toolName}…`;
 }
 
-function parseRawToolCalls(raw?: string | null): UiToolCall[] {
-  if (!raw) return [];
-  try {
-    const arr = JSON.parse(raw);
-    if (!Array.isArray(arr)) return [];
-    return arr.map((t: any, i: number) => ({
-      id: t.id || `tc_${i}`,
-      tool: t.tool || t.tool_name || "tool",
-      args: t.args,
-      result: t.result,
-      status: t.status || "completed",
-    }));
-  } catch {
-    return [];
-  }
-}
-
 export const BotsPage = component$(() => {
   useStylesScoped$(STYLES);
   const ctx = useContext(AppContext);
 
   const initialPid = ctx.activeProfileId.value || "default";
-  const bots = useSignal<BotRow[]>(_botsCache[initialPid] || []);
-  const loading = useSignal(!_botsCache[initialPid]);
+  const initBotsList = (getCachedBotsList(initialPid) || []) as BotRow[];
+  const cachedBotId = getCachedActiveBotId(initialPid);
+  const initSelectedBotId =
+    cachedBotId && initBotsList.some((b) => b.id === cachedBotId)
+      ? cachedBotId
+      : initBotsList[0]?.id || "";
+  const initBotObj = initBotsList.find((b) => b.id === initSelectedBotId) || null;
+  const initPastSessions = initSelectedBotId
+    ? ((getCachedBotSessions(initSelectedBotId) || []) as ChatSession[])
+    : [];
+  const initActiveSess = initSelectedBotId
+    ? ((getCachedBotActiveSession(initSelectedBotId) as ChatSession | null) ||
+        initPastSessions[0] ||
+        null)
+    : null;
+  const initMode = resolveBotSessionMode(initActiveSess, initBotObj);
+  const initPty = getCachedBotPtyState(initialPid);
+  let initTabs = (initPty?.tabs || []) as (PtyTab & { botId?: string })[];
+  let initActiveTabId = initPty?.activeTabId || "";
+  let initPtySessId = initPty?.sessionId || "";
+  if (initMode.isPtySess && initActiveSess?.id) {
+    if (!initTabs.some((t) => t.id === initActiveSess.id)) {
+      initTabs = [
+        ...initTabs,
+        {
+          id: initActiveSess.id,
+          cli: initMode.cli,
+          provider: initMode.provider,
+          label: initActiveSess.title || initMode.label,
+          isExited: false,
+          model: initMode.model,
+          botId: initBotObj?.id,
+        },
+      ];
+    }
+    initActiveTabId = initActiveSess.id;
+    initPtySessId = initActiveSess.id;
+  }
+  const initMsgs =
+    !initMode.isPtySess && initActiveSess?.id
+      ? ((getCachedSessionMessages(initActiveSess.id) as UiBotMessage[] | undefined) || [])
+      : [];
+
+  const bots = useSignal<BotRow[]>(initBotsList);
+  const loading = useSignal(initBotsList.length === 0);
   const seeding = useSignal(false);
   const showPaused = useSignal(false);
   const search = useSignal("");
@@ -872,7 +1011,7 @@ export const BotsPage = component$(() => {
   const cmsHubs = useSignal<CmsRow[]>(getCachedCmsList() || []);
 
   useOnDocument(
-    "click",
+    "pointerdown",
     $((ev) => {
       const target = ev.target as Element | null;
       if (
@@ -893,34 +1032,53 @@ export const BotsPage = component$(() => {
       slashMenuOpen.value = false;
     }),
   );
+  useOnDocument(
+    "keydown",
+    $((ev) => {
+      if ((ev as KeyboardEvent).key === "Escape") {
+        domainDropdownOpen.value = false;
+        appsDropdownOpen.value = false;
+        sessionsMenuOpen.value = false;
+        newChatMenuOpen.value = false;
+        modelSwitcherOpen.value = false;
+        autoMenuOpen.value = false;
+        effortMenuOpen.value = false;
+        slashMenuOpen.value = false;
+      }
+    }),
+  );
   const toolsCatalog = useSignal<ToolCatalogItem[]>(DEFAULT_CATALOG_TOOLS);
-  const allCommands = useSignal<AgentCommand[]>([]);
+  const allCommands = useSignal<AgentCommand[]>(getCachedCommandsList() || []);
 
-  const selectedBotId = useSignal<string>(_activeBotIdCache[initialPid] || "");
-  const activeSession = useSignal<ChatSession | null>(null);
-  const pastSessions = useSignal<ChatSession[]>([]);
+  const selectedBotId = useSignal<string>(initSelectedBotId);
+  const activeSession = useSignal<ChatSession | null>(initActiveSess);
+  const pastSessions = useSignal<ChatSession[]>(initPastSessions);
   const sessionsMenuOpen = useSignal(false);
   const newChatMenuOpen = useSignal(false);
   const isDesktop = useSignal(true);
-  const botNewChatMode = useSignal<NewChatMode>("chat");
-  const selectedProvider = useSignal<string>("openrouter");
-  const selectedModel = useSignal<string>("google/gemini-2.5-flash");
-  const providerTab = useSignal<string>("openrouter");
+  const botNewChatMode = useSignal<NewChatMode>(initMode.mode);
+  const selectedProvider = useSignal<string>(initMode.provider);
+  const selectedModel = useSignal<string>(initMode.model);
+  const providerTab = useSignal<string>(initMode.provider);
   const thinkingEnabled = useSignal<boolean>(true);
   const reasoningEffort = useSignal<"low" | "medium" | "high" | "extra" | "max">("medium");
-  const autoMode = useSignal<"auto" | "ask" | "off">("ask");
+  const autoMode = useSignal<"auto" | "ask" | "off">(
+    initBotObj?.approval_mode === "auto" ? "auto" : "ask",
+  );
   const modelSwitcherOpen = useSignal(false);
   const autoMenuOpen = useSignal(false);
   const effortMenuOpen = useSignal(false);
   const slashMenuOpen = useSignal(false);
-  const slashTab = useSignal<string>("crm");
+  const slashTab = useSignal<string>(
+    initBotObj?.domain && initBotObj.domain !== "all" ? initBotObj.domain.toLowerCase() : "crm",
+  );
   const sourceCommandId = useSignal<string | null>(null);
   const attachedFile = useSignal<{ name: string; type: string; previewUrl?: string; dataBase64?: string } | null>(null);
   const textareaRef = useSignal<HTMLTextAreaElement>();
-  const ptyTabs = useSignal<(PtyTab & { botId?: string })[]>([]);
-  const activePtyTabId = useSignal<string>("");
-  const ptySessionId = useSignal<string>("");
-  const messages = useSignal<UiBotMessage[]>([]);
+  const ptyTabs = useSignal<(PtyTab & { botId?: string })[]>(initTabs);
+  const activePtyTabId = useSignal<string>(initActiveTabId);
+  const ptySessionId = useSignal<string>(initPtySessId);
+  const messages = useSignal<UiBotMessage[]>(initMsgs);
   const composerText = useSignal("");
   const isStreaming = useSignal(false);
   const streamingText = useSignal("");
@@ -941,36 +1099,28 @@ export const BotsPage = component$(() => {
   );
 
   const loadSessionMessages$ = $(async (sessionId: string) => {
-    if (_botMsgsCache[sessionId]) {
-      messages.value = _botMsgsCache[sessionId];
+    const cached = getCachedSessionMessages(sessionId) as UiBotMessage[] | undefined;
+    if (cached && activeSession.value?.id === sessionId) {
+      messages.value = cached;
     }
     try {
       const hist = await getChatHistory(sessionId);
-      const mapped: UiBotMessage[] = hist.map((m) => ({
-        id: m.id,
-        role: (m.role === "user" || m.role === "system" ? m.role : "assistant") as UiBotMessage["role"],
-        content: m.content,
-        toolActions: parseRawToolCalls(m.tool_calls_json),
-        created_at: m.created_at,
-      }));
-      messages.value = mapped;
-      _botMsgsCache[sessionId] = mapped;
+      const mapped = mapBotHistoryMessages(hist) as UiBotMessage[];
+      setCachedSessionMessages(sessionId, mapped);
+      if (activeSession.value?.id === sessionId) {
+        messages.value = mapped;
+      }
     } catch {
       /* ignore */
     }
   });
 
   const activateSession$ = $(async (sess: ChatSession, botObj?: BotRow | null) => {
+    const pid = ctx.activeProfileId.value || "default";
     activeSession.value = sess;
-    const isPtySess =
-      Boolean(sess.id?.startsWith("pty-")) ||
-      (sess.mode === "pty" && Boolean(sess.id?.startsWith("pty-"))) ||
-      Boolean(sess.provider?.includes("terminal"));
-    const isCliSess =
-      !isPtySess &&
-      (sess.mode === "cli" ||
-        Boolean(sess.provider?.startsWith("cli")) ||
-        Boolean(sess.model?.startsWith("cli:")));
+    if (botObj?.id) {
+      setCachedBotActiveSession(botObj.id, sess);
+    }
 
     if (botObj) {
       const botDom = (botObj.domain || "all").toLowerCase();
@@ -980,104 +1130,189 @@ export const BotsPage = component$(() => {
       autoMode.value = botObj.approval_mode === "auto" ? "auto" : "ask";
     }
 
-    if (isPtySess) {
-      let cli: "antigravity" | "codex" | "claude" = "claude";
-      if (sess.id.startsWith("pty-codex") || sess.model?.includes("codex")) cli = "codex";
-      else if (sess.id.startsWith("pty-agy") || sess.model?.includes("antigravity")) cli = "antigravity";
-      const prov = cli === "antigravity" ? "cli_antigravity" : cli === "codex" ? "cli_codex" : "cli_claude";
-      const lbl = cli === "antigravity" ? "Antigravity" : cli === "codex" ? "Codex" : "Claude Code";
-      const mode = `cli_terminal_${cli}` as NewChatMode;
-      botNewChatMode.value = mode;
+    const resolved = resolveBotSessionMode(sess, botObj);
+    botNewChatMode.value = resolved.mode;
+    selectedProvider.value = resolved.provider;
+    providerTab.value = resolved.provider;
+
+    if (resolved.isPtySess) {
       let existingTab = ptyTabs.value.find((t) => t.id === sess.id);
       if (!existingTab) {
         existingTab = {
           id: sess.id,
-          cli,
-          provider: prov,
-          label: sess.title || lbl,
+          cli: resolved.cli,
+          provider: resolved.provider,
+          label: sess.title || resolved.label,
           isExited: false,
-          model: sess.model || getDefaultModelForProvider(prov),
+          model: resolved.model,
           botId: botObj?.id,
         };
         ptyTabs.value = [...ptyTabs.value, existingTab];
       }
       activePtyTabId.value = sess.id;
       ptySessionId.value = sess.id;
-      selectedProvider.value = prov;
-      providerTab.value = prov;
-      selectedModel.value = existingTab.model || getDefaultModelForProvider(prov);
+      selectedModel.value = existingTab.model || resolved.model;
+      setCachedBotPtyState(pid, {
+        tabs: ptyTabs.value,
+        activeTabId: activePtyTabId.value,
+        sessionId: ptySessionId.value,
+      });
       return;
     }
 
-    if (isCliSess) {
-      let cliProv: "cli_claude" | "cli_antigravity" | "cli_codex" = "cli_claude";
-      if (sess.provider === "cli_antigravity" || sess.model?.includes("antigravity")) {
-        cliProv = "cli_antigravity";
-      } else if (sess.provider === "cli_codex" || sess.model?.includes("codex")) {
-        cliProv = "cli_codex";
-      }
-      botNewChatMode.value = cliProv;
-      selectedProvider.value = cliProv;
-      providerTab.value = cliProv;
-      selectedModel.value = sess.model || getDefaultModelForProvider(cliProv);
-    } else {
-      botNewChatMode.value = "chat";
-      const fallbackProv =
-        (sess.provider && !sess.provider.startsWith("cli") ? sess.provider : null) ||
-        (botObj?.provider && !botObj.provider.startsWith("cli") ? botObj.provider : null) ||
-        "openrouter";
-      const fallbackModel =
-        (sess.model && !sess.model.startsWith("cli:") ? sess.model : null) ||
-        (botObj?.model && !botObj.model.startsWith("cli:") ? botObj.model : null) ||
-        getDefaultModelForProvider(fallbackProv);
-      selectedProvider.value = fallbackProv;
-      providerTab.value = fallbackProv;
-      selectedModel.value = fallbackModel;
-    }
-
+    selectedModel.value = resolved.model;
     await loadSessionMessages$(sess.id);
   });
 
   const selectBot$ = $(async (botId: string) => {
     const pid = ctx.activeProfileId.value || "default";
     selectedBotId.value = botId;
-    _activeBotIdCache[pid] = botId;
+    setCachedActiveBotId(pid, botId);
     sessionsMenuOpen.value = false;
     newChatMenuOpen.value = false;
+    modelSwitcherOpen.value = false;
+    autoMenuOpen.value = false;
+    effortMenuOpen.value = false;
+    slashMenuOpen.value = false;
     errorBanner.value = null;
     mobileShowChat.value = true;
     streamingText.value = "";
     activeToolActions.value = [];
+    isStreaming.value = false;
+    currentRequestId.value = null;
+
+    // 0ms optimistic switch BEFORE awaiting any IPC (Telegram-instant swap)
+    const botObj = bots.value.find((b) => b.id === botId) || null;
+    const cachedSessList = (getCachedBotSessions(botId) || []) as ChatSession[];
+    pastSessions.value = cachedSessList;
+
+    let optSess =
+      (getCachedBotActiveSession(botId) as ChatSession | null) ||
+      cachedSessList[0] ||
+      null;
+    if (!optSess && botObj?.last_session_id) {
+      const optMode = resolveBotSessionMode(null, botObj);
+      optSess = {
+        id: botObj.last_session_id,
+        profile_id: pid,
+        agent_id: botId,
+        title: `${botObj.name} Chat`,
+        provider: optMode.provider,
+        model: optMode.model,
+        mode: optMode.isCliSess ? "cli" : "hosted",
+        total_tokens: 0,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        reasoning_tokens: 0,
+        prompt_cost: 0,
+        completion_cost: 0,
+        reasoning_cost: 0,
+        total_cost: 0,
+        message_count: 0,
+        tool_call_count: 0,
+        is_pinned: false,
+        is_saved: false,
+        created_at: 0,
+        updated_at: 0,
+      } as ChatSession;
+    }
+
+    if (botObj) {
+      const botDom = (botObj.domain || "all").toLowerCase();
+      if (botDom !== "all") slashTab.value = botDom;
+      autoMode.value = botObj.approval_mode === "auto" ? "auto" : "ask";
+    }
+    const optResolved = resolveBotSessionMode(optSess, botObj);
+    botNewChatMode.value = optResolved.mode;
+    selectedProvider.value = optResolved.provider;
+    providerTab.value = optResolved.provider;
+    selectedModel.value = optResolved.model;
+
+    if (optSess) {
+      activeSession.value = optSess;
+      if (optResolved.isPtySess) {
+        let existingTab = ptyTabs.value.find((t) => t.id === optSess!.id);
+        if (!existingTab) {
+          existingTab = {
+            id: optSess.id,
+            cli: optResolved.cli,
+            provider: optResolved.provider,
+            label: optSess.title || optResolved.label,
+            isExited: false,
+            model: optResolved.model,
+            botId,
+          };
+          ptyTabs.value = [...ptyTabs.value, existingTab];
+        }
+        activePtyTabId.value = optSess.id;
+        ptySessionId.value = optSess.id;
+        messages.value = [];
+      } else {
+        const cachedMsgs = getCachedSessionMessages(optSess.id) as UiBotMessage[] | undefined;
+        messages.value = cachedMsgs ? [...cachedMsgs] : [];
+      }
+    } else {
+      activeSession.value = null;
+      messages.value = [];
+    }
 
     try {
-      const botObj = bots.value.find((b) => b.id === botId) || null;
       const [sess, sessList] = await Promise.all([
         openBotSession(botId),
         listBotSessions(botId),
       ]);
-      pastSessions.value = sessList || [];
+      const rows = sessList || [];
+      setCachedBotSessions(botId, rows);
+      setCachedBotActiveSession(botId, sess);
+      // Stale-switch guard if user clicked another bot before IPC resolved
+      if (selectedBotId.value !== botId) return;
+      pastSessions.value = rows;
       await activateSession$(sess, botObj);
     } catch (err: any) {
-      errorBanner.value = err?.message || String(err);
+      if (selectedBotId.value === botId) {
+        errorBanner.value = err?.message || String(err);
+      }
     }
   });
 
   const refreshBots$ = $(async () => {
     const pid = ctx.activeProfileId.value || "default";
-    loading.value = true;
+    if (bots.value.length === 0) {
+      loading.value = true;
+    }
     try {
       const list = await listBots(showPaused.value);
       bots.value = list || [];
-      _botsCache[pid] = bots.value;
+      setCachedBotsList(pid, bots.value);
+      prewarmBotsInBackground(bots.value);
       if (bots.value.length > 0) {
         const stillExists = bots.value.some((b) => b.id === selectedBotId.value);
         if (!stillExists) {
           await selectBot$(bots.value[0].id);
         } else if (!activeSession.value && selectedBotId.value) {
           await selectBot$(selectedBotId.value);
+        } else if (activeSession.value && selectedBotId.value) {
+          const curBot = bots.value.find((b) => b.id === selectedBotId.value) || null;
+          setCachedActiveBotId(pid, selectedBotId.value);
+          setCachedBotActiveSession(selectedBotId.value, activeSession.value);
+          if (!resolveBotSessionMode(activeSession.value, curBot).isPtySess) {
+            void loadSessionMessages$(activeSession.value.id);
+          }
+          if (!getCachedBotSessions(selectedBotId.value)) {
+            listBotSessions(selectedBotId.value)
+              .then((sessList) => {
+                const rows = sessList || [];
+                setCachedBotSessions(selectedBotId.value, rows);
+                if (selectedBotId.value === curBot?.id) {
+                  pastSessions.value = rows;
+                }
+              })
+              .catch(() => {});
+          }
         }
       } else {
         selectedBotId.value = "";
+        setCachedActiveBotId(pid, null);
         activeSession.value = null;
         messages.value = [];
       }
@@ -1091,9 +1326,39 @@ export const BotsPage = component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track, cleanup }) => {
     const pid = track(() => ctx.activeProfileId.value) || "default";
-    if (_botsCache[pid]) {
-      bots.value = _botsCache[pid];
+    const cachedList = getCachedBotsList(pid) as BotRow[] | null;
+    if (cachedList) {
+      bots.value = cachedList;
       loading.value = false;
+      const targetId =
+        selectedBotId.value && cachedList.some((b) => b.id === selectedBotId.value)
+          ? selectedBotId.value
+          : cachedList[0]?.id || "";
+      if (targetId && targetId !== selectedBotId.value) {
+        selectedBotId.value = targetId;
+        setCachedActiveBotId(pid, targetId);
+      }
+      if (targetId && !activeSession.value) {
+        const bObj = cachedList.find((b) => b.id === targetId) || null;
+        const csList = (getCachedBotSessions(targetId) || []) as ChatSession[];
+        const cs =
+          (getCachedBotActiveSession(targetId) as ChatSession | null) ||
+          csList[0] ||
+          null;
+        if (csList.length) pastSessions.value = csList;
+        if (cs) {
+          activeSession.value = cs;
+          const r = resolveBotSessionMode(cs, bObj);
+          botNewChatMode.value = r.mode;
+          selectedProvider.value = r.provider;
+          providerTab.value = r.provider;
+          selectedModel.value = r.model;
+          if (!r.isPtySess) {
+            const cm = getCachedSessionMessages(cs.id) as UiBotMessage[] | undefined;
+            if (cm) messages.value = cm;
+          }
+        }
+      }
     }
 
     const checkDesktop = () => {
@@ -1177,7 +1442,7 @@ export const BotsPage = component$(() => {
       };
       const nextMsgs = [...messages.value, finished];
       messages.value = nextMsgs;
-      _botMsgsCache[sid] = nextMsgs;
+      setCachedSessionMessages(sid, nextMsgs);
       streamingText.value = "";
       activeToolActions.value = [];
       isStreaming.value = false;
@@ -1212,7 +1477,8 @@ export const BotsPage = component$(() => {
       const list = await seedStarterBots();
       const pid = ctx.activeProfileId.value || "default";
       bots.value = list || [];
-      _botsCache[pid] = bots.value;
+      setCachedBotsList(pid, bots.value);
+      prewarmBotsInBackground(bots.value);
       if (bots.value.length > 0) {
         await selectBot$(bots.value[0].id);
       }
@@ -1299,6 +1565,14 @@ export const BotsPage = component$(() => {
       };
       activeSession.value = ptySess;
       pastSessions.value = [ptySess, ...pastSessions.value.filter((s) => s.id !== newId)];
+      const pid = ctx.activeProfileId.value || "default";
+      setCachedBotActiveSession(bot.id, ptySess);
+      setCachedBotSessions(bot.id, pastSessions.value);
+      setCachedBotPtyState(pid, {
+        tabs: ptyTabs.value,
+        activeTabId: activePtyTabId.value,
+        sessionId: ptySessionId.value,
+      });
       return;
     }
 
@@ -1345,8 +1619,10 @@ export const BotsPage = component$(() => {
       );
       activeSession.value = sess;
       messages.value = [];
-      _botMsgsCache[sess.id] = [];
+      setCachedSessionMessages(sess.id, []);
       pastSessions.value = [sess, ...pastSessions.value.filter((s) => s.id !== sess.id)];
+      setCachedBotActiveSession(bot.id, sess);
+      setCachedBotSessions(bot.id, pastSessions.value);
       setTimeout(() => textareaRef.value?.focus(), 50);
     } catch (err: any) {
       errorBanner.value = err?.message || String(err);
@@ -1367,9 +1643,15 @@ export const BotsPage = component$(() => {
         }
       }
       await deleteChatSession(sessionId);
-      delete _botMsgsCache[sessionId];
+      deleteCachedSession(sessionId);
       const remaining = pastSessions.value.filter((s) => s.id !== sessionId);
       pastSessions.value = remaining;
+      setCachedBotSessions(bot.id, remaining);
+      setCachedBotPtyState(ctx.activeProfileId.value || "default", {
+        tabs: ptyTabs.value,
+        activeTabId: activePtyTabId.value,
+        sessionId: ptySessionId.value,
+      });
       if (activeSession.value?.id === sessionId) {
         if (remaining.length > 0) {
           await activateSession$(remaining[0], bot);
@@ -1534,7 +1816,7 @@ export const BotsPage = component$(() => {
       const without = bots.value.filter((b) => b.id !== saved.id);
       const nextList = [saved, ...without];
       bots.value = nextList;
-      _botsCache[pid] = nextList;
+      setCachedBotsList(pid, nextList);
       editorOpen.value = false;
       if (saved?.id) {
         await selectBot$(saved.id);
@@ -1625,7 +1907,7 @@ export const BotsPage = component$(() => {
     };
     const nextMsgs = [...messages.value, userMsg];
     messages.value = nextMsgs;
-    _botMsgsCache[sess.id] = nextMsgs;
+    setCachedSessionMessages(sess.id, nextMsgs);
     composerText.value = "";
     if (textareaRef.value) textareaRef.value.style.height = "auto";
     attachedFile.value = null;
@@ -2049,7 +2331,9 @@ export const BotsPage = component$(() => {
                             : `Local Background Routine (${selectedBot.value.schedule_cron})`
                         }
                       >
-                        {Number(selectedBot.value.is_published) === 1 ? "Cloud" : "Local"} ·{" "}
+                        {Number(selectedBot.value.is_published) === 1
+                          ? "Cloud"
+                          : "Runs only while the app is open"} ·{" "}
                         {selectedBot.value.schedule_cron}
                       </span>
                     )}
@@ -2151,12 +2435,22 @@ export const BotsPage = component$(() => {
                     activePtyTabId.value = id;
                     ptySessionId.value = id;
                     const matchSess = pastSessions.value.find((s) => s.id === id);
-                    if (matchSess) activeSession.value = matchSess;
+                    if (matchSess) {
+                      activeSession.value = matchSess;
+                      if (selectedBot.value?.id) {
+                        setCachedBotActiveSession(selectedBot.value.id, matchSess);
+                      }
+                    }
                     const mode = `cli_terminal_${tab.cli === "antigravity" ? "antigravity" : tab.cli}` as NewChatMode;
                     botNewChatMode.value = mode;
                     selectedProvider.value = tab.provider;
                     selectedModel.value = tab.model || getDefaultModelForProvider(tab.provider);
                     providerTab.value = tab.provider;
+                    setCachedBotPtyState(ctx.activeProfileId.value || "default", {
+                      tabs: ptyTabs.value,
+                      activeTabId: activePtyTabId.value,
+                      sessionId: ptySessionId.value,
+                    });
                   })}
                   onCloseTab$={$((id: string) => {
                     stopTerminalSession(id).catch(() => {});
@@ -2180,6 +2474,11 @@ export const BotsPage = component$(() => {
                       ptySessionId.value = "";
                       botNewChatMode.value = "chat";
                     }
+                    setCachedBotPtyState(ctx.activeProfileId.value || "default", {
+                      tabs: ptyTabs.value,
+                      activeTabId: activePtyTabId.value,
+                      sessionId: ptySessionId.value,
+                    });
                   })}
                   onAddTab$={$(() => {
                     newChatMenuOpen.value = !newChatMenuOpen.value;
@@ -2223,6 +2522,11 @@ export const BotsPage = component$(() => {
                         ptySessionId.value = "";
                         botNewChatMode.value = "chat";
                       }
+                      setCachedBotPtyState(ctx.activeProfileId.value || "default", {
+                        tabs: ptyTabs.value,
+                        activeTabId: activePtyTabId.value,
+                        sessionId: ptySessionId.value,
+                      });
                     })}
                   />
                 </div>

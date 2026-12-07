@@ -125,7 +125,7 @@ fn row_to_message(row: &TursoRow) -> InboxMessage {
         raw_r2_key:            row.get::<Option<String>>(24).unwrap_or(None),
         send_status:           row.get::<Option<String>>(25).unwrap_or(None),
         send_after:            row.get::<Option<i64>>(26).unwrap_or(None),
-        send_error:            row.get::<Option<String>>(27).unwrap_or(None),
+        send_error:            row.get::<Option<String>>(27).unwrap_or(None).filter(|s| !s.starts_with("__dispatching:")),
         screen_status:         row.get::<String>(28).unwrap_or_else(|_| "unscreened".into()),
         is_read:               row.get::<i64>(29).unwrap_or(0),
         has_attachments:       row.get::<i64>(30).unwrap_or(0),
@@ -174,6 +174,42 @@ pub async fn inbox_list_messages(
     Ok(out)
 }
 
+async fn insert_draft_attachments(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    message_id: &str,
+    user_id: &Option<String>,
+    staff_id: &Option<String>,
+    atts: &[DraftAttachmentInput],
+    now: i64,
+) {
+    for att in atts {
+        let att_id = uuid::Uuid::new_v4().to_string();
+        let _ = conn
+            .execute(
+                "INSERT INTO inbox_attachments
+                 (id, profile_id, user_id, staff_id, message_id, filename, content_type,
+                  size_bytes, is_inline, storage, r2_key, created_at)
+                 VALUES (?,?,?,?,?,?,?,?,0,'r2',?,?)",
+                crate::turso_params![
+                    att_id,
+                    profile_id.to_string(),
+                    user_id.clone(),
+                    staff_id.clone(),
+                    message_id.to_string(),
+                    att.filename.clone(),
+                    att.content_type
+                        .clone()
+                        .unwrap_or_else(|| "application/octet-stream".into()),
+                    att.size_bytes.unwrap_or(0),
+                    att.url.clone(),
+                    now
+                ],
+            )
+            .await;
+    }
+}
+
 // ── inbox_save_draft ──────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -211,33 +247,111 @@ pub async fn inbox_save_draft(
         .take(100)
         .collect();
 
+    let resolved_thread_id = match data.thread_id.clone().filter(|t| !t.trim().is_empty()) {
+        Some(tid) => tid,
+        None => {
+            let tid = uuid::Uuid::new_v4().to_string();
+            let thread_key = format!("local-{}", id);
+            conn.execute(
+                "INSERT INTO inbox_threads
+                 (id, profile_id, mailbox_id, user_id, staff_id, thread_key, subject,
+                  last_message_at, message_count, is_unread, state, labels_json, created_at, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,1,0,'none','[\"DRAFT\"]',?,?)",
+                crate::turso_params![
+                    tid.clone(),
+                    profile_id.clone(),
+                    data.mailbox_id.clone(),
+                    data.user_id.clone(),
+                    data.staff_id.clone(),
+                    thread_key,
+                    data.subject.clone(),
+                    now,
+                    now,
+                    now
+                ],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            tid
+        }
+    };
+
+    let mut resolved_in_reply_to = data
+        .in_reply_to
+        .clone()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let mut resolved_references: Option<String> = None;
+    let mut resolved_subject = data.subject.clone();
+
+    if let Some(ref tid) = data.thread_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(mut prev_rows) = conn
+            .query(
+                "SELECT message_id_header, references_header FROM inbox_messages
+                 WHERE thread_id = ?1 AND profile_id = ?2
+                   AND message_id_header IS NOT NULL AND TRIM(message_id_header) != ''
+                 ORDER BY received_at DESC LIMIT 1",
+                crate::turso_params![tid.to_string(), profile_id.clone()],
+            )
+            .await
+        {
+            if let Ok(Some(pr)) = prev_rows.next().await {
+                let prev_mid = pr.get::<Option<String>>(0).unwrap_or(None);
+                let prev_refs = pr.get::<Option<String>>(1).unwrap_or(None);
+                if resolved_in_reply_to.is_none() {
+                    resolved_in_reply_to = prev_mid.clone();
+                }
+                if let Some(ref anchor) = resolved_in_reply_to {
+                    let mut chain: Vec<String> = prev_refs
+                        .unwrap_or_default()
+                        .split_whitespace()
+                        .map(|s| s.to_string())
+                        .collect();
+                    if !chain.iter().any(|x| x == anchor) {
+                        chain.push(anchor.clone());
+                    }
+                    if !chain.is_empty() {
+                        resolved_references = Some(chain.join(" "));
+                    }
+                }
+            }
+        }
+        if let Some(ref subj) = resolved_subject {
+            let trimmed = subj.trim();
+            if !trimmed.is_empty() && !trimmed.to_ascii_lowercase().starts_with("re:") {
+                resolved_subject = Some(format!("Re: {trimmed}"));
+            }
+        }
+    }
+
     let atts = data.attachments.unwrap_or_default();
     let has_attachments: i64 = if atts.is_empty() { 0 } else { 1 };
 
     conn.execute(
         "INSERT INTO inbox_messages
          (id, profile_id, thread_id, mailbox_id, source_mailbox_id,
-          user_id, staff_id, provider_message_id, message_id_header, in_reply_to,
+          user_id, staff_id, provider_message_id, message_id_header, in_reply_to, references_header,
           direction, author, from_addr, to_addrs, cc_addrs, subject, snippet,
           body_text, body_html, body_status, send_status, screen_status,
           is_read, has_attachments, received_at, created_at)
          VALUES
-         (?,?,?,?,?,?,?,?,?,?,'out','human',?,?,?,?,?,?,?,'ready','draft','clean',1,?,?,?)",
+         (?,?,?,?,?,?,?,?,?,?,?,'out','human',?,?,?,?,?,?,?,'ready','draft','clean',1,?,?,?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
-            data.thread_id,
+            Some(resolved_thread_id),
             data.mailbox_id.clone(),
             data.mailbox_id,
             data.user_id.clone(),
             data.staff_id.clone(),
             id.clone(),       // provider_message_id = id for drafts
             msg_id_header,
-            data.in_reply_to,
+            resolved_in_reply_to,
+            resolved_references,
             from_addr,
             data.to_addrs,
             data.cc_addrs,
-            data.subject,
+            resolved_subject,
             snippet,
             data.body_text,
             data.body_html,
@@ -249,29 +363,16 @@ pub async fn inbox_save_draft(
     .await
     .map_err(|e| e.to_string())?;
 
-    for att in atts {
-        let att_id = uuid::Uuid::new_v4().to_string();
-        let _ = conn
-            .execute(
-                "INSERT INTO inbox_attachments
-                 (id, profile_id, user_id, staff_id, message_id, filename, content_type,
-                  size_bytes, is_inline, storage, r2_key, created_at)
-                 VALUES (?,?,?,?,?,?,?,?,0,'r2',?,?)",
-                crate::turso_params![
-                    att_id,
-                    profile_id.clone(),
-                    data.user_id.clone(),
-                    data.staff_id.clone(),
-                    id.clone(),
-                    att.filename,
-                    att.content_type.unwrap_or_else(|| "application/octet-stream".into()),
-                    att.size_bytes.unwrap_or(0),
-                    att.url,
-                    now
-                ],
-            )
-            .await;
-    }
+    insert_draft_attachments(
+        &conn,
+        &profile_id,
+        &id,
+        &data.user_id,
+        &data.staff_id,
+        &atts,
+        now,
+    )
+    .await;
 
     let sel = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_MESSAGE);
     let mut rows = conn
@@ -281,6 +382,116 @@ pub async fn inbox_save_draft(
     match rows.next().await {
         Ok(Some(row)) => Ok(row_to_message(&row)),
         _ => Err("Failed to fetch created draft".into()),
+    }
+}
+
+// ── inbox_update_draft ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn inbox_update_draft(
+    draft_id: String,
+    data: SaveDraftData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InboxMessage, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut mb_rows = conn
+        .query(
+            "SELECT address FROM inbox_mailboxes WHERE id = ? AND profile_id = ? LIMIT 1",
+            crate::turso_params![data.mailbox_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let from_addr = match mb_rows.next().await {
+        Ok(Some(row)) => row.get::<String>(0).unwrap_or_default(),
+        _ => return Err("Mailbox not found".into()),
+    };
+
+    let now = Utc::now().timestamp();
+    let snippet: String = data
+        .body_text
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .take(100)
+        .collect();
+    let atts = data.attachments.unwrap_or_default();
+    let has_attachments: i64 = if atts.is_empty() { 0 } else { 1 };
+
+    let affected = conn
+        .execute(
+            "UPDATE inbox_messages
+             SET mailbox_id = ?, source_mailbox_id = ?, from_addr = ?,
+                 to_addrs = ?, cc_addrs = ?, subject = ?, snippet = ?,
+                 body_text = ?, body_html = ?, has_attachments = ?,
+                 updated_by = 'human', updated_at = ?
+             WHERE id = ? AND profile_id = ? AND direction = 'out' AND send_status = 'draft'",
+            crate::turso_params![
+                data.mailbox_id.clone(),
+                data.mailbox_id.clone(),
+                from_addr,
+                data.to_addrs,
+                data.cc_addrs,
+                data.subject.clone(),
+                snippet,
+                data.body_text,
+                data.body_html,
+                has_attachments,
+                now,
+                draft_id.clone(),
+                profile_id.clone()
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if affected == 0 {
+        return Err("Draft not found or already sent".into());
+    }
+
+    let _ = conn
+        .execute(
+            "DELETE FROM inbox_attachments WHERE message_id = ? AND profile_id = ?",
+            crate::turso_params![draft_id.clone(), profile_id.clone()],
+        )
+        .await;
+    insert_draft_attachments(
+        &conn,
+        &profile_id,
+        &draft_id,
+        &data.user_id,
+        &data.staff_id,
+        &atts,
+        now,
+    )
+    .await;
+
+    let _ = conn
+        .execute(
+            "UPDATE inbox_threads
+             SET subject = COALESCE(NULLIF(?, ''), subject), updated_at = ?
+             WHERE id = (SELECT thread_id FROM inbox_messages WHERE id = ? LIMIT 1)
+               AND profile_id = ? AND labels_json LIKE '%\"DRAFT\"%'",
+            crate::turso_params![
+                data.subject.unwrap_or_default(),
+                now,
+                draft_id.clone(),
+                profile_id.clone()
+            ],
+        )
+        .await;
+
+    let sel = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_MESSAGE);
+    let mut rows = conn
+        .query(&sel, crate::turso_params![draft_id, profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
+    match rows.next().await {
+        Ok(Some(row)) => Ok(row_to_message(&row)),
+        _ => Err("Failed to fetch updated draft".into()),
     }
 }
 
@@ -356,7 +567,7 @@ pub async fn inbox_approve_draft(
     let now = Utc::now().timestamp();
     let _ = conn
         .execute(
-            "UPDATE inbox_messages SET updated_at = ?1 WHERE id = ?2 AND profile_id = ?3",
+            "UPDATE inbox_messages SET updated_at = ?1, updated_by = 'human' WHERE id = ?2 AND profile_id = ?3",
             crate::turso_params![now, message_id.clone(), profile_id.clone()],
         )
         .await;
@@ -454,7 +665,7 @@ pub async fn inbox_schedule_send(
 
     let updated = conn
         .execute(
-            "UPDATE inbox_messages SET send_status='scheduled', send_after=?, updated_at=? \
+            "UPDATE inbox_messages SET send_status='scheduled', send_after=?, updated_by='human', updated_at=? \
              WHERE id=? AND profile_id=? AND direction='out' \
              AND send_status IN ('draft','approved')",
             crate::turso_params![send_after, now, message_id.clone(), profile_id.clone()],

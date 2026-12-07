@@ -197,6 +197,13 @@ const STARTER_BOTS: &[StarterBotTemplate] = &[
             "content_get",
             "blog_post_create",
             "content_update",
+            "content_delete",
+            "content_reorder",
+            "collection_list",
+            "collection_create",
+            "collection_update",
+            "collection_reorder",
+            "collection_delete",
             "page_list",
             "page_get",
             "page_update",
@@ -336,6 +343,7 @@ pub(crate) fn wrap_untrusted_tool_output_if_needed(tool_name: &str, val: &Value)
             | "social_tool_get_conversation"
             | "content_list"
             | "content_get"
+            | "collection_list"
     );
     if may_have_untrusted {
         format!(
@@ -435,7 +443,7 @@ pub(crate) fn filter_tools_for_bot(
     out
 }
 
-async fn ensure_unique_bot_slug(
+pub(crate) async fn ensure_unique_bot_slug(
     conn: &TursoConn,
     profile_id: &str,
     base_slug: &str,
@@ -519,6 +527,28 @@ async fn hydrate_bot_row(conn: &TursoConn, profile_id: &str, agent: AgentRow) ->
         last_session_at,
         pending_approvals,
         sessions_count,
+    }
+}
+
+pub(crate) async fn resolve_agent_or_bot_by_id(
+    conn: &TursoConn,
+    profile_id: &str,
+    agent_id: &str,
+) -> Result<Option<AgentRow>, String> {
+    let mut rows = conn
+        .query(
+            &format!(
+                "SELECT {} FROM agents WHERE id = ?1 AND (profile_id = ?2 OR profile_id = '' OR profile_id IS NULL) AND is_archived = 0 LIMIT 1",
+                AGENT_SELECT_COLS
+            ),
+            crate::turso_params![agent_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        Ok(Some(agent_from_row(&row)?))
+    } else {
+        Ok(None)
     }
 }
 
@@ -1318,7 +1348,7 @@ struct BotRoutineFields {
     mode: String,
     trigger_type: String,
     schedule_cron: Option<String>,
-    schedule_tz: Option<String>,
+    schedule_tz: String,
     user_prompt: Option<String>,
     next_run_at: Option<i64>,
     is_published: i64,
@@ -1362,10 +1392,13 @@ async fn resolve_bot_routine_fields(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from);
-    let schedule_tz_clean = schedule_tz_raw
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from);
+    let eff_tz = match schedule_tz_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(tz) => tz.to_string(),
+        None => {
+            let resolved = crate::commands::agents::automations::resolve_profile_timezone(conn, profile_id).await;
+            if resolved.trim().is_empty() { "UTC".to_string() } else { resolved }
+        }
+    };
 
     let want_publish = publish_requested.unwrap_or(false);
     if trigger_type != "cron" {
@@ -1376,7 +1409,7 @@ async fn resolve_bot_routine_fields(
             mode,
             trigger_type,
             schedule_cron: schedule_cron_clean,
-            schedule_tz: schedule_tz_clean,
+            schedule_tz: eff_tz,
             user_prompt,
             next_run_at: None,
             is_published: 0,
@@ -1393,10 +1426,6 @@ async fn resolve_bot_routine_fields(
         return Err("CLI bots run locally only and cannot be published to Cloud Workflows.".into());
     }
 
-    let eff_tz = match schedule_tz_clean {
-        Some(tz) => tz,
-        None => crate::commands::agents::automations::resolve_profile_timezone(conn, profile_id).await,
-    };
     let now = chrono::Utc::now().timestamp();
     let next_run_at = if is_active {
         crate::commands::agents::automations::compute_next_cron_run(
@@ -1421,7 +1450,7 @@ async fn resolve_bot_routine_fields(
         mode,
         trigger_type,
         schedule_cron: Some(cron_expr),
-        schedule_tz: Some(eff_tz),
+        schedule_tz: eff_tz,
         user_prompt,
         next_run_at,
         is_published,
@@ -1473,8 +1502,9 @@ pub(crate) async fn claim_due_local_cron_slot(
     let _ = conn
         .execute(
             "UPDATE agents SET next_run_at = ?1, updated_at = unixepoch() \
-             WHERE id = ?2 AND profile_id = ?3 AND COALESCE(is_published, 0) = 0",
-            crate::turso_params![next_run_at, agent_id.to_string(), profile_id.to_string()],
+             WHERE id = ?2 AND profile_id = ?3 AND COALESCE(is_published, 0) = 0 \
+               AND (next_run_at IS NULL OR next_run_at = ?4)",
+            crate::turso_params![next_run_at, agent_id.to_string(), profile_id.to_string(), slot_ts],
         )
         .await;
 
@@ -1493,9 +1523,28 @@ async fn create_bot_routine_session(
     create_bot_session_with_title(conn, profile_id, agent, title).await
 }
 
+pub(crate) fn can_claim_local_routine_agent(agent: &AgentRow, has_app: bool, is_mobile: bool) -> bool {
+    if is_mobile && agent.mode.eq_ignore_ascii_case("cli") {
+        return false;
+    }
+    let is_flow_automation = !agent.is_bot
+        && agent
+            .flow_steps
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+    // Interactive bot routines require an AppHandle (`execute_chat_turn_for_profile`);
+    // never claim a slot in headless mode (`!has_app`) or it would stay stranded in `'running'`.
+    if !is_flow_automation && agent.is_bot && !has_app {
+        return false;
+    }
+    true
+}
+
 static LOCAL_ROUTINE_TICK_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
 
-/// Runs due local (`COALESCE(is_published, 0) = 0`) cron routines while the desktop app is open.
+/// Runs due local (`COALESCE(is_published, 0) = 0`) cron routines across ALL accessible
+/// organizations and projects/profiles while the desktop or mobile app is open.
 pub async fn tick_local_agent_routines_if_due(
     app: Option<&tauri::AppHandle>,
     state: &Arc<AppState>,
@@ -1504,165 +1553,234 @@ pub async fn tick_local_agent_routines_if_due(
     let Ok(_guard) = lock.try_lock() else {
         return;
     };
-    let Ok(profile_id) = state.require_profile().await else {
-        return;
-    };
-    let Ok(db) = state.require_user_db().await else {
-        return;
-    };
-    let Ok(conn) = db.conn() else {
-        return;
-    };
-    ensure_agents_bot_schema(&conn).await;
 
-    let now = chrono::Utc::now().timestamp();
-    let mut rows = match conn
-        .query(
-            &format!(
-                "SELECT {} FROM agents \
-                 WHERE profile_id = ?1 \
-                   AND is_active = 1 \
-                   AND is_archived = 0 \
-                   AND COALESCE(is_published, 0) = 0 \
-                   AND trigger_type = 'cron' \
-                   AND next_run_at IS NOT NULL \
-                   AND next_run_at <= ?2 \
-                 ORDER BY next_run_at ASC \
-                 LIMIT 5",
-                AGENT_SELECT_COLS
-            ),
-            crate::turso_params![profile_id.clone(), now],
-        )
-        .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("[routines] due query failed: {}", e);
-            return;
-        }
-    };
-
-    let mut due_agents = Vec::new();
-    while let Ok(Some(r)) = rows.next().await {
-        if let Ok(a) = agent_from_row(&r) {
-            due_agents.push(a);
-        }
+    let targets = crate::commands::onboarding::resolve_all_user_profile_dbs(state).await;
+    if targets.is_empty() {
+        return;
     }
 
-    for agent in due_agents {
-        let Some(cron_expr) = agent.schedule_cron.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+    let is_mobile = cfg!(any(target_os = "android", target_os = "ios"));
+    let now = chrono::Utc::now().timestamp();
+
+    for (profile_id, db) in targets {
+        let Ok(conn) = db.conn() else {
             continue;
         };
-        let slot_ts = agent.next_run_at.unwrap_or(now);
-        let tz = if agent.schedule_tz.trim().is_empty() {
-            "UTC"
-        } else {
-            agent.schedule_tz.trim()
-        };
-        let next_run_at = crate::commands::agents::automations::compute_next_cron_run(
-            state,
-            &conn,
-            &profile_id,
-            cron_expr,
-            tz,
-            now.max(slot_ts),
-        )
-        .await;
+        ensure_agents_bot_schema(&conn).await;
 
-        let raw_prompt = agent
-            .user_prompt
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("Run your scheduled routine check, verify current data with your tools, and summarize the outcome.");
+        // 1. Expire stale interrupted `running` tasks safely before launching new work
+        super::local_runner::expire_stale_local_running_tasks(&conn, &profile_id).await;
 
-        let title = format!("Routine: {}", agent.name);
-        let task_id = match claim_due_local_cron_slot(
-            &conn,
-            &profile_id,
-            &agent.id,
-            slot_ts,
-            &title,
-            raw_prompt,
-            next_run_at,
-        )
-        .await
+        // 2. Resume any `delayed` local flow tasks whose due timestamp has arrived
+        super::local_runner::tick_due_delayed_local_tasks(&conn, &profile_id).await;
+
+        let mut rows = match conn
+            .query(
+                &format!(
+                    "SELECT {} FROM agents \
+                     WHERE profile_id = ?1 \
+                       AND is_active = 1 \
+                       AND is_archived = 0 \
+                       AND COALESCE(is_published, 0) = 0 \
+                       AND trigger_type = 'cron' \
+                       AND next_run_at IS NOT NULL \
+                       AND next_run_at <= ?2 \
+                     ORDER BY next_run_at ASC \
+                     LIMIT 5",
+                    AGENT_SELECT_COLS
+                ),
+                crate::turso_params![profile_id.clone(), now],
+            )
+            .await
         {
-            Ok(Some(tid)) => tid,
-            Ok(None) => continue,
+            Ok(r) => r,
             Err(e) => {
-                log::warn!("[routines] claim failed for {}: {}", agent.id, e);
+                log::warn!("[routines] due query failed for {}: {}", profile_id, e);
                 continue;
             }
         };
 
-        let Some(app_handle) = app else {
-            continue;
-        };
-
-        let run_message = if agent.is_bot {
-            format!(
-                "[Scheduled Routine]\n{}\n\n[Memory Note: If this run surfaces durable preferences, decisions, or recurring context worth keeping across fresh sessions, call bot_memory_update(memory) before concluding (<= 4,000 chars). Keep existing memory intact if nothing durable changed.]",
-                raw_prompt
-            )
-        } else {
-            let sys = agent.system_prompt.as_deref().map(str::trim).unwrap_or("");
-            if sys.is_empty() {
-                format!("[Scheduled Routine]\n{}", raw_prompt)
-            } else {
-                format!("[Routine Instructions]\n{}\n\n[Scheduled Routine]\n{}", sys, raw_prompt)
-            }
-        };
-
-        let exec_result: Result<(), String> = match create_bot_routine_session(&conn, &profile_id, &agent).await {
-            Ok(session) => {
-                let req_id = format!("routine_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
-                super::chat::execute_chat_turn_internal(
-                    session.id,
-                    run_message,
-                    req_id,
-                    Some(agent.provider.clone()),
-                    Some(agent.model.clone()),
-                    Some(agent.domain.clone()),
-                    None,
-                    None,
-                    None,
-                    app_handle.clone(),
-                    state,
-                )
-                .await
-            }
-            Err(e) => Err(e),
-        };
-
-        let done_ts = chrono::Utc::now().timestamp();
-        match exec_result {
-            Ok(()) => {
-                let _ = conn
-                    .execute(
-                        "UPDATE agent_tasks \
-                         SET status = 'completed', output = 'Posted response in bot session', is_read = 1, \
-                             completed_at = ?1, updated_at = ?1 \
-                         WHERE id = ?2 AND profile_id = ?3",
-                        crate::turso_params![done_ts, task_id, profile_id.clone()],
-                    )
-                    .await;
-            }
-            Err(err) => {
-                let err_trunc: String = err.chars().take(240).collect();
-                log::warn!("[routines] execution failed for {}: {}", agent.id, err_trunc);
-                let _ = conn
-                    .execute(
-                        "UPDATE agent_tasks \
-                         SET status = 'failed', error = ?1, is_read = 0, completed_at = ?2, updated_at = ?2 \
-                         WHERE id = ?3 AND profile_id = ?4",
-                        crate::turso_params![err_trunc, done_ts, task_id, profile_id.clone()],
-                    )
-                    .await;
+        let mut due_agents = Vec::new();
+        while let Ok(Some(r)) = rows.next().await {
+            if let Ok(a) = agent_from_row(&r) {
+                due_agents.push(a);
             }
         }
-        super::tasks::rollup_agent_totals(&conn, &profile_id, &agent.id).await;
-        let _ = super::analytics::aggregate_agent_analytics(&conn, &profile_id).await;
+
+        for agent in due_agents {
+            if !can_claim_local_routine_agent(&agent, app.is_some(), is_mobile) {
+                continue;
+            }
+
+            let is_flow_automation = !agent.is_bot
+                && agent
+                    .flow_steps
+                    .as_deref()
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false);
+
+            let Some(cron_expr) = agent.schedule_cron.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let slot_ts = agent.next_run_at.unwrap_or(now);
+            let tz = if agent.schedule_tz.trim().is_empty() {
+                "UTC"
+            } else {
+                agent.schedule_tz.trim()
+            };
+            let next_run_at = crate::commands::agents::automations::compute_next_cron_run(
+                state,
+                &conn,
+                &profile_id,
+                cron_expr,
+                tz,
+                now.max(slot_ts),
+            )
+            .await;
+
+            let raw_prompt = agent
+                .user_prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Run your scheduled routine check, verify current data with your tools, and summarize the outcome.");
+
+            let title = format!("Routine: {}", agent.name);
+            let task_id = match claim_due_local_cron_slot(
+                &conn,
+                &profile_id,
+                &agent.id,
+                slot_ts,
+                &title,
+                raw_prompt,
+                next_run_at,
+            )
+            .await
+            {
+                Ok(Some(tid)) => tid,
+                Ok(None) => continue,
+                Err(e) => {
+                    log::warn!("[routines] claim failed for {}: {}", agent.id, e);
+                    continue;
+                }
+            };
+
+            if is_flow_automation {
+                let trigger = serde_json::json!({
+                    "kind": "cron",
+                    "slotTs": slot_ts,
+                    "cron": cron_expr,
+                    "timezone": tz,
+                });
+                if let Err(err) = super::local_runner::run_claimed_local_automation_task(
+                    &conn,
+                    &profile_id,
+                    &agent,
+                    &task_id,
+                    trigger,
+                )
+                .await
+                {
+                    log::warn!("[routines] local flow automation {} failed: {}", agent.id, err);
+                }
+                continue;
+            }
+
+            // Local headless prompt automation (`is_bot = 0` without `flow_steps`) can run even if `app` is None,
+            // or if `app` is present, both bots and prompt routines use `execute_chat_turn_for_profile`.
+            let Some(app_handle) = app else {
+                if !agent.is_bot {
+                    let trigger = serde_json::json!({
+                        "kind": "cron",
+                        "slotTs": slot_ts,
+                        "cron": cron_expr,
+                        "timezone": tz,
+                    });
+                    let _ = super::local_runner::run_claimed_local_automation_task(
+                        &conn,
+                        &profile_id,
+                        &agent,
+                        &task_id,
+                        trigger,
+                    )
+                    .await;
+                }
+                continue;
+            };
+
+            let _heartbeat = super::local_runner::spawn_task_heartbeat(
+                &conn,
+                &profile_id,
+                &task_id,
+                std::time::Duration::from_secs(60),
+            );
+
+            let run_message = if agent.is_bot {
+                format!(
+                    "[Scheduled Routine]\n{}\n\n[Memory Note: If this run surfaces durable preferences, decisions, or recurring context worth keeping across fresh sessions, call bot_memory_update(memory) before concluding (<= 4,000 chars). Keep existing memory intact if nothing durable changed.]",
+                    raw_prompt
+                )
+            } else {
+                let sys = agent.system_prompt.as_deref().map(str::trim).unwrap_or("");
+                if sys.is_empty() {
+                    format!("[Scheduled Routine]\n{}", raw_prompt)
+                } else {
+                    format!("[Routine Instructions]\n{}\n\n[Scheduled Routine]\n{}", sys, raw_prompt)
+                }
+            };
+
+            let exec_result: Result<(), String> = match create_bot_routine_session(&conn, &profile_id, &agent).await {
+                Ok(session) => {
+                    let req_id = format!("routine_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+                    super::chat::execute_chat_turn_for_profile(
+                        session.id,
+                        run_message,
+                        req_id,
+                        Some(agent.provider.clone()),
+                        Some(agent.model.clone()),
+                        Some(agent.domain.clone()),
+                        None,
+                        None,
+                        None,
+                        app_handle.clone(),
+                        state,
+                        profile_id.clone(),
+                        db.clone(),
+                    )
+                    .await
+                }
+                Err(e) => Err(e),
+            };
+
+            let done_ts = chrono::Utc::now().timestamp();
+            match exec_result {
+                Ok(()) => {
+                    let _ = conn
+                        .execute(
+                            "UPDATE agent_tasks \
+                             SET status = 'completed', output = 'Posted response in bot session', is_read = 1, \
+                                 completed_at = ?1, updated_at = ?1 \
+                             WHERE id = ?2 AND profile_id = ?3",
+                            crate::turso_params![done_ts, task_id, profile_id.clone()],
+                        )
+                        .await;
+                }
+                Err(err) => {
+                    let err_trunc: String = err.chars().take(240).collect();
+                    log::warn!("[routines] execution failed for {}: {}", agent.id, err_trunc);
+                    let _ = conn
+                        .execute(
+                            "UPDATE agent_tasks \
+                             SET status = 'failed', error = ?1, is_read = 0, completed_at = ?2, updated_at = ?2 \
+                             WHERE id = ?3 AND profile_id = ?4",
+                            crate::turso_params![err_trunc, done_ts, task_id, profile_id.clone()],
+                        )
+                        .await;
+                }
+            }
+            super::tasks::rollup_agent_totals(&conn, &profile_id, &agent.id).await;
+            let _ = super::analytics::aggregate_agent_analytics(&conn, &profile_id).await;
+        }
     }
 }
 
@@ -1693,6 +1811,54 @@ mod tests {
         assert!(requires_bot_approval("always_ask", "crm_create_task"));
         assert!(!requires_bot_approval("always_ask", "inventory_get_levels"));
         assert!(!requires_bot_approval("always_ask", "bot_memory_update"));
+    }
+
+    #[test]
+    fn test_headless_bot_never_claims_and_strands_routine_slot() {
+        let mut bot = AgentRow {
+            id: "bot_1".into(),
+            profile_id: "p1".into(),
+            name: "Bot 1".into(),
+            description: None,
+            role: Some("Bot".into()),
+            domain: "inbox".into(),
+            mode: "chat".into(),
+            provider: "openrouter".into(),
+            model: "gpt-4o".into(),
+            system_prompt: None,
+            user_prompt: Some("Check inbox".into()),
+            temperature: 0.3,
+            allowed_tools: "[]".into(),
+            approval_mode: "ask".into(),
+            max_steps: 4,
+            handoff_targets: "[]".into(),
+            flow_steps: None,
+            trigger_type: "cron".into(),
+            schedule_cron: Some("*/5 * * * *".into()),
+            schedule_tz: "UTC".into(),
+            trigger_config: "{}".into(),
+            workflow_name: None,
+            is_active: true,
+            is_published: false,
+            is_archived: false,
+            is_bot: true,
+            memory: None,
+            cms_id: None,
+            cms_slug: None,
+            image_url: None,
+            slug: Some("bot-1".into()),
+            total_runs: 0,
+            total_tokens: 0,
+            total_cost: 0.0,
+            last_run_at: None,
+            next_run_at: Some(100),
+            created_at: 0,
+            updated_at: 0,
+        };
+        assert!(!can_claim_local_routine_agent(&bot, false, false));
+        assert!(can_claim_local_routine_agent(&bot, true, false));
+        bot.mode = "cli".into();
+        assert!(!can_claim_local_routine_agent(&bot, true, true));
     }
 
     #[test]
@@ -2089,12 +2255,34 @@ mod tests {
         assert_eq!(local_cli_f.is_published, 0);
         assert!(local_cli_f.next_run_at.is_some());
 
+        let manual_f = resolve_bot_routine_fields(
+            &state, &conn, &pid, "openrouter", None, None, None, None, None, true
+        ).await.unwrap();
+        assert_eq!(manual_f.trigger_type, "manual");
+        assert_eq!(manual_f.schedule_tz, "UTC");
+        assert_eq!(manual_f.is_published, 0);
+        conn.execute(
+            "INSERT INTO agents (id, profile_id, name, domain, mode, provider, model, approval_mode, \
+             trigger_type, schedule_cron, schedule_tz, next_run_at, is_active, is_published, is_archived, is_bot, slug) \
+             VALUES ('bot_manual_check', ?1, 'Manual Bot', 'all', ?2, 'openrouter', 'google/gemini-2.5-flash', 'ask', \
+                     ?3, ?4, ?5, ?6, 1, ?7, 0, 1, 'manual-bot')",
+            crate::turso_params![
+                pid.clone(),
+                manual_f.mode,
+                manual_f.trigger_type,
+                manual_f.schedule_cron,
+                manual_f.schedule_tz,
+                manual_f.next_run_at,
+                manual_f.is_published
+            ],
+        ).await.expect("Manual bot insert with resolved schedule_tz must satisfy NOT NULL");
+
         let cloud_f = resolve_bot_routine_fields(
             &state, &conn, &pid, "openrouter", Some("cron"), Some("0 9 * * *"), Some("America/New_York"), Some("Cloud morning briefing"), Some(true), true
         ).await.unwrap();
         assert_eq!(cloud_f.mode, "chat");
         assert_eq!(cloud_f.is_published, 1);
-        assert_eq!(cloud_f.schedule_tz.as_deref(), Some("America/New_York"));
+        assert_eq!(cloud_f.schedule_tz, "America/New_York");
         assert!(cloud_f.next_run_at.is_some());
 
         // Insert due local bot (next_run_at <= now, is_published = 0) + due cloud bot (is_published = 1)

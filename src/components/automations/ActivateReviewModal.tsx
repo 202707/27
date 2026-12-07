@@ -12,6 +12,7 @@ export interface ActivateReviewModalProps {
   open: Signal<boolean>;
   automation: Signal<AutomationAgentRow | null>;
   profileTimezone: string;
+  workerDeployed?: boolean;
   activating: Signal<boolean>;
   onConfirm$: PropFunction<() => void>;
 }
@@ -283,7 +284,14 @@ export const ActivateReviewModal = component$<ActivateReviewModalProps>((props) 
           )}
 
           <div class="arm-note">
-            {hasAiStep ? (
+            {!props.workerDeployed || auto.mode === "cli" ? (
+              <>
+                <strong>Runs only while the app is open</strong> (no Cloudflare Worker deployed).{" "}
+                {hasAiStep
+                  ? "Uses your profile's local AI connection; send-class actions respect your Approval mode."
+                  : "Deterministic workflow steps run locally at $0 LLM token cost."}
+              </>
+            ) : hasAiStep ? (
               <>
                 This automation uses hosted LLM turns (requires synced AI key in Worker Secrets). Send-class actions respect your Approval mode.
               </>

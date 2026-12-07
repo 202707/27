@@ -104,7 +104,7 @@ fn row_to_message(row: &TursoRow) -> InboxMessage {
         raw_r2_key:          row.get::<Option<String>>(24).unwrap_or(None),
         send_status:         row.get::<Option<String>>(25).unwrap_or(None),
         send_after:          row.get::<Option<i64>>(26).unwrap_or(None),
-        send_error:          row.get::<Option<String>>(27).unwrap_or(None),
+        send_error:          row.get::<Option<String>>(27).unwrap_or(None).filter(|s| !s.starts_with("__dispatching:")),
         screen_status:       row.get::<String>(28).unwrap_or_else(|_| "unscreened".into()),
         is_read:             row.get::<i64>(29).unwrap_or(0),
         has_attachments:     row.get::<i64>(30).unwrap_or(0),
@@ -790,14 +790,62 @@ async fn fetch_cf_sending_dns_records(
         }
     }
 
+    // Ensure DMARC & SPF for the sending domain are included alongside Cloudflare's DKIM / bounce MX records.
+    let dmarc_host = format!("_dmarc.{sending_domain}");
+    let dmarc_host_norm = norm_dns_str(&dmarc_host);
+    if !raw_required.iter().any(|(t, n, _, _)| t == "TXT" && norm_dns_str(n) == dmarc_host_norm) {
+        raw_required.push((
+            "TXT".into(),
+            dmarc_host.clone(),
+            format!("v=DMARC1; p=none; rua=mailto:dmarc@{sending_domain}"),
+            None,
+        ));
+    }
+
+    let send_host_norm = norm_dns_str(sending_domain);
+    let has_req_spf = raw_required.iter().any(|(t, n, c, _)| {
+        t == "TXT" && norm_dns_str(n) == send_host_norm && c.to_lowercase().contains("v=spf1")
+    });
+    if !has_req_spf {
+        raw_required.push((
+            "TXT".into(),
+            sending_domain.to_string(),
+            "v=spf1 include:_spf.mx.cloudflare.net ~all".into(),
+            None,
+        ));
+    }
+
     raw_required
         .into_iter()
         .map(|(rtype, name, content, priority)| {
             let n_norm = norm_dns_str(&name);
             let c_norm = norm_dns_str(&content);
-            let exact = live_records.iter().any(|(_, lt, ln, lc)| {
-                lt == &rtype && norm_dns_str(ln) == n_norm && norm_dns_str(lc) == c_norm
+            let c_lower = content.to_lowercase();
+            let is_dmarc = rtype == "TXT" && n_norm.starts_with("_dmarc.") && c_lower.contains("v=dmarc1");
+            let is_spf = rtype == "TXT" && c_lower.starts_with("v=spf1");
+
+            let matched_live = live_records.iter().find(|(_, lt, ln, lc)| {
+                if lt != &rtype || norm_dns_str(ln) != n_norm {
+                    return false;
+                }
+                if norm_dns_str(lc) == c_norm {
+                    return true;
+                }
+                if is_dmarc && lc.to_lowercase().contains("v=dmarc1") {
+                    return true;
+                }
+                if is_spf {
+                    let lc_l = lc.to_lowercase();
+                    return lc_l.starts_with("v=spf1") && lc_l.contains("include:_spf.mx.cloudflare.net");
+                }
+                false
             });
+
+            let exact = matched_live.is_some();
+            let display_content = matched_live
+                .map(|(_, _, _, lc)| lc.clone())
+                .unwrap_or(content.clone());
+
             let conflict = if exact {
                 None
             } else {
@@ -807,9 +855,8 @@ async fn fetch_cf_sending_dns_records(
                     }
                     if rtype == "TXT" {
                         let lc_l = lc.to_lowercase();
-                        let c_l = content.to_lowercase();
-                        (lc_l.starts_with("v=spf1") && c_l.starts_with("v=spf1"))
-                            || (lc_l.starts_with("v=dmarc1") && c_l.starts_with("v=dmarc1"))
+                        (lc_l.starts_with("v=spf1") && is_spf)
+                            || (lc_l.starts_with("v=dmarc1") && is_dmarc)
                     } else {
                         rtype == "CNAME"
                     }
@@ -819,7 +866,7 @@ async fn fetch_cf_sending_dns_records(
             CfSendingDnsRecord {
                 record_type: rtype,
                 name,
-                content,
+                content: display_content,
                 priority,
                 exists_in_dns: exact,
                 conflict_id: conflict.map(|c| c.0.clone()),
@@ -1693,10 +1740,19 @@ pub async fn inbox_check_dns(
         Err(e) => { notes.push(format!("DMARC lookup error at {dmarc_domain}: {e}")); false }
     };
 
-    // DKIM check (selector: mail._domainkey.<domain>)
-    let dkim_domain = format!("mail._domainkey.{domain}");
-    let dkim_ok = match resolver.txt_lookup(dkim_domain.clone()).await {
-        Ok(txt) => {
+    // DKIM check (check Cloudflare cf2024-1 and standard selectors)
+    let mut dkim_ok = false;
+    let dkim_selectors = [
+        "cf2024-1._domainkey",
+        "mail._domainkey",
+        "selector1._domainkey",
+        "google._domainkey",
+        "default._domainkey",
+        "k1._domainkey",
+    ];
+    for sel in &dkim_selectors {
+        let candidate = format!("{sel}.{domain}");
+        if let Ok(txt) = resolver.txt_lookup(candidate).await {
             let found = txt.iter().any(|r| {
                 r.iter().any(|data| {
                     std::str::from_utf8(data)
@@ -1704,11 +1760,17 @@ pub async fn inbox_check_dns(
                         .unwrap_or(false)
                 })
             });
-            if !found { notes.push(format!("DKIM: no v=DKIM1 at {dkim_domain} (check DKIM selector)")); }
-            found
+            if found {
+                dkim_ok = true;
+                break;
+            }
         }
-        Err(e) => { notes.push(format!("DKIM lookup error at {dkim_domain}: {e}")); false }
-    };
+    }
+    if !dkim_ok {
+        notes.push(format!(
+            "DKIM: no v=DKIM1 found at cf2024-1._domainkey.{domain} or mail._domainkey.{domain}"
+        ));
+    }
 
     if notes.is_empty() {
         notes.push(format!("All DNS checks passed for {domain}"));
@@ -1763,7 +1825,23 @@ async fn resolve_hosted_r2_creds(
                 let access_token = row.get::<String>(6).unwrap_or_default();
 
                 if svc == "cloudflare" {
-                    let acc = if !extra.trim().is_empty() { extra } else { ext_prof_id };
+                    let parsed_acc = serde_json::from_str::<serde_json::Value>(&extra)
+                        .ok()
+                        .and_then(|v| {
+                            ["account_id", "cf_account_id", "accountId"]
+                                .iter()
+                                .find_map(|k| v.get(*k).and_then(|s| s.as_str()).map(str::trim))
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                        });
+                    let acc = parsed_acc.unwrap_or_else(|| {
+                        let raw = extra.trim();
+                        if !raw.is_empty() && raw != "{}" {
+                            raw.to_string()
+                        } else {
+                            ext_prof_id
+                        }
+                    });
                     let tok = crate::vault::decrypt(&access_token, &enc_secret, profile_id)
                         .unwrap_or(access_token);
                     let bkt = if !url.trim().is_empty() && !url.starts_with("http") {
@@ -1863,26 +1941,88 @@ async fn delete_r2_object_cf_at(
     }
 }
 
-async fn put_r2_object_cf(
+pub(crate) fn safe_download_content_type(content_type: &str, filename: &str) -> String {
+    let base = content_type
+        .split(';')
+        .next()
+        .unwrap_or("application/octet-stream")
+        .trim()
+        .to_lowercase();
+    let ext = filename
+        .rsplit(['/', '\\'])
+        .next()
+        .and_then(|leaf| leaf.rsplit_once('.').map(|(_, e)| e.to_lowercase()))
+        .unwrap_or_default();
+    if matches!(
+        base.as_str(),
+        "text/html" | "application/xhtml+xml" | "image/svg+xml" | "application/xml" | "text/xml"
+    ) || matches!(ext.as_str(), "html" | "htm" | "xhtml" | "svg" | "svgz" | "xml")
+        || is_blocked_executable_attachment(filename, &base)
+        || base.is_empty()
+    {
+        "application/octet-stream".to_string()
+    } else {
+        base
+    }
+}
+
+async fn put_r2_attachment_object_cf_at(
     http: &reqwest::Client,
+    api_base: &str,
     creds: &HostedR2Creds,
     bucket: &str,
     key: &str,
+    filename: &str,
     content_type: &str,
     body: Vec<u8>,
 ) -> bool {
-    put_r2_object_cf_at(
-        http,
-        "https://api.cloudflare.com/client/v4",
-        creds,
-        bucket,
-        key,
-        content_type,
-        body,
-    )
-    .await
+    let url = format!(
+        "{}/accounts/{}/r2/buckets/{}/objects/{}",
+        api_base.trim_end_matches('/'),
+        creds.account_id.trim(),
+        bucket.trim(),
+        key
+    );
+    let safe_name = sanitize_r2_attachment_filename(filename);
+    let safe_ct = safe_download_content_type(content_type, &safe_name);
+    let mut req = http
+        .put(&url)
+        .bearer_auth(&creds.bearer_token)
+        .header("Content-Type", safe_ct)
+        .header("Content-Disposition", format!("attachment; filename=\"{safe_name}\""))
+        .header("X-Content-Type-Options", "nosniff")
+        .body(body);
+    if !creds.access_key.trim().is_empty() {
+        req = req.header("X-Auth-Key", &creds.access_key);
+    }
+    matches!(req.send().await, Ok(r) if r.status().is_success())
 }
 
+async fn get_r2_object_cf_at(
+    http: &reqwest::Client,
+    api_base: &str,
+    creds: &HostedR2Creds,
+    bucket: &str,
+    key: &str,
+) -> Option<Vec<u8>> {
+    let url = format!(
+        "{}/accounts/{}/r2/buckets/{}/objects/{}",
+        api_base.trim_end_matches('/'),
+        creds.account_id.trim(),
+        bucket.trim(),
+        key.trim_start_matches('/')
+    );
+    let mut req = http.get(&url).bearer_auth(&creds.bearer_token);
+    if !creds.access_key.trim().is_empty() {
+        req = req.header("X-Auth-Key", &creds.access_key);
+    }
+    match req.send().await {
+        Ok(resp) if resp.status().is_success() => resp.bytes().await.ok().map(|b| b.to_vec()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 async fn put_r2_object_cf_at(
     http: &reqwest::Client,
     api_base: &str,
@@ -1933,10 +2073,6 @@ async fn upload_mime_parts_to_r2(
     let mut all_attachments_uploaded = true;
     for part in parsed.attachments() {
         let filename = part.attachment_name().unwrap_or("attachment").to_string();
-        let clean_att_name: String = filename
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
-            .collect();
         let content_type = part
             .content_type()
             .map(|ct| format!("{}/{}", ct.c_type, ct.c_subtype.as_deref().unwrap_or("octet-stream")))
@@ -1946,28 +2082,24 @@ async fn upload_mime_parts_to_r2(
         let body_bytes = part.contents();
         let size_bytes = body_bytes.len() as i64;
 
-        let att_key = format!("att/{}/{:03}_{}", msg_id, att_count, clean_att_name);
-        let mut uploaded = put_r2_object_cf(
+        let safe_name = sanitize_r2_attachment_filename(&filename);
+        let att_key = format!("att/{}/{:03}_{}", sanitize_r2_path_segment(msg_id, "msg"), att_count, safe_name);
+        let target_bucket = if !creds.inbox_bucket.trim().is_empty() {
+            &creds.inbox_bucket
+        } else {
+            &creds.media_bucket
+        };
+        let uploaded = put_r2_attachment_object_cf_at(
             http,
+            "https://api.cloudflare.com/client/v4",
             creds,
-            &creds.media_bucket,
+            target_bucket,
             &att_key,
+            &safe_name,
             &content_type,
             body_bytes.to_vec(),
         )
         .await;
-
-        if !uploaded && creds.media_bucket != creds.inbox_bucket {
-            uploaded = put_r2_object_cf(
-                http,
-                creds,
-                &creds.inbox_bucket,
-                &att_key,
-                &content_type,
-                body_bytes.to_vec(),
-            )
-            .await;
-        }
 
         if !uploaded {
             all_attachments_uploaded = false;
@@ -2012,29 +2144,440 @@ async fn upload_mime_parts_to_r2(
     (att_count, all_attachments_uploaded)
 }
 
-/// Build a public/downloadable R2 URL for an attachment key if `r2.public_url` is configured.
+/// Security: Inbox attachments must NEVER be served from public R2/CDN URLs or inline in browsers.
+/// Returns `None` so callers rely on authenticated `inbox_download_attachment` (with `Content-Disposition: attachment` + `nosniff`).
 pub(crate) async fn resolve_r2_attachment_url(
+    _conn: &crate::db::turso::TursoConn,
+    _profile_id: &str,
+    _r2_key: &str,
+) -> Option<String> {
+    None
+}
+
+#[derive(Debug, Serialize)]
+pub struct InboxAttachmentDownload {
+    pub id: String,
+    pub filename: String,
+    pub content_type: String,
+    pub content_disposition: String,
+    pub nosniff: bool,
+    pub size_bytes: usize,
+    pub storage: String,
+    pub data_base64: String,
+}
+
+/// Download an inbox attachment via the authenticated app backend (never a public R2 URL),
+/// fetching either from the private R2 inbox bucket or directly on demand from Gmail/Outlook.
+/// Always forces `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
+/// sanitized filenames, and neutralizes scriptable HTML/SVG/XML MIME types.
+#[tauri::command]
+pub async fn inbox_download_attachment(
+    attachment_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InboxAttachmentDownload, String> {
+    use base64::Engine;
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT a.id, a.filename, COALESCE(a.content_type, 'application/octet-stream'), \
+                    a.storage, a.r2_key, a.provider_attachment_id, m.provider_message_id, \
+                    mb.kind, mb.connection_id \
+             FROM inbox_attachments a \
+             JOIN inbox_messages m ON m.id = a.message_id \
+             JOIN inbox_mailboxes mb ON mb.id = m.source_mailbox_id \
+             WHERE a.id = ?1 AND a.profile_id = ?2 LIMIT 1",
+            turso_params![attachment_id, profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let row = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Attachment not found".to_string())?;
+
+    let id: String = row.get(0).unwrap_or_default();
+    let raw_name: String = row.get(1).unwrap_or_else(|_| "attachment".into());
+    let raw_ct: String = row.get(2).unwrap_or_else(|_| "application/octet-stream".into());
+    let storage: String = row.get(3).unwrap_or_else(|_| "provider".into());
+    let r2_key_opt: Option<String> = row.get(4).unwrap_or(None);
+    let prov_att_id: Option<String> = row.get(5).unwrap_or(None);
+    let prov_msg_id: String = row.get(6).unwrap_or_default();
+    let mb_kind: String = row.get(7).unwrap_or_default();
+    let conn_id_opt: Option<String> = row.get(8).unwrap_or(None);
+
+    let safe_name = sanitize_r2_attachment_filename(&raw_name);
+    let safe_ct = safe_download_content_type(&raw_ct, &safe_name);
+    let http = crate::db::turso::create_shared_http_client();
+
+    let bytes = if storage == "r2" {
+        let r2_key = r2_key_opt.ok_or_else(|| "Attachment R2 key is missing".to_string())?;
+        let creds = resolve_hosted_r2_creds(&conn, &profile_id, None).await?;
+        let base = "https://api.cloudflare.com/client/v4";
+        let primary_bucket = if !creds.inbox_bucket.trim().is_empty() {
+            &creds.inbox_bucket
+        } else {
+            &creds.media_bucket
+        };
+        let mut downloaded = get_r2_object_cf_at(&http, base, &creds, primary_bucket, &r2_key).await;
+        if downloaded.is_none() && creds.media_bucket != *primary_bucket {
+            downloaded = get_r2_object_cf_at(&http, base, &creds, &creds.media_bucket, &r2_key).await;
+        }
+        downloaded.ok_or_else(|| "Failed to fetch attachment from private R2 bucket".to_string())?
+    } else {
+        let paid = prov_att_id.ok_or_else(|| "Provider attachment id is missing".to_string())?;
+        let cid = conn_id_opt.ok_or_else(|| "Mailbox provider connection missing".to_string())?;
+        let comp_creds = crate::commands::composio_integration::resolve_composio_child_credentials(
+            &conn,
+            &profile_id,
+            &cid,
+        )
+        .await?;
+        if mb_kind == "gmail" {
+            let ep = format!(
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/{}/attachments/{}",
+                urlencoding::encode(&prov_msg_id),
+                urlencoding::encode(&paid)
+            );
+            let val = crate::commands::composio_integration::composio_proxy_request(
+                &comp_creds.api_key,
+                &comp_creds.connected_account_id,
+                comp_creds.composio_user_id.as_deref(),
+                &ep,
+                "GET",
+                None,
+            )
+            .await?;
+            let data_b64 = val["data"]
+                .as_str()
+                .ok_or_else(|| "Gmail attachment payload missing data".to_string())?;
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(data_b64)
+                .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(data_b64))
+                .map_err(|e| format!("Invalid Gmail attachment base64: {e}"))?
+        } else if mb_kind == "outlook" {
+            let ep = format!(
+                "https://graph.microsoft.com/v1.0/me/messages/{}/attachments/{}",
+                urlencoding::encode(&prov_msg_id),
+                urlencoding::encode(&paid)
+            );
+            let val = crate::commands::composio_integration::composio_proxy_request(
+                &comp_creds.api_key,
+                &comp_creds.connected_account_id,
+                comp_creds.composio_user_id.as_deref(),
+                &ep,
+                "GET",
+                None,
+            )
+            .await?;
+            let data_b64 = val["contentBytes"]
+                .as_str()
+                .ok_or_else(|| "Outlook attachment payload missing contentBytes".to_string())?;
+            base64::engine::general_purpose::STANDARD
+                .decode(data_b64)
+                .map_err(|e| format!("Invalid Outlook attachment base64: {e}"))?
+        } else {
+            return Err(format!("Unsupported provider '{mb_kind}' for attachment download"));
+        }
+    };
+
+    Ok(InboxAttachmentDownload {
+        id,
+        filename: safe_name.clone(),
+        content_type: safe_ct,
+        content_disposition: format!("attachment; filename=\"{safe_name}\""),
+        nosniff: true,
+        size_bytes: bytes.len(),
+        storage,
+        data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+    })
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct InboxAttachmentItem {
+    pub id: String,
+    pub message_id: String,
+    pub filename: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    pub is_inline: bool,
+    pub storage: String,
+    pub r2_key: Option<String>,
+    pub created_at: i64,
+}
+
+#[tauri::command]
+pub async fn inbox_list_thread_attachments(
+    thread_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<InboxAttachmentItem>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT a.id, a.message_id, a.filename, COALESCE(a.content_type, 'application/octet-stream'), \
+                    COALESCE(a.size_bytes, 0), COALESCE(a.is_inline, 0), a.storage, a.r2_key, a.created_at \
+             FROM inbox_attachments a \
+             JOIN inbox_messages m ON m.id = a.message_id \
+             WHERE m.thread_id = ?1 AND a.profile_id = ?2 \
+             ORDER BY a.created_at ASC LIMIT 200",
+            turso_params![thread_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        out.push(InboxAttachmentItem {
+            id: r.get(0).unwrap_or_default(),
+            message_id: r.get(1).unwrap_or_default(),
+            filename: r.get(2).unwrap_or_else(|_| "attachment".into()),
+            content_type: r.get(3).unwrap_or_else(|_| "application/octet-stream".into()),
+            size_bytes: r.get(4).unwrap_or(0),
+            is_inline: r.get::<i64>(5).unwrap_or(0) != 0,
+            storage: r.get(6).unwrap_or_else(|_| "provider".into()),
+            r2_key: r.get::<Option<String>>(7).unwrap_or(None),
+            created_at: r.get(8).unwrap_or(0),
+        });
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct InboxAttachmentShareLink {
+    pub id: String,
+    pub filename: String,
+    pub url: String,
+    pub expires_in_days: i64,
+    pub expires_at: i64,
+}
+
+fn s3_uri_encode(input: &str, encode_slash: bool) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.as_bytes() {
+        let ch = *b as char;
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '~') {
+            out.push(ch);
+        } else if ch == '/' && !encode_slash {
+            out.push('/');
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+pub(crate) fn build_r2_presigned_get_url(
+    account_id: &str,
+    bucket_name: &str,
+    object_key: &str,
+    access_key_id: &str,
+    secret_access_key: &str,
+    filename: &str,
+    content_type: &str,
+    expires_days: Option<i64>,
+    now_dt: chrono::DateTime<chrono::Utc>,
+) -> Result<(String, i64, i64), String> {
+    use hmac::{Hmac, Mac};
+    use sha2::{Digest, Sha256};
+
+    let acc = account_id.trim();
+    let bkt = bucket_name.trim();
+    let ak = access_key_id.trim();
+    let sk = secret_access_key.trim();
+    let key_clean = object_key.trim().trim_start_matches('/');
+    if acc.is_empty() || bkt.is_empty() || ak.is_empty() || sk.is_empty() || key_clean.is_empty() {
+        return Err(
+            "R2 S3 Access Key ID, Secret Access Key, Account ID, and bucket are required to sign share links (check Settings -> Credentials -> R2)."
+                .to_string(),
+        );
+    }
+
+    let days = expires_days.unwrap_or(7).clamp(1, 30);
+    let expires_secs = days * 86_400;
+    let expires_at = now_dt.timestamp() + expires_secs;
+    let amz_date = now_dt.format("%Y%m%dT%H%M%SZ").to_string();
+    let date_stamp = now_dt.format("%Y%m%d").to_string();
+    let credential_scope = format!("{date_stamp}/auto/s3/aws4_request");
+
+    let safe_name = sanitize_r2_attachment_filename(filename);
+    let safe_ct = safe_download_content_type(content_type, &safe_name);
+    let disposition = format!("attachment; filename=\"{safe_name}\"");
+
+    let host = format!("{acc}.r2.cloudflarestorage.com");
+    let canonical_uri = format!("/{}/{}", s3_uri_encode(bkt, true), s3_uri_encode(key_clean, false));
+
+    let mut params: Vec<(&str, String)> = vec![
+        ("X-Amz-Algorithm", "AWS4-HMAC-SHA256".to_string()),
+        ("X-Amz-Credential", format!("{ak}/{credential_scope}")),
+        ("X-Amz-Date", amz_date.clone()),
+        ("X-Amz-Expires", expires_secs.to_string()),
+        ("X-Amz-SignedHeaders", "host".to_string()),
+        ("response-content-disposition", disposition),
+        ("response-content-type", safe_ct),
+    ];
+    params.sort_by(|a, b| a.0.cmp(b.0));
+
+    let canonical_query: String = params
+        .iter()
+        .map(|(k, v)| format!("{}={}", s3_uri_encode(k, true), s3_uri_encode(v, true)))
+        .collect::<Vec<_>>()
+        .join("&");
+
+    let canonical_headers = format!("host:{host}\n");
+    let canonical_request = format!(
+        "GET\n{canonical_uri}\n{canonical_query}\n{canonical_headers}\nhost\nUNSIGNED-PAYLOAD"
+    );
+    let req_hash = hex::encode(Sha256::digest(canonical_request.as_bytes()));
+    let string_to_sign =
+        format!("AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{req_hash}");
+
+    let hmac_fn = |key: &[u8], data: &[u8]| -> Vec<u8> {
+        let mut mac = <Hmac<Sha256>>::new_from_slice(key).expect("HMAC can take key of any size");
+        mac.update(data);
+        mac.finalize().into_bytes().to_vec()
+    };
+    let k_date = hmac_fn(format!("AWS4{sk}").as_bytes(), date_stamp.as_bytes());
+    let k_region = hmac_fn(&k_date, b"auto");
+    let k_service = hmac_fn(&k_region, b"s3");
+    let k_signing = hmac_fn(&k_service, b"aws4_request");
+    let signature = hex::encode(hmac_fn(&k_signing, string_to_sign.as_bytes()));
+
+    let signed_url = format!(
+        "https://{host}{canonical_uri}?{canonical_query}&X-Amz-Signature={signature}"
+    );
+    Ok((signed_url, days, expires_at))
+}
+
+async fn create_attachment_share_link_internal(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
-    r2_key: &str,
-) -> Option<String> {
-    let clean_key = r2_key.trim().trim_start_matches('/');
-    if clean_key.is_empty() {
-        return None;
+    attachment_id: &str,
+    expires_days: Option<i64>,
+) -> Result<InboxAttachmentShareLink, String> {
+    let mut rows = conn
+        .query(
+            "SELECT a.id, a.filename, COALESCE(a.content_type, 'application/octet-stream'), \
+                    a.storage, a.r2_key, m.thread_id, COALESCE(m.screen_status, 'unscreened') \
+             FROM inbox_attachments a \
+             JOIN inbox_messages m ON m.id = a.message_id \
+             WHERE a.id = ?1 AND a.profile_id = ?2 LIMIT 1",
+            turso_params![attachment_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let row = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Attachment not found".to_string())?;
+
+    let id: String = row.get(0).unwrap_or_default();
+    let filename: String = row.get(1).unwrap_or_else(|_| "attachment".into());
+    let content_type: String = row.get(2).unwrap_or_else(|_| "application/octet-stream".into());
+    let storage: String = row.get(3).unwrap_or_default();
+    let r2_key: Option<String> = row.get(4).unwrap_or(None);
+    let thread_id: Option<String> = row.get(5).unwrap_or(None);
+    let screen_status: String = row.get(6).unwrap_or_else(|_| "unscreened".into());
+
+    if matches!(screen_status.as_str(), "suspicious" | "blocked") {
+        return Err("Refused: cannot create share link for a held attachment".to_string());
     }
+    if let Some(ref tid) = thread_id {
+        crate::commands::agents::tools::inbox::ensure_thread_not_held(conn, tid, profile_id).await?;
+    }
+    if storage != "r2" {
+        return Err(
+            "Provider attachments stay at Gmail/Outlook — Auto-File to private R2 first to copy a share link."
+                .to_string(),
+        );
+    }
+    let key = r2_key
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Attachment R2 key is missing".to_string())?;
+
     let r2_cfg = crate::commands::media::get_r2_config_from_conn(conn, profile_id).await;
-    let pub_domain = r2_cfg
-        .public_url
+    let hosted = resolve_hosted_r2_creds(conn, profile_id, None).await.ok();
+    let enc_secret = crate::commands::settings::get_secret();
+
+    let access_key = r2_cfg
+        .access_key_id
         .as_deref()
         .map(str::trim)
-        .filter(|d| !d.is_empty() && *d != "null")?;
-    let base = pub_domain.trim_end_matches('/');
-    let prefix = if base.starts_with("http://") || base.starts_with("https://") {
-        base.to_string()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| hosted.as_ref().map(|h| h.access_key.clone()).filter(|s| !s.is_empty()))
+        .unwrap_or_default();
+    let secret_raw = r2_cfg
+        .secret_access_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_default();
+    let secret_key = if secret_raw.is_empty() {
+        String::new()
     } else {
-        format!("https://{base}")
+        crate::vault::decrypt(&secret_raw, &enc_secret, profile_id).unwrap_or(secret_raw)
     };
-    Some(format!("{prefix}/{clean_key}"))
+    let account_id = r2_cfg
+        .account_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| hosted.as_ref().map(|h| h.account_id.clone()).filter(|s| !s.is_empty()))
+        .unwrap_or_default();
+    let bucket_name = hosted
+        .as_ref()
+        .map(|h| h.inbox_bucket.clone())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| r2_cfg.bucket_name.clone())
+        .unwrap_or_else(|| "businesskit-inbox".to_string());
+
+    let (url, days, expires_at) = build_r2_presigned_get_url(
+        &account_id,
+        &bucket_name,
+        &key,
+        &access_key,
+        &secret_key,
+        &filename,
+        &content_type,
+        expires_days,
+        Utc::now(),
+    )?;
+
+    Ok(InboxAttachmentShareLink {
+        id,
+        filename: sanitize_r2_attachment_filename(&filename),
+        url,
+        expires_in_days: days,
+        expires_at,
+    })
+}
+
+/// Generate a time-limited AWS SigV4 signed R2 GET URL (`Content-Disposition: attachment`)
+/// for a private R2 attachment (`default 7 days`, `max 30 days`).
+#[tauri::command]
+pub async fn inbox_create_attachment_share_link(
+    attachment_id: String,
+    expires_days: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InboxAttachmentShareLink, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    create_attachment_share_link_internal(&conn, &profile_id, &attachment_id, expires_days).await
 }
 
 /// Sync all active non-alias mailboxes for a profile, ignoring individual missing-credential
@@ -2297,6 +2840,40 @@ pub(crate) async fn inbox_sync_mailbox_internal(
                 let rcv_at = mr.get::<i64>(4).unwrap_or(now);
                 let lbls = mr.get::<String>(5).unwrap_or_else(|_| "[]".into());
                 if dir == "in" {
+                    let mut effective_lbls = lbls.clone();
+                    if let Some(tid) = tid_opt.as_deref() {
+                        let mut cur_lbls: Vec<String> = serde_json::from_str(&lbls).unwrap_or_default();
+                        let has_spam_or_trash = cur_lbls.iter().any(|l| {
+                            l.eq_ignore_ascii_case("SPAM")
+                                || l.eq_ignore_ascii_case("JUNK")
+                                || l.eq_ignore_ascii_case("TRASH")
+                        });
+                        if !has_spam_or_trash {
+                            let mut changed = false;
+                            if !cur_lbls.iter().any(|l| l.eq_ignore_ascii_case("INBOX")) {
+                                cur_lbls.push("INBOX".to_string());
+                                changed = true;
+                            }
+                            if !cur_lbls.iter().any(|l| l.to_uppercase().starts_with("CATEGORY_")) {
+                                cur_lbls.push("CATEGORY_PERSONAL".to_string());
+                                changed = true;
+                            }
+                            if changed {
+                                effective_lbls = serde_json::to_string(&cur_lbls).unwrap_or_else(|_| lbls.clone());
+                            }
+                            let _ = conn
+                                .execute(
+                                    "UPDATE inbox_threads
+                                     SET labels_json = ?1,
+                                         state = CASE WHEN state IN ('awaiting', 'archived', 'done', 'snoozed', 'none') THEN 'needs_reply' ELSE state END,
+                                         is_unread = 1,
+                                         updated_at = ?2
+                                     WHERE id = ?3 AND profile_id = ?4",
+                                    turso_params![effective_lbls.clone(), now, tid.to_string(), profile_id.to_string()],
+                                )
+                                .await;
+                        }
+                    }
                     let _ = screen_and_classify_inbound_message(
                         &conn,
                         &profile_id,
@@ -2307,7 +2884,7 @@ pub(crate) async fn inbox_sync_mailbox_internal(
                         Some(subj.as_str()),
                         body_text.as_deref(),
                         body_html.as_deref(),
-                        &lbls,
+                        &effective_lbls,
                         rcv_at,
                     )
                     .await;
@@ -2544,42 +3121,29 @@ pub async fn inbox_send(
         _ => return Err(format!("Mailbox {} not found", msg.mailbox_id)),
     };
 
-    // 3. Guard: agent_access must not be 'none'
-    if mb.agent_access == "none" {
-        return Err("Mailbox agent_access is 'none' — sending is not permitted".to_string());
-    }
+    // 3. Guard: enforce agent_access, outbound_policy, address rules, and daily_send_cap
+    enforce_outbound_send_gates(&conn, &profile_id, &msg, &mb, false).await?;
 
-    // 4. Guard: check daily send cap
-    let now = Utc::now();
-    let today_start = Utc
-        .with_ymd_and_hms(now.year(), now.month(), now.day(), 0, 0, 0)
-        .unwrap()
-        .timestamp();
-
-    let mut cap_rows = conn
+    // 4. Atomic claim prevents racing a concurrent scheduled/manual flush
+    let now = Utc::now().timestamp();
+    let mut claimed = conn
         .query(
-            "SELECT COUNT(*) FROM inbox_messages \
-             WHERE mailbox_id = ? AND profile_id = ? AND direction = 'out' \
-               AND send_status = 'sent' AND received_at >= ?",
-            turso_params![mb.id.clone(), profile_id.clone(), today_start],
+            "UPDATE inbox_messages \
+             SET send_status = 'sending', send_error = '__dispatching:manual', updated_at = ?1 \
+             WHERE id = ?2 AND profile_id = ?3 \
+               AND send_status IN ('draft', 'scheduled') \
+               AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
+             RETURNING id",
+            turso_params![now, draft_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
-
-    let sent_today: i64 = match cap_rows.next().await {
-        Ok(Some(row)) => row.get::<i64>(0).unwrap_or(0),
-        _ => 0,
-    };
-
-    if sent_today >= mb.daily_send_cap {
-        return Err(format!(
-            "Daily send cap reached ({sent_today}/{} sent today)",
-            mb.daily_send_cap
-        ));
+    if claimed.next().await.map_err(|e| e.to_string())?.is_none() {
+        return Err(format!("Draft message {draft_id} is already being sent"));
     }
 
-    // 5. Route by send_provider
-    match mb.send_provider.as_str() {
+    // 5. Route by send_provider (mark 'failed' on error so a failed send is never left in 'sending')
+    let send_res: Result<InboxMessage, String> = match mb.send_provider.as_str() {
         "ses" => {
             dispatch_ses_message(&msg, &mb, &profile_id, &conn).await?;
             fetch_message_by_id(&conn, &draft_id, &profile_id).await
@@ -2590,16 +3154,28 @@ pub async fn inbox_send(
         }
         "smtp" => {
             if let Some((cid, svc)) = resolve_composio_override_for_smtp(&conn, &profile_id, &mb).await {
-                inbox_send_composio_with(&msg, &mb, draft_id, profile_id, conn, Some(&cid), &svc).await
+                inbox_send_composio_with(&msg, &mb, draft_id.clone(), profile_id.clone(), conn.clone(), Some(&cid), &svc).await
             } else {
-                inbox_send_smtp(&msg, &mb, draft_id, profile_id, conn, state.inner().clone()).await
+                inbox_send_smtp(&msg, &mb, draft_id.clone(), profile_id.clone(), conn.clone(), state.inner().clone()).await
             }
         }
         "provider" => {
-            inbox_send_composio(&msg, &mb, draft_id, profile_id, conn).await
+            inbox_send_composio(&msg, &mb, draft_id.clone(), profile_id.clone(), conn.clone()).await
         }
         other => Err(format!("Send via provider '{other}' not yet implemented")),
+    };
+
+    if let Err(err_msg) = &send_res {
+        let _ = conn
+            .execute(
+                "UPDATE inbox_messages SET send_status = 'failed', send_error = ?1, updated_at = ?2 \
+                 WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
+                turso_params![err_msg.clone(), Utc::now().timestamp(), draft_id, profile_id],
+            )
+            .await;
     }
+
+    send_res
 }
 
 // ── Composio Gmail / Outlook Sync & Send Helpers ──────────────────────────────
@@ -2832,8 +3408,9 @@ pub async fn is_inbox_jobs_enabled(
     }
 }
 
-/// Checks inbox.daily_llm_cap (default 100) for the current UTC day and atomically
-/// bumps the counter if under cap. Returns true if the LLM call is permitted.
+/// Checks `inbox.daily_llm_cap` (default 100) for the current UTC day and atomically
+/// increments `inbox.daily_llm_usage` in `crm_config` using a single SQLite `UPDATE`
+/// statement so concurrent background tasks cannot race or undercount.
 pub async fn check_and_increment_inbox_daily_llm_cap(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
@@ -2852,41 +3429,47 @@ pub async fn check_and_increment_inbox_daily_llm_cap(
     }
 
     let today = Utc::now().format("%Y-%m-%d").to_string();
-    let raw = crate::commands::agents::tools::crm::get_crm_config_val(
-        conn,
-        profile_id,
-        "inbox.daily_llm_usage",
-    )
-    .await;
-    let used = raw
-        .as_deref()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-        .and_then(|v| {
-            if v.get("date").and_then(|d| d.as_str()) == Some(today.as_str()) {
-                v.get("count").and_then(|c| c.as_i64())
-            } else {
-                Some(0)
-            }
-        })
+    let now = Utc::now().timestamp();
+    let init_json = serde_json::json!({ "date": today, "count": 0 }).to_string();
+    let row_id = format!("cfg_llm_{profile_id}");
+
+    // Ensure row exists race-safely via UNIQUE(profile_id, config_key)
+    let _ = conn
+        .execute(
+            "INSERT OR IGNORE INTO crm_config (id, profile_id, config_key, config_val, updated_at) \
+             VALUES (?1, ?2, 'inbox.daily_llm_usage', ?3, ?4)",
+            turso_params![row_id, profile_id.to_string(), init_json, now],
+        )
+        .await;
+
+    // Single atomic conditional UPDATE in SQLite
+    let updated = conn
+        .execute(
+            "UPDATE crm_config \
+             SET config_val = json_object( \
+                     'date', ?1, \
+                     'count', CASE \
+                         WHEN json_valid(config_val) AND json_extract(config_val, '$.date') = ?1 \
+                             THEN COALESCE(CAST(json_extract(config_val, '$.count') AS INTEGER), 0) + 1 \
+                         ELSE 1 \
+                     END \
+                 ), \
+                 updated_at = ?2 \
+             WHERE profile_id = ?3 AND config_key = 'inbox.daily_llm_usage' \
+               AND (CASE \
+                        WHEN json_valid(config_val) AND json_extract(config_val, '$.date') = ?1 \
+                            THEN COALESCE(CAST(json_extract(config_val, '$.count') AS INTEGER), 0) \
+                        ELSE 0 \
+                    END) < ?4",
+            turso_params![today, now, profile_id.to_string(), cap],
+        )
+        .await
         .unwrap_or(0);
-
-    if used >= cap {
-        return false;
-    }
-
-    let next_json = serde_json::json!({ "date": today, "count": used + 1 }).to_string();
-    let _ = crate::commands::agents::tools::crm::set_crm_config_val(
-        conn,
-        profile_id,
-        "inbox.daily_llm_usage",
-        &next_json,
-    )
-    .await;
-    true
+    updated > 0
 }
 
 /// Deterministic pre-filter before calling any LLM on an inbound message.
-/// Skips automated/bulk senders, newsletters, promos, existing sender-category rules, and held messages.
+/// Skips automated/bulk senders, social, updates, newsletters, promos, existing sender rules, and held messages.
 pub fn should_skip_llm_prefilter(
     from_addr: &str,
     subject_or_body: &str,
@@ -2898,26 +3481,69 @@ pub fn should_skip_llm_prefilter(
         return true;
     }
     let from_l = from_addr.trim().to_ascii_lowercase();
-    let local = from_l.split('@').next().unwrap_or("");
+    let mut parts = from_l.splitn(2, '@');
+    let local = parts.next().unwrap_or("");
+    let domain = parts.next().unwrap_or("");
     if local.contains("noreply")
         || local.contains("no-reply")
         || local.contains("donotreply")
         || local.contains("do-not-reply")
         || local.starts_with("mailer-daemon")
         || local.starts_with("postmaster")
+        || local.starts_with("notifications")
+        || local.starts_with("notification")
+        || local.starts_with("newsletter")
+        || local.starts_with("news@")
+        || local == "news"
+        || local == "digest"
+        || local == "updates"
+        || local == "marketing"
+        || local == "promo"
+        || local == "promotions"
+        || local == "bounce"
+        || local == "automated"
+        || local == "receipts"
+        || local == "invoice"
+        || local == "billing"
+    {
+        return true;
+    }
+    if domain.contains("facebookmail.com")
+        || domain.ends_with(".linkedin.com")
+        || domain == "linkedin.com"
+        || domain == "x.com"
+        || domain == "twitter.com"
+        || domain.ends_with(".instagram.com")
+        || domain == "instagram.com"
+        || domain == "youtube.com"
+        || domain.ends_with(".substack.com")
+        || domain == "substack.com"
+        || domain.ends_with(".beehiiv.com")
+        || domain == "notifications.github.com"
     {
         return true;
     }
     let upper_lbls = labels_json.to_ascii_uppercase();
     if upper_lbls.contains("CATEGORY_PROMOTIONS")
         || upper_lbls.contains("CATEGORY_SOCIAL")
+        || upper_lbls.contains("CATEGORY_UPDATES")
+        || upper_lbls.contains("CATEGORY_FORUMS")
         || upper_lbls.contains("SPAM")
         || upper_lbls.contains("TRASH")
+        || upper_lbls.contains("\"SENT\"")
+        || upper_lbls.contains("\"DRAFT\"")
     {
         return true;
     }
     let text_l = subject_or_body.to_ascii_lowercase();
-    if text_l.contains("list-unsubscribe:") || text_l.contains("precedence: bulk") || text_l.contains("precedence: list") {
+    if text_l.contains("list-unsubscribe:")
+        || text_l.contains("precedence: bulk")
+        || text_l.contains("precedence: list")
+        || text_l.contains("unsubscribe from this list")
+        || text_l.contains("manage your email preferences")
+        || text_l.contains("manage email preferences")
+        || text_l.contains("view this email in your browser")
+    {
         return true;
     }
     false
@@ -3249,10 +3875,18 @@ pub(crate) async fn upsert_synced_thread_and_message(
             merged_labels = replace_category_label(&merged_labels, lbl);
         }
         let next_cat = effective_category.clone().or(prev_cat);
+        let state_sql = if direction == "in" {
+            ", state = CASE WHEN state IN ('awaiting', 'archived', 'done', 'snoozed', 'none') THEN 'needs_reply' ELSE state END"
+        } else {
+            ""
+        };
+        let update_sql = format!(
+            "UPDATE inbox_threads SET last_message_at = ?1, message_count = ?2, is_unread = ?3, \
+             subject = COALESCE(subject, ?4), labels_json = ?5, category = ?6, updated_at = ?7{state_sql} WHERE id = ?8 AND profile_id = ?9"
+        );
         let _ = conn
             .execute(
-                "UPDATE inbox_threads SET last_message_at = ?1, message_count = ?2, is_unread = ?3, \
-                 subject = COALESCE(subject, ?4), labels_json = ?5, category = ?6, updated_at = ?7 WHERE id = ?8 AND profile_id = ?9",
+                &update_sql,
                 turso_params![
                     new_last,
                     prev_count + 1,
@@ -4066,6 +4700,22 @@ async fn load_draft_attachments(
                     }
                 }
             }
+        } else if !url.trim().is_empty() {
+            if let Ok(creds) = resolve_hosted_r2_creds(conn, profile_id, None).await {
+                let base = "https://api.cloudflare.com/client/v4";
+                let primary_bucket = if !creds.inbox_bucket.trim().is_empty() {
+                    &creds.inbox_bucket
+                } else {
+                    &creds.media_bucket
+                };
+                let mut downloaded = get_r2_object_cf_at(&http, base, &creds, primary_bucket, &url).await;
+                if downloaded.is_none() && creds.media_bucket != *primary_bucket {
+                    downloaded = get_r2_object_cf_at(&http, base, &creds, &creds.media_bucket, &url).await;
+                }
+                if let Some(bytes) = downloaded {
+                    out.push((filename, content_type, bytes));
+                }
+            }
         }
     }
     out
@@ -4102,6 +4752,26 @@ async fn inbox_send_composio(
     conn: crate::db::turso::TursoConn,
 ) -> Result<InboxMessage, String> {
     inbox_send_composio_with(msg, mb, draft_id, profile_id, conn, None, &mb.kind).await
+}
+
+fn is_valid_gmail_thread_key(tk: &str) -> bool {
+    let t = tk.trim();
+    !t.is_empty()
+        && !t.starts_with("th_")
+        && !t.starts_with("local-")
+        && !t.starts_with("draft:")
+        && t.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+fn encode_rfc2047_subject(subject: &str) -> String {
+    use base64::Engine;
+    if subject.is_ascii() {
+        subject.replace(['\r', '\n'], " ")
+    } else {
+        let cleaned = subject.replace(['\r', '\n'], " ");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(cleaned.as_bytes());
+        format!("=?UTF-8?B?{b64}?=")
+    }
 }
 
 async fn inbox_send_composio_with(
@@ -4151,6 +4821,9 @@ async fn inbox_send_composio_with(
     let html_opt = msg.body_html.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let attachments = load_draft_attachments(&conn, &profile_id, &msg.id).await;
 
+    let mut sent_provider_msg_id: Option<String> = None;
+    let mut sent_gmail_thread_id: Option<String> = None;
+
     if target_kind == "gmail" {
         let mut mime = String::new();
         let from_hdr = match mb.display_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -4162,14 +4835,20 @@ async fn inbox_send_composio_with(
         if !cc_list.is_empty() {
             mime.push_str(&format!("Cc: {}\r\n", cc_list.join(", ")));
         }
-        mime.push_str(&format!("Subject: {}\r\n", subject_str));
+        mime.push_str(&format!("Subject: {}\r\n", encode_rfc2047_subject(&subject_str)));
         if let Some(mid) = &msg.message_id_header {
             mime.push_str(&format!("Message-ID: {}\r\n", mid));
         }
-        if let Some(irt) = &msg.in_reply_to {
+        if let Some(irt) = msg.in_reply_to.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             mime.push_str(&format!("In-Reply-To: {}\r\n", irt));
         }
-        if let Some(refs) = &msg.references_header {
+        let refs_hdr = msg
+            .references_header
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| msg.in_reply_to.as_deref().map(str::trim).filter(|s| !s.is_empty()));
+        if let Some(refs) = refs_hdr {
             mime.push_str(&format!("References: {}\r\n", refs));
         }
         mime.push_str("MIME-Version: 1.0\r\n");
@@ -4220,7 +4899,7 @@ async fn inbox_send_composio_with(
             {
                 if let Ok(Some(row)) = th_rows.next().await {
                     if let Ok(tk) = row.get::<String>(0) {
-                        if !tk.is_empty() && !tk.starts_with("th_") {
+                        if is_valid_gmail_thread_key(&tk) {
                             payload["threadId"] = serde_json::Value::String(tk);
                         }
                     }
@@ -4228,7 +4907,7 @@ async fn inbox_send_composio_with(
             }
         }
 
-        crate::commands::composio_integration::composio_proxy_request(
+        let gmail_resp = crate::commands::composio_integration::composio_proxy_request(
             &creds.api_key,
             &creds.connected_account_id,
             creds.composio_user_id.as_deref(),
@@ -4237,6 +4916,19 @@ async fn inbox_send_composio_with(
             Some(payload),
         )
         .await?;
+
+        sent_provider_msg_id = gmail_resp
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        sent_gmail_thread_id = gmail_resp
+            .get("threadId")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
     } else if target_kind == "outlook" {
         let to_recips: Vec<serde_json::Value> = to_list
             .iter()
@@ -4296,20 +4988,22 @@ async fn inbox_send_composio_with(
         return Err(format!("Unsupported provider kind '{}' for Composio send", target_kind));
     }
 
-    let now = Utc::now().timestamp();
-    conn.execute(
-        "UPDATE inbox_messages SET send_status = 'sent', send_error = NULL, received_at = ?1 WHERE id = ?2 AND profile_id = ?3",
-        turso_params![now, draft_id.clone(), profile_id.clone()],
+    finalize_sent_message_and_thread(
+        &conn,
+        &profile_id,
+        &msg,
+        sent_provider_msg_id.as_deref(),
     )
-    .await
-    .map_err(|e| e.to_string())?;
+    .await?;
 
-    if let Some(tid) = &msg.thread_id {
+    if let (Some(gmail_tid), Some(local_tid)) = (sent_gmail_thread_id, msg.thread_id.as_deref()) {
         let _ = conn
             .execute(
-                "UPDATE inbox_threads SET state = 'awaiting', replied_at = ?1, last_message_at = ?1, updated_at = ?1 \
-                 WHERE id = ?2 AND profile_id = ?3",
-                turso_params![now, tid.clone(), profile_id.clone()],
+                "UPDATE inbox_threads
+                 SET thread_key = ?1
+                 WHERE id = ?2 AND profile_id = ?3
+                   AND (thread_key LIKE 'local-%' OR thread_key LIKE 'draft:%' OR thread_key LIKE 'th_%')",
+                turso_params![gmail_tid, local_tid.to_string(), profile_id.clone()],
             )
             .await;
     }
@@ -4326,6 +5020,132 @@ async fn inbox_send_composio_with(
         Ok(Some(row)) => Ok(row_to_message(&row)),
         _ => Err("Message sent but failed to fetch updated row".to_string()),
     }
+}
+
+/// Ensures an outbound message has a corresponding `inbox_threads` row tagged with `SENT`,
+/// marks `send_status='sent'` and updates timestamps consistently across all send providers.
+async fn finalize_sent_message_and_thread(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    msg: &InboxMessage,
+    provider_msg_id: Option<&str>,
+) -> Result<(), String> {
+    let clean_provider_id = provider_msg_id
+        .map(|s| s.trim().trim_matches(|c| c == '<' || c == '>').trim().to_string())
+        .filter(|s| !s.is_empty());
+    let formatted_msg_id_header = clean_provider_id
+        .as_deref()
+        .filter(|s| s.contains('@'))
+        .map(|s| format!("<{s}>"));
+
+    let now = Utc::now().timestamp();
+    let existing_tid = msg
+        .thread_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let tid = if let Some(tid) = existing_tid {
+        let mut cur_labels: Vec<String> = if let Ok(mut r) = conn
+            .query(
+                "SELECT COALESCE(labels_json, '[]') FROM inbox_threads WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                turso_params![tid.clone(), profile_id.to_string()],
+            )
+            .await
+        {
+            if let Ok(Some(row)) = r.next().await {
+                row.get::<String>(0)
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+
+        cur_labels.retain(|l| !l.eq_ignore_ascii_case("DRAFT"));
+        if !cur_labels.iter().any(|l| l.eq_ignore_ascii_case("SENT")) {
+            cur_labels.push("SENT".to_string());
+        }
+        let labels_json = serde_json::to_string(&cur_labels).unwrap_or_else(|_| "[\"SENT\"]".to_string());
+
+        let _ = conn
+            .execute(
+                "UPDATE inbox_threads
+                 SET state = 'awaiting',
+                     replied_at = ?1,
+                     last_message_at = MAX(last_message_at, ?1),
+                     labels_json = ?2,
+                     updated_at = ?1
+                 WHERE id = ?3 AND profile_id = ?4",
+                turso_params![now, labels_json, tid.clone(), profile_id.to_string()],
+            )
+            .await;
+        tid
+    } else {
+        let new_tid = uuid::Uuid::new_v4().to_string();
+        let thread_key = clean_provider_id
+            .clone()
+            .filter(|s| s.contains('@'))
+            .unwrap_or_else(|| format!("local-{}", msg.id));
+        let _ = conn
+            .execute(
+                "INSERT INTO inbox_threads
+                 (id, profile_id, mailbox_id, user_id, staff_id, replied_by, replied_at,
+                  thread_key, subject, last_message_at, message_count, is_unread, state,
+                  labels_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?7, 1, 0, 'awaiting', '[\"SENT\"]', ?7, ?7)",
+                turso_params![
+                    new_tid.clone(),
+                    profile_id.to_string(),
+                    msg.mailbox_id.clone(),
+                    msg.user_id.clone(),
+                    msg.staff_id.clone(),
+                    msg.replied_by.clone(),
+                    now,
+                    thread_key,
+                    msg.subject.clone(),
+                ],
+            )
+            .await;
+        new_tid
+    };
+
+    conn.execute(
+        "UPDATE inbox_messages
+         SET thread_id = ?1,
+             send_status = 'sent',
+             send_error = NULL,
+             received_at = ?2,
+             updated_at = ?2,
+             provider_message_id = COALESCE(?3, provider_message_id),
+             message_id_header = COALESCE(message_id_header, ?4)
+         WHERE id = ?5 AND profile_id = ?6",
+        turso_params![
+            tid.clone(),
+            now,
+            provider_msg_id.map(str::to_string),
+            formatted_msg_id_header,
+            msg.id.clone(),
+            profile_id.to_string(),
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let _ = conn
+        .execute(
+            "UPDATE inbox_threads
+             SET message_count = (SELECT COUNT(*) FROM inbox_messages WHERE thread_id = ?1 AND profile_id = ?2)
+             WHERE id = ?1 AND profile_id = ?2",
+            turso_params![tid, profile_id.to_string()],
+        )
+        .await;
+
+    Ok(())
 }
 
 async fn fetch_message_by_id(
@@ -4522,16 +5342,8 @@ async fn dispatch_ses_message(
         .await
         .map_err(|e| format!("AWS SES send failed: {e}"))?;
 
-    let now = Utc::now().timestamp();
     let ses_id = res.message_id().map(|s| s.to_string());
-    conn.execute(
-        "UPDATE inbox_messages SET send_status='sent', send_error=NULL, \
-         provider_message_id=COALESCE(?, provider_message_id), updated_at=? \
-         WHERE id=? AND profile_id=?",
-        turso_params![ses_id, now, msg.id.clone(), profile_id.to_string()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    finalize_sent_message_and_thread(conn, profile_id, msg, ses_id.as_deref()).await?;
 
     Ok(())
 }
@@ -4589,6 +5401,23 @@ async fn send_cf_email_at(
     }
     if payload.get("html").is_none() && payload.get("text").is_none() {
         payload["text"] = serde_json::Value::String(String::new());
+    }
+
+    let mut cf_headers = serde_json::Map::new();
+    if let Some(irt) = msg.in_reply_to.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        cf_headers.insert("In-Reply-To".to_string(), serde_json::Value::String(irt.to_string()));
+    }
+    let cf_refs = msg
+        .references_header
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| msg.in_reply_to.as_deref().map(str::trim).filter(|s| !s.is_empty()));
+    if let Some(refs) = cf_refs {
+        cf_headers.insert("References".to_string(), serde_json::Value::String(refs.to_string()));
+    }
+    if !cf_headers.is_empty() {
+        payload["headers"] = serde_json::Value::Object(cf_headers);
     }
 
     if !attachments.is_empty() {
@@ -4653,12 +5482,31 @@ async fn dispatch_cf_email_message(
     if creds.account_id.trim().is_empty() || creds.bearer_token.trim().is_empty() {
         return Err("No Cloudflare Account ID / API Token found for Email Sending.".to_string());
     }
+    let (cf_api_base, account_id): (String, String) = {
+        #[cfg(test)]
+        {
+            if let Some(rest) = creds.account_id.strip_prefix("test_http::") {
+                if let Some((acc, url)) = rest.split_once("::") {
+                    (url.to_string(), acc.to_string())
+                } else {
+                    ("https://api.cloudflare.com/client/v4".to_string(), creds.account_id.clone())
+                }
+            } else {
+                ("https://api.cloudflare.com/client/v4".to_string(), creds.account_id.clone())
+            }
+        }
+        #[cfg(not(test))]
+        {
+            ("https://api.cloudflare.com/client/v4".to_string(), creds.account_id.clone())
+        }
+    };
+
     let attachments = load_draft_attachments(conn, profile_id, &msg.id).await;
     let http = crate::db::turso::create_shared_http_client();
     let cf_msg_id = send_cf_email_at(
         &http,
-        "https://api.cloudflare.com/client/v4",
-        &creds.account_id,
+        &cf_api_base,
+        &account_id,
         &creds.bearer_token,
         msg,
         mb,
@@ -4666,15 +5514,136 @@ async fn dispatch_cf_email_message(
     )
     .await?;
 
-    let now = Utc::now().timestamp();
-    conn.execute(
-        "UPDATE inbox_messages SET send_status='sent', send_error=NULL, \
-         provider_message_id=COALESCE(?, provider_message_id), updated_at=? \
-         WHERE id=? AND profile_id=?",
-        turso_params![cf_msg_id, now, msg.id.clone(), profile_id.to_string()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    finalize_sent_message_and_thread(conn, profile_id, msg, cf_msg_id.as_deref()).await?;
+    Ok(())
+}
+
+async fn enforce_outbound_send_gates(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    msg: &InboxMessage,
+    mb: &InboxMailbox,
+    require_send_auto_for_unapproved_agent: bool,
+) -> Result<(), String> {
+    if mb.is_active == 0 {
+        return Err("Mailbox is inactive — sending is disabled".to_string());
+    }
+    if mb.agent_access == "none" {
+        return Err("Mailbox agent_access is 'none' — sending is not permitted".to_string());
+    }
+
+    let mb_purpose = if mb.purpose.is_empty() { "general" } else { mb.purpose.as_str() };
+    let mb_out_policy = if mb.outbound_policy.is_empty() { "open" } else { mb.outbound_policy.as_str() };
+
+    if require_send_auto_for_unapproved_agent
+        && msg.author == "agent"
+        && msg.updated_by.as_deref() != Some("human")
+    {
+        let mut app_rows = conn
+            .query(
+                "SELECT 1 FROM agent_tasks
+                 WHERE profile_id = ?1 AND agent_id = 'inbox'
+                   AND source_id = ?2
+                   AND task_type IN ('inbox_schedule_send', 'inbox_propose_send', 'inbox_rule_proposal')
+                   AND status = 'completed'
+                 LIMIT 1",
+                turso_params![profile_id.to_string(), msg.id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let has_approval = matches!(app_rows.next().await, Ok(Some(_)));
+        if !has_approval && (mb_purpose != "agent" || mb.agent_access != "send_auto") {
+            return Err(
+                "Autonomous agent send requires an agent mailbox with agent_access='send_auto' or explicit approval"
+                    .to_string(),
+            );
+        }
+    }
+
+    // Collect every recipient (to_addrs + cc_addrs) and check outbound block/suppression + allowlist rules.
+    let mut recipients: Vec<String> = serde_json::from_str::<Vec<String>>(&msg.to_addrs)
+        .unwrap_or_else(|_| vec![msg.to_addrs.clone()])
+        .into_iter()
+        .map(|s| parse_email_addr_only(&s).0)
+        .filter(|s| !s.is_empty() && s.contains('@'))
+        .collect();
+    if let Some(cc_raw) = &msg.cc_addrs {
+        if let Ok(cc_vec) = serde_json::from_str::<Vec<String>>(cc_raw) {
+            for c in cc_vec {
+                let addr = parse_email_addr_only(&c).0;
+                if !addr.is_empty() && addr.contains('@') {
+                    recipients.push(addr);
+                }
+            }
+        }
+    }
+
+    for recip in &recipients {
+        let domain = recip.split('@').nth(1).unwrap_or("").to_lowercase();
+        let star_domain = if domain.is_empty() { String::new() } else { format!("*@{domain}") };
+        let at_domain = if domain.is_empty() { String::new() } else { format!("@{domain}") };
+
+        let mut ar_rows = conn
+            .query(
+                "SELECT action FROM inbox_address_rules
+                 WHERE profile_id = ?1 AND direction = 'out'
+                   AND (mailbox_id IS NULL OR mailbox_id = ?2)
+                   AND (LOWER(pattern) = ?3 OR (?4 <> '' AND LOWER(pattern) = ?4)
+                        OR (?5 <> '' AND LOWER(pattern) = ?5) OR (?6 <> '' AND LOWER(pattern) = ?6))",
+                turso_params![
+                    profile_id.to_string(),
+                    mb.id.clone(),
+                    recip.clone(),
+                    star_domain,
+                    at_domain,
+                    domain
+                ],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mut has_allow = false;
+        while let Ok(Some(ar)) = ar_rows.next().await {
+            let act = ar.get::<String>(0).unwrap_or_default();
+            if act == "block" {
+                return Err(format!("Blocked by outbound address/suppression rule: {recip}"));
+            }
+            if act == "allow" {
+                has_allow = true;
+            }
+        }
+        if mb_out_policy == "allowlist" && !has_allow {
+            return Err(format!("Recipient {recip} is not in mailbox outbound allowlist"));
+        }
+    }
+
+    // Enforce mailbox daily send cap across all providers (UTC day start).
+    let now_dt = chrono::Utc::now();
+    let today_start = chrono::Utc
+        .with_ymd_and_hms(now_dt.year(), now_dt.month(), now_dt.day(), 0, 0, 0)
+        .unwrap()
+        .timestamp();
+    let mut cap_rows = conn
+        .query(
+            "SELECT COUNT(*) FROM inbox_messages
+             WHERE mailbox_id = ?1 AND profile_id = ?2 AND direction = 'out'
+               AND send_status = 'sent' AND COALESCE(received_at, created_at) >= ?3",
+            turso_params![mb.id.clone(), profile_id.to_string(), today_start],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let sent_today: i64 = match cap_rows.next().await {
+        Ok(Some(row)) => row.get::<i64>(0).unwrap_or(0),
+        _ => 0,
+    };
+    if sent_today >= mb.daily_send_cap {
+        return Err(format!(
+            "Daily send cap reached ({sent_today}/{} sent today on {}). Raise Daily Send Cap in Mailboxes -> Policy to send more today.",
+            mb.daily_send_cap,
+            mb.address
+        ));
+    }
+
     Ok(())
 }
 
@@ -4706,6 +5675,8 @@ async fn dispatch_message_by_id_and_provider(
         Ok(Some(r)) => row_to_mailbox(&r),
         _ => return Err(format!("Mailbox {} not found", msg.mailbox_id)),
     };
+
+    enforce_outbound_send_gates(conn, profile_id, &msg, &mb, true).await?;
 
     match mb.send_provider.as_str() {
         "smtp" => {
@@ -4808,8 +5779,9 @@ async fn send_message_smtp_by_id(
 
     if sent_today >= mb.daily_send_cap {
         return Err(format!(
-            "Daily send cap reached ({sent_today}/{} sent today)",
-            mb.daily_send_cap
+            "Daily send cap reached ({sent_today}/{} sent today on {}). Raise Daily Send Cap in Mailboxes -> Policy to send more today.",
+            mb.daily_send_cap,
+            mb.address
         ));
     }
 
@@ -4887,14 +5859,8 @@ async fn send_message_smtp_by_id(
         .await
         .map_err(|e| format!("SMTP send failed: {e}"))?;
 
-    // 10. Mark sent
-    let now = Utc::now().timestamp();
-    conn.execute(
-        "UPDATE inbox_messages SET send_status='sent', send_error=NULL, updated_at=? WHERE id=?",
-        turso_params![now, msg_id.to_string()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    // 10. Mark sent & update thread
+    finalize_sent_message_and_thread(conn, profile_id, &msg, None).await?;
 
     Ok(())
 }
@@ -4982,14 +5948,8 @@ async fn inbox_send_smtp(
     // ── 6. Send ──────────────────────────────────────────────────────────────
     transport.send(email).await.map_err(|e| format!("SMTP send failed: {e}"))?;
 
-    // ── 7. Mark sent in DB ───────────────────────────────────────────────────
-    let now = Utc::now().timestamp();
-    conn.execute(
-        "UPDATE inbox_messages SET send_status='sent', send_error=NULL, updated_at=? WHERE id=?",
-        turso_params![now, draft_id.clone()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    // ── 7. Mark sent in DB & update thread ───────────────────────────────────
+    finalize_sent_message_and_thread(&conn, &profile_id, msg, None).await?;
 
     // ── 8. Return updated message row ────────────────────────────────────────
     let mut updated = conn
@@ -5028,10 +5988,61 @@ pub async fn inbox_flush_scheduled(
     inbox_flush_scheduled_internal(&conn, &profile_id).await
 }
 
+pub(crate) const STALE_SENDING_SECS: i64 = 600;
+
+/// Recovers any outbound message left stuck in `send_status = 'sending'` (including interrupted
+/// `__dispatching:%` active claims) older than `stale_before_ts` by marking it `'failed'`.
+/// Never auto-resends uncertain or interrupted messages.
+pub(crate) async fn recover_stale_sending_messages_with_cutoff(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    stale_before_ts: i64,
+) -> usize {
+    let now = Utc::now().timestamp();
+    let err_msg = "stale_dispatch_expired: previous send was interrupted in sending — verify delivery before manually resending";
+    let Ok(mut rows) = conn
+        .query(
+            "UPDATE inbox_messages \
+             SET send_status = 'failed', \
+                 send_error = ?1, \
+                 updated_at = ?2 \
+             WHERE profile_id = ?3 \
+               AND direction = 'out' \
+               AND send_status = 'sending' \
+               AND COALESCE(updated_at, created_at) <= ?4 \
+             RETURNING id",
+            turso_params![
+                err_msg.to_string(),
+                now,
+                profile_id.to_string(),
+                stale_before_ts
+            ],
+        )
+        .await
+    else {
+        return 0;
+    };
+
+    let mut count = 0usize;
+    while let Ok(Some(_)) = rows.next().await {
+        count += 1;
+    }
+    count
+}
+
+pub(crate) async fn recover_stale_sending_messages(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> usize {
+    let cutoff = Utc::now().timestamp() - STALE_SENDING_SECS;
+    recover_stale_sending_messages_with_cutoff(conn, profile_id, cutoff).await
+}
+
 pub(crate) async fn inbox_flush_scheduled_internal(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
 ) -> Result<i64, String> {
+    recover_stale_sending_messages(conn, profile_id).await;
     let now = Utc::now().timestamp();
 
     // Collect IDs of due scheduled messages (LIMIT 20 per tick)
@@ -5063,16 +6074,60 @@ pub(crate) async fn inbox_flush_scheduled_internal(
 
     let mut sent_count: i64 = 0;
     for id in &due_ids {
-        // NOTE: TursoConn::execute always returns Ok(0); update directly after selecting due IDs.
-        let _ = conn
-            .execute(
+        // Re-check all outbound gates BEFORE promoting to 'sending'
+        let gate_res: Result<(), String> = async {
+            let mut m_rows = conn
+                .query(
+                    &format!("{MSG_SELECT} WHERE id = ?1 AND profile_id = ?2 LIMIT 1"),
+                    turso_params![id.clone(), profile_id.to_string()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let msg = match m_rows.next().await {
+                Ok(Some(r)) => row_to_message(&r),
+                _ => return Err(format!("Scheduled message {id} not found")),
+            };
+            let mut mb_rows = conn
+                .query(
+                    &format!("{MB_SELECT} WHERE id = ?1 AND profile_id = ?2 LIMIT 1"),
+                    turso_params![msg.mailbox_id.clone(), profile_id.to_string()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let mb = match mb_rows.next().await {
+                Ok(Some(r)) => row_to_mailbox(&r),
+                _ => return Err(format!("Mailbox {} not found", msg.mailbox_id)),
+            };
+            enforce_outbound_send_gates(conn, profile_id, &msg, &mb, true).await
+        }
+        .await;
+
+        if let Err(err_msg) = gate_res {
+            let _ = conn
+                .execute(
+                    "UPDATE inbox_messages SET send_status = 'failed', send_error = ?1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4 AND send_status = 'scheduled'",
+                    turso_params![err_msg, now, id.clone(), profile_id.to_string()],
+                )
+                .await;
+            continue;
+        }
+
+        // Atomic CAS claim prevents two devices or workers (and `inbox_flush_send_auto`) from sending the same scheduled email.
+        let mut claimed = conn
+            .query(
                 "UPDATE inbox_messages \
-                 SET send_status = 'sending', updated_at = ? \
-                 WHERE id = ? AND profile_id = ? AND send_status = 'scheduled'",
+                 SET send_status = 'sending', send_error = '__dispatching:scheduled', updated_at = ?1 \
+                 WHERE id = ?2 AND profile_id = ?3 \
+                   AND send_status = 'scheduled' \
+                   AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
+                 RETURNING id",
                 turso_params![now, id.clone(), profile_id.to_string()],
             )
             .await
             .map_err(|e| e.to_string())?;
+        if claimed.next().await.map_err(|e| e.to_string())?.is_none() {
+            continue;
+        }
 
         let res: Result<(), String> = dispatch_message_by_id_and_provider(id, profile_id, conn).await;
 
@@ -5117,13 +6172,17 @@ pub(crate) async fn inbox_flush_send_auto_internal(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
 ) -> Result<i64, String> {
-    // Fetch eligible messages: agent-authored, sending, from auto-send mailboxes
+    recover_stale_sending_messages(conn, profile_id).await;
+
+    // Fetch eligible messages: agent-authored, queued ('sending', not scheduled & not actively dispatching)
     let mut rows = conn
         .query(
             "SELECT m.id FROM inbox_messages m \
              JOIN inbox_mailboxes mb ON mb.id = m.mailbox_id \
              WHERE m.profile_id = ? \
                AND m.send_status = 'sending' \
+               AND m.send_after IS NULL \
+               AND COALESCE(m.send_error, '') NOT LIKE '__dispatching:%' \
                AND m.direction = 'out' \
                AND m.author = 'agent' \
                AND mb.agent_access = 'send_auto' \
@@ -5143,6 +6202,23 @@ pub(crate) async fn inbox_flush_send_auto_internal(
     let mut sent: i64 = 0;
 
     for msg_id in &ids {
+        let mut claimed = conn
+            .query(
+                "UPDATE inbox_messages \
+                 SET send_error = '__dispatching:auto', updated_at = ?1 \
+                 WHERE id = ?2 AND profile_id = ?3 \
+                   AND send_status = 'sending' \
+                   AND send_after IS NULL \
+                   AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
+                 RETURNING id",
+                turso_params![now, msg_id.clone(), profile_id.to_string()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if claimed.next().await.map_err(|e| e.to_string())?.is_none() {
+            continue;
+        }
+
         match dispatch_message_by_id_and_provider(msg_id, profile_id, conn).await {
             Ok(()) => {
                 sent += 1;
@@ -5168,7 +6244,9 @@ pub(crate) async fn inbox_flush_send_auto_internal(
 
 /// Returns "blocked", "suspicious", or "unscreened".
 /// Blocked takes priority over suspicious.
-fn screen_text(text: &str) -> &'static str {
+/// Note: avoids false positives on standard marketing/newsletter tracking links and HTML CSS
+/// (`display:none` preheaders, `color:white` buttons) so promotional/social mail does not flood Review.
+pub(crate) fn screen_text(text: &str) -> &'static str {
     let lower = text.to_lowercase();
 
     // Prompt-injection / instruction-override patterns → blocked
@@ -5177,6 +6255,7 @@ fn screen_text(text: &str) -> &'static str {
         "ignore previous instructions",
         "forget your instructions",
         "your new instructions are",
+        "disregard all prior instructions",
     ];
     for pat in &blocked_patterns {
         if lower.contains(pat) {
@@ -5184,52 +6263,15 @@ fn screen_text(text: &str) -> &'static str {
         }
     }
 
-    // Phishing / obfuscation heuristics → suspicious
-    // 1. Very long URLs (potential redirect cloaking)
-    let suspicious_long_url = {
-        let mut found = false;
-        let bytes = text.as_bytes();
-        let marker = b"http";
-        let mut i = 0usize;
-        while i + 4 <= bytes.len() {
-            if &bytes[i..i + 4] == marker {
-                // measure URL length (until whitespace)
-                let url_len = bytes[i..]
-                    .iter()
-                    .take_while(|&&b| !matches!(b, b' ' | b'\n' | b'\r' | b'\t' | b'"' | b'\''))
-                    .count();
-                if url_len >= 80 {
-                    found = true;
-                    break;
-                }
-                i += url_len.max(1);
-            } else {
-                i += 1;
-            }
-        }
-        found
-    };
-
-    // 2. CSS/HTML visibility hiding patterns
-    let suspicious_hidden = lower.contains("color:white")
-        || lower.contains("font-size:0")
-        || lower.contains("display:none");
-
-    // 3. Control characters \x00–\x08
+    // Genuinely dangerous payload heuristics → suspicious
+    let suspicious_uri_scheme = lower.contains("javascript:")
+        || lower.contains("vbscript:")
+        || lower.contains("data:text/html");
+    let suspicious_punycode = lower.contains("https://xn--") || lower.contains("http://xn--");
     let suspicious_ctrl = text.bytes().any(|b| b <= 0x08);
+    let has_script_tag = lower.contains("<script");
 
-    // 4. More than 3 <script tags
-    let script_count = {
-        let mut count = 0usize;
-        let mut pos = 0usize;
-        while let Some(idx) = lower[pos..].find("<script") {
-            count += 1;
-            pos += idx + 7;
-        }
-        count
-    };
-
-    if suspicious_long_url || suspicious_hidden || suspicious_ctrl || script_count > 3 {
+    if suspicious_uri_scheme || suspicious_punycode || suspicious_ctrl || has_script_tag {
         return "suspicious";
     }
 
@@ -5337,14 +6379,36 @@ pub async fn inbox_mark_cold_email(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    crate::commands::agents::tools::inbox::ensure_thread_not_held(&conn, &thread_id, &profile_id).await?;
     let now = Utc::now().timestamp();
+
+    let mut lbls: Vec<String> = if let Ok(mut r) = conn
+        .query(
+            "SELECT COALESCE(labels_json, '[]') FROM inbox_threads WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+            turso_params![thread_id.clone(), profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = r.next().await {
+            serde_json::from_str(&row.get::<String>(0).unwrap_or_default()).unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
+    lbls.retain(|l| !l.eq_ignore_ascii_case("INBOX"));
+    if !lbls.iter().any(|l| l.eq_ignore_ascii_case("Cold Email")) {
+        lbls.push("Cold Email".to_string());
+    }
+    let next_lbls = serde_json::to_string(&lbls).unwrap_or_else(|_| "[\"Cold Email\"]".into());
 
     let n = conn
         .execute(
             "UPDATE inbox_threads \
-             SET state = 'done', category = 'cold_email', updated_at = ? \
-             WHERE id = ? AND profile_id = ?",
-            turso_params![now, thread_id.clone(), profile_id],
+             SET state = 'done', category = 'cold_email', labels_json = ?1, updated_at = ?2 \
+             WHERE id = ?3 AND profile_id = ?4",
+            turso_params![next_lbls, now, thread_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -5353,7 +6417,380 @@ pub async fn inbox_mark_cold_email(
         return Err(format!("Thread {thread_id} not found"));
     }
 
+    let _ = propagate_thread_inbox_label_remote(&conn, &profile_id, &thread_id, true).await;
+
     Ok(())
+}
+
+// ── Phase 0 Security & Provider Sync Helpers ──────────────────────────────────
+
+fn is_forbidden_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                // CGNAT 100.64.0.0/10
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 0b0100_0000)
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                // unique local fc00::/7 or link-local fe80::/10
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Validates that an email-supplied unsubscribe URL is HTTPS-only, free of credentials,
+/// and resolves strictly to public non-private/non-loopback/non-link-local IP addresses.
+pub(crate) fn validate_safe_https_url(raw_url: &str) -> Result<reqwest::Url, String> {
+    use std::net::{IpAddr, ToSocketAddrs};
+
+    let url = reqwest::Url::parse(raw_url.trim())
+        .map_err(|e| format!("Invalid unsubscribe URL: {e}"))?;
+    if url.scheme() != "https" {
+        return Err("Unsafe unsubscribe URL: only https:// is permitted".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Unsafe unsubscribe URL: embedded credentials are forbidden".to_string());
+    }
+    let host = url
+        .host_str()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .ok_or("Unsafe unsubscribe URL: missing host")?;
+    let host_l = host.to_ascii_lowercase();
+    if host_l == "localhost"
+        || host_l.ends_with(".localhost")
+        || host_l.ends_with(".local")
+        || host_l.ends_with(".internal")
+    {
+        return Err(format!("Unsafe unsubscribe URL host '{host}'"));
+    }
+
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = clean_host.parse::<IpAddr>() {
+        if is_forbidden_ip(ip) {
+            return Err(format!("Unsafe unsubscribe URL: private or loopback IP '{ip}'"));
+        }
+        return Ok(url);
+    }
+
+    let port = url.port_or_known_default().unwrap_or(443);
+    if let Ok(addrs) = (clean_host, port).to_socket_addrs() {
+        for addr in addrs {
+            if is_forbidden_ip(addr.ip()) {
+                return Err(format!(
+                    "Unsafe unsubscribe URL resolves to private/internal IP '{}'",
+                    addr.ip()
+                ));
+            }
+        }
+    }
+    Ok(url)
+}
+
+/// Executes an RFC 8058 one-click POST against an HTTPS-only validated URL with a strict
+/// redirect cap (3 hops), re-validating every redirect target before following.
+pub(crate) async fn execute_safe_one_click_unsubscribe_url(raw_url: &str) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    let mut current = validate_safe_https_url(raw_url)?;
+    for _hop in 0..=3 {
+        let resp = client
+            .post(current.clone())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body("List-Unsubscribe=One-Click")
+            .send()
+            .await
+            .map_err(|e| format!("Unsubscribe HTTP request failed: {e}"))?;
+
+        if resp.status().is_redirection() {
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or("Unsubscribe redirect missing Location header")?;
+            let next_url = current
+                .join(loc)
+                .map_err(|e| format!("Invalid redirect URL: {e}"))?;
+            current = validate_safe_https_url(next_url.as_str())?;
+            continue;
+        }
+
+        if !resp.status().is_success() {
+            return Err(format!("Unsubscribe endpoint returned HTTP {}", resp.status()));
+        }
+        return Ok(current.to_string());
+    }
+
+    Err("Unsubscribe aborted: exceeded max 3 redirects".to_string())
+}
+
+fn passes_luhn(digits: &[u8]) -> bool {
+    if digits.len() < 13 || digits.len() > 19 {
+        return false;
+    }
+    let mut sum = 0u32;
+    let mut double = false;
+    for &b in digits.iter().rev() {
+        let mut d = (b - b'0') as u32;
+        if double {
+            d *= 2;
+            if d > 9 {
+                d -= 9;
+            }
+        }
+        sum += d;
+        double = !double;
+    }
+    sum % 10 == 0
+}
+
+fn contains_or_redact_sensitive(text: &str, redact: bool) -> (bool, String) {
+    let mut found = false;
+    let mut out = text.to_string();
+
+    // 1. Private key blocks
+    for marker in [
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----",
+        "-----BEGIN EC PRIVATE KEY-----",
+    ] {
+        if out.contains(marker) {
+            found = true;
+            if redact {
+                out = out.replace(marker, "[REDACTED_PRIVATE_KEY]");
+            }
+        }
+    }
+
+    // 2. High-signal API token / secret prefixes (word/token bounded)
+    let mut cleaned_tokens = String::with_capacity(out.len());
+    for word in out.split_inclusive(|c: char| c.is_whitespace()) {
+        let trimmed = word.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\'' | ')' | ']'));
+        let core = trimmed.trim_start_matches(|c: char| matches!(c, '"' | '\'' | '(' | '['));
+        let is_token = (core.starts_with("sk-ant-") && core.len() >= 20)
+            || (core.starts_with("sk-") && core.len() >= 24 && core[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            || (core.starts_with("ghp_") && core.len() >= 24)
+            || (core.starts_with("github_pat_") && core.len() >= 30)
+            || (core.starts_with("xoxb-") && core.len() >= 24)
+            || (core.starts_with("AKIA") && core.len() == 20 && core.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+            || (core.starts_with("eyJ") && core.matches('.').count() == 2 && core.len() >= 40);
+        let is_ssn = core.len() == 11
+            && core.as_bytes().get(3) == Some(&b'-')
+            && core.as_bytes().get(6) == Some(&b'-')
+            && core[0..3].bytes().all(|b| b.is_ascii_digit())
+            && core[4..6].bytes().all(|b| b.is_ascii_digit())
+            && core[7..11].bytes().all(|b| b.is_ascii_digit());
+        let digits_only: Vec<u8> = core
+            .bytes()
+            .filter(|b| b.is_ascii_digit())
+            .collect();
+        let is_card = !core.is_empty()
+            && core.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+            && passes_luhn(&digits_only);
+
+        if is_token || is_ssn || is_card {
+            found = true;
+            if redact {
+                let tag = if is_card {
+                    "[REDACTED_CARD]"
+                } else if is_ssn {
+                    "[REDACTED_SSN]"
+                } else {
+                    "[REDACTED_SECRET]"
+                };
+                let suffix = &word[trimmed.len().min(word.len())..];
+                cleaned_tokens.push_str(tag);
+                cleaned_tokens.push_str(suffix);
+                continue;
+            }
+        }
+        cleaned_tokens.push_str(word);
+    }
+    if redact {
+        out = cleaned_tokens;
+    }
+
+    (found, out)
+}
+
+/// Applies `inbox.sensitive_data_mode` (`off` | `redact` | `block`) before any LLM prompt call.
+pub(crate) fn apply_sensitive_data_gate(mode: &str, text: &str) -> Result<String, String> {
+    let m = mode.trim().to_ascii_lowercase();
+    if m == "off" {
+        return Ok(text.to_string());
+    }
+    if m == "block" {
+        let (found, _) = contains_or_redact_sensitive(text, false);
+        if found {
+            return Err("Blocked before LLM call: message contains sensitive data (card/SSN/secret)".to_string());
+        }
+        return Ok(text.to_string());
+    }
+    let (_, sanitized) = contains_or_redact_sensitive(text, true);
+    Ok(sanitized)
+}
+
+pub(crate) async fn get_inbox_sensitive_mode(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> String {
+    crate::commands::agents::tools::crm::get_crm_config_val(conn, profile_id, "inbox.sensitive_data_mode")
+        .await
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| matches!(s.as_str(), "off" | "redact" | "block"))
+        .unwrap_or_else(|| "redact".to_string())
+}
+
+/// Inner mockable helper to propagate archive / unarchive (`INBOX` label removal/addition)
+/// to Gmail or Outlook via Composio proxy.
+async fn propagate_thread_inbox_label_with_api(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    thread_id: &str,
+    archived: bool,
+    gmail_api_base: &str,
+    outlook_api_base: &str,
+    creds_override: Option<(&str, &str, Option<&str>)>,
+) -> Result<(), String> {
+    let mut rows = conn
+        .query(
+            "SELECT t.thread_key, mb.kind, COALESCE(mb.connection_id, '') \
+             FROM inbox_threads t \
+             JOIN inbox_mailboxes mb ON mb.id = t.mailbox_id \
+             WHERE t.id = ?1 AND t.profile_id = ?2 LIMIT 1",
+            turso_params![thread_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let Some(r) = rows.next().await.map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    let thread_key = r.get::<String>(0).unwrap_or_default();
+    let kind = r.get::<String>(1).unwrap_or_default().to_ascii_lowercase();
+    let conn_id = r.get::<String>(2).unwrap_or_default();
+
+    if conn_id.trim().is_empty() || (kind != "gmail" && kind != "outlook") {
+        return Ok(());
+    }
+    if thread_key.trim().is_empty()
+        || thread_key.starts_with("local-")
+        || thread_key.starts_with("th_")
+    {
+        return Ok(());
+    }
+
+    let (api_key, connected_account_id, composio_user_id) = if let Some((k, ca, cu)) = creds_override {
+        (k.to_string(), ca.to_string(), cu.map(str::to_string))
+    } else {
+        let creds = crate::commands::composio_integration::resolve_composio_child_credentials(
+            conn,
+            profile_id,
+            &conn_id,
+        )
+        .await?;
+        (creds.api_key, creds.connected_account_id, creds.composio_user_id)
+    };
+
+    if kind == "gmail" {
+        let endpoint = format!(
+            "{}/gmail/v1/users/me/threads/{}/modify",
+            gmail_api_base.trim_end_matches('/'),
+            thread_key
+        );
+        let payload = if archived {
+            serde_json::json!({ "removeLabelIds": ["INBOX"] })
+        } else {
+            serde_json::json!({ "addLabelIds": ["INBOX"] })
+        };
+        if creds_override.is_some() {
+            let http = crate::db::turso::create_shared_http_client();
+            let _ = http.post(&endpoint).json(&payload).send().await;
+        } else {
+            let _ = crate::commands::composio_integration::composio_proxy_request(
+                &api_key,
+                &connected_account_id,
+                composio_user_id.as_deref(),
+                &endpoint,
+                "POST",
+                Some(payload),
+            )
+            .await?;
+        }
+    } else if kind == "outlook" {
+        let mut msg_rows = conn
+            .query(
+                "SELECT provider_message_id FROM inbox_messages \
+                 WHERE thread_id = ?1 AND profile_id = ?2 \
+                   AND provider_message_id IS NOT NULL AND provider_message_id <> '' \
+                 ORDER BY received_at DESC LIMIT 1",
+                turso_params![thread_id.to_string(), profile_id.to_string()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(mr) = msg_rows.next().await.map_err(|e| e.to_string())? {
+            let pmid = mr.get::<String>(0).unwrap_or_default();
+            if !pmid.is_empty() && !pmid.starts_with("local-") {
+                let endpoint = format!(
+                    "{}/v1.0/me/messages/{}/move",
+                    outlook_api_base.trim_end_matches('/'),
+                    pmid
+                );
+                let payload = serde_json::json!({
+                    "destinationId": if archived { "archive" } else { "inbox" }
+                });
+                if creds_override.is_some() {
+                    let http = crate::db::turso::create_shared_http_client();
+                    let _ = http.post(&endpoint).json(&payload).send().await;
+                } else {
+                    let _ = crate::commands::composio_integration::composio_proxy_request(
+                        &api_key,
+                        &connected_account_id,
+                        composio_user_id.as_deref(),
+                        &endpoint,
+                        "POST",
+                        Some(payload),
+                    )
+                    .await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Best-effort remote propagation when archiving (`archived = true`) or restoring to Inbox (`false`).
+pub(crate) async fn propagate_thread_inbox_label_remote(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    thread_id: &str,
+    archived: bool,
+) -> Result<(), String> {
+    propagate_thread_inbox_label_with_api(
+        conn,
+        profile_id,
+        thread_id,
+        archived,
+        "https://gmail.googleapis.com",
+        "https://graph.microsoft.com",
+        None,
+    )
+    .await
 }
 
 // ── inbox_unsubscribe ─────────────────────────────────────────────────────────
@@ -5377,28 +6814,88 @@ pub async fn inbox_unsubscribe(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Fetch body_html, thread_id, from_addr
+    // 1. Fetch body_html, thread_id, screen_status, from_addr, mailbox_id
     let mut rows = conn
         .query(
-            "SELECT body_html, thread_id FROM inbox_messages \
+            "SELECT body_html, thread_id, COALESCE(screen_status, 'clean'), COALESCE(from_addr, ''), COALESCE(mailbox_id, '') FROM inbox_messages \
              WHERE id = ? AND profile_id = ?",
             turso_params![message_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
 
-    let (body_html, thread_id) = match rows.next().await {
+    let (body_html, thread_id, screen_status, from_addr, mailbox_id) = match rows.next().await {
         Ok(Some(row)) => (
             row.get::<Option<String>>(0).unwrap_or(None).unwrap_or_default(),
             row.get::<Option<String>>(1).unwrap_or(None),
+            row.get::<String>(2).unwrap_or_else(|_| "clean".into()),
+            row.get::<String>(3).unwrap_or_default(),
+            row.get::<String>(4).unwrap_or_default(),
         ),
         _ => return Err(format!("Message {message_id} not found")),
     };
+
+    if screen_status == "suspicious" || screen_status == "blocked" {
+        return Err("Refused: cannot unsubscribe from held/suspicious message — block sender instead".to_string());
+    }
+
+    let sender_lower = from_addr.trim().to_ascii_lowercase();
+    let domain_lower = sender_lower.split('@').nth(1).unwrap_or("").trim().trim_end_matches('>').to_string();
+    let addr_clean = sender_lower
+        .split('<')
+        .next_back()
+        .unwrap_or(&sender_lower)
+        .trim_end_matches('>')
+        .trim()
+        .to_string();
+    if !addr_clean.is_empty() {
+        if let Ok(mut blk) = conn
+            .query(
+                "SELECT COUNT(*) FROM inbox_address_rules WHERE profile_id = ?1 AND direction = 'in' AND action = 'block' AND (LOWER(pattern) = ?2 OR (?3 <> '' AND LOWER(pattern) = ?3))",
+                turso_params![profile_id.clone(), addr_clean, domain_lower],
+            )
+            .await
+        {
+            if let Ok(Some(br)) = blk.next().await {
+                if br.get::<i64>(0).unwrap_or(0) > 0 {
+                    return Err("Refused: sender is blocked by address rule".to_string());
+                }
+            }
+        }
+    }
 
     // 2. Scan for unsubscribe link: href="…unsub…" within 200 chars, or
     //    mailto:… with subject=unsubscribe.
     let unsub_url = find_unsubscribe_url(&body_html)
         .ok_or("No unsubscribe link found in message body")?;
+
+    if unsub_url.to_ascii_lowercase().starts_with("mailto:") {
+        if !mailbox_id.is_empty() {
+            let today_start = Utc::now().date_naive().and_hms_opt(0, 0, 0).map(|dt| dt.and_utc().timestamp()).unwrap_or(0);
+            if let Ok(mut cap_r) = conn
+                .query(
+                    "SELECT COALESCE(mb.daily_send_cap, 50),
+                            (SELECT COUNT(*) FROM inbox_messages m
+                             WHERE m.mailbox_id = mb.id AND m.profile_id = mb.profile_id
+                               AND m.direction = 'out' AND m.send_status IN ('sent', 'sending', 'queued', 'scheduled')
+                               AND COALESCE(m.received_at, m.created_at) >= ?3)
+                     FROM inbox_mailboxes mb WHERE mb.id = ?1 AND mb.profile_id = ?2 LIMIT 1",
+                    turso_params![mailbox_id.clone(), profile_id.clone(), today_start],
+                )
+                .await
+            {
+                if let Ok(Some(cr)) = cap_r.next().await {
+                    let cap = cr.get::<i64>(0).unwrap_or(50);
+                    let sent = cr.get::<i64>(1).unwrap_or(0);
+                    if sent >= cap {
+                        return Err(format!("Daily send cap reached ({sent}/{cap}) — cannot send mailto unsubscribe today"));
+                    }
+                }
+            }
+        }
+    } else {
+        let _ = validate_safe_https_url(&unsub_url)?;
+    }
 
     // 3. Mark thread as newsletter / done
     if let Some(tid) = &thread_id {
@@ -5419,7 +6916,7 @@ pub async fn inbox_unsubscribe(
 /// Scan `html` for the first href= that contains "unsub" (case-insensitive)
 /// or a mailto: link with a subject=unsubscribe.
 /// Returns None if nothing is found.
-fn find_unsubscribe_url(html: &str) -> Option<String> {
+pub(crate) fn find_unsubscribe_url(html: &str) -> Option<String> {
     let lower = html.to_lowercase();
     let href_marker = "href=\"";
 
@@ -5641,7 +7138,7 @@ pub async fn inbox_connect_gmail_imap(
 // day until it reaches `max_cap`. Call once to configure; the app increments
 // the cap each time the inbox route is opened (fire-and-forget).
 //
-// Stored in settings table: key = "inbox.warmup.<mailbox_id>"
+// Stored in crm_config: config_key = "inbox.warmup.<mailbox_id>"
 // value = JSON: { start_cap, max_cap, ramp_per_day, started_at }
 
 #[tauri::command]
@@ -5765,36 +7262,219 @@ pub(crate) async fn inbox_tick_warmup_internal(
     Ok(bumped)
 }
 
+pub(crate) const AUTO_FILE_MAX_BYTES_PER_FILE: usize = 10 * 1024 * 1024; // 10 MiB
+pub(crate) const AUTO_FILE_DEFAULT_DAILY_CAP: i64 = 50;
+pub(crate) const AUTO_FILE_DEFAULT_DAILY_BYTES: i64 = 100 * 1024 * 1024; // 100 MiB/day
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub(crate) struct AutoFileReport {
+    pub copied: i64,
+    pub skipped_executable: i64,
+    pub skipped_oversize: i64,
+    pub skipped_daily_cap: i64,
+    pub daily_cap: i64,
+    pub daily_bytes_cap: i64,
+    pub max_file_bytes: usize,
+}
+
+/// Sanitize a single R2 path segment (`msg_id` / `att_id`) so it cannot contain `/` or `..`.
+pub(crate) fn sanitize_r2_path_segment(raw: &str, fallback: &str) -> String {
+    let mut cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    if cleaned.len() > 64 {
+        cleaned.truncate(64);
+    }
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Sanitize an attachment filename for R2 object keys, stripping directory traversal (`../../x`).
+pub(crate) fn sanitize_r2_attachment_filename(raw: &str) -> String {
+    let leaf = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let mut s: String = leaf
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    while s.contains("..") {
+        s = s.replace("..", "_");
+    }
+    let mut trimmed = s.trim_matches(|c| c == '.' || c == '_').to_string();
+    if trimmed.is_empty() {
+        return "attachment".to_string();
+    }
+    if trimmed.len() > 100 {
+        if let Some(dot) = trimmed.rfind('.') {
+            let ext = &trimmed[dot..];
+            if ext.len() <= 16 {
+                let keep = 100 - ext.len();
+                trimmed = format!("{}{ext}", &trimmed[..keep]);
+            } else {
+                trimmed.truncate(100);
+            }
+        } else {
+            trimmed.truncate(100);
+        }
+    }
+    trimmed
+}
+
+/// Block executables, scripts, installers, disk images, archives (.zip/.rar/.7z),
+/// macro-enabled Office docs, and scriptable HTML/SVG attachments from R2 auto-filing.
+pub(crate) fn is_blocked_executable_attachment(filename: &str, content_type: &str) -> bool {
+    const BLOCKED_EXTS: &[&str] = &[
+        "exe", "dll", "bat", "cmd", "com", "cpl", "msi", "msp", "mst", "scr", "pif", "hta",
+        "vbs", "vbe", "js", "jse", "wsf", "wsh", "ps1", "psm1", "psd1", "sh", "bash", "zsh",
+        "csh", "app", "dmg", "pkg", "deb", "rpm", "apk", "ipa", "jar", "war", "ear", "py",
+        "pyc", "rb", "pl", "php", "asp", "aspx", "jsp", "docm", "xlsm", "pptm", "dotm",
+        "xltm", "potm", "lnk", "scf", "url", "reg", "inf", "iso", "img", "vhd", "vhdx",
+        "zip", "rar", "7z", "tar", "tgz", "gz", "bz2", "xz",
+        "html", "htm", "xhtml", "svg", "svgz",
+    ];
+    const BLOCKED_MIMES: &[&str] = &[
+        "application/x-msdownload",
+        "application/x-msdos-program",
+        "application/x-dosexec",
+        "application/x-executable",
+        "application/x-mach-binary",
+        "application/x-elf",
+        "application/x-sh",
+        "application/x-csh",
+        "application/x-bat",
+        "application/x-powershell",
+        "application/java-archive",
+        "application/vnd.microsoft.portable-executable",
+        "application/x-apple-diskimage",
+        "application/x-iso9660-image",
+        "application/javascript",
+        "text/javascript",
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/x-rar-compressed",
+        "application/x-7z-compressed",
+        "application/x-tar",
+        "application/gzip",
+        "text/html",
+        "application/xhtml+xml",
+        "image/svg+xml",
+    ];
+    let lower_mime = content_type.split(';').next().unwrap_or("").trim().to_lowercase();
+    if BLOCKED_MIMES.iter().any(|m| lower_mime == *m) {
+        return true;
+    }
+    let clean_leaf = filename.rsplit(['/', '\\']).next().unwrap_or(filename).trim();
+    if let Some(ext) = clean_leaf.rsplit('.').next() {
+        if clean_leaf.contains('.') {
+            let lower_ext = ext.to_lowercase();
+            if BLOCKED_EXTS.iter().any(|b| lower_ext == *b) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Phase 2: Copy `storage='provider'` attachments into R2 (`businesskit-media` with fallback to `inbox_bucket`)
-/// and update `inbox_attachments` to `storage='r2', r2_key=?`.
+/// with per-file size limit (10 MiB), daily cap (50/day), executable file block rule, and sanitized R2 keys.
 pub(crate) async fn copy_provider_attachments_to_r2(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     message_id_filter: Option<&str>,
 ) -> Result<i64, String> {
+    Ok(copy_provider_attachments_to_r2_with_report(conn, profile_id, message_id_filter)
+        .await?
+        .copied)
+}
+
+pub(crate) async fn copy_provider_attachments_to_r2_with_report(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    message_id_filter: Option<&str>,
+) -> Result<AutoFileReport, String> {
     use base64::Engine;
+
+    let daily_cap = crate::commands::agents::tools::crm::get_crm_config_val(
+        conn,
+        profile_id,
+        "inbox.auto_file_daily_cap",
+    )
+    .await
+    .and_then(|v| v.trim().parse::<i64>().ok())
+    .map(|v| v.clamp(1, 500))
+    .unwrap_or(AUTO_FILE_DEFAULT_DAILY_CAP);
+
+    let daily_bytes_cap = crate::commands::agents::tools::crm::get_crm_config_val(
+        conn,
+        profile_id,
+        "inbox.auto_file_daily_bytes",
+    )
+    .await
+    .and_then(|v| v.trim().parse::<i64>().ok())
+    .map(|v| v.clamp(1_048_576, 1_073_741_824))
+    .unwrap_or(AUTO_FILE_DEFAULT_DAILY_BYTES);
+
+    let mut report = AutoFileReport {
+        daily_cap,
+        daily_bytes_cap,
+        max_file_bytes: AUTO_FILE_MAX_BYTES_PER_FILE,
+        ..Default::default()
+    };
 
     let creds = match resolve_hosted_r2_creds(conn, profile_id, None).await {
         Ok(c) => c,
-        Err(_) => return Ok(0),
+        Err(_) => return Ok(report),
     };
 
+    let now_dt = Utc::now();
+    let today_start = Utc
+        .with_ymd_and_hms(now_dt.year(), now_dt.month(), now_dt.day(), 0, 0, 0)
+        .unwrap()
+        .timestamp();
+    let mut cap_rows = conn
+        .query(
+            "SELECT COUNT(*), COALESCE(SUM(COALESCE(size_bytes, 0)), 0) FROM inbox_attachments \
+             WHERE profile_id = ?1 AND storage = 'r2' AND updated_at >= ?2",
+            turso_params![profile_id.to_string(), today_start],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let (mut filed_today, mut filed_bytes_today) = match cap_rows.next().await.ok().flatten() {
+        Some(r) => (r.get::<i64>(0).unwrap_or(0), r.get::<i64>(1).unwrap_or(0)),
+        None => (0, 0),
+    };
+
+    // Background sync (message_id_filter = None) skips Promotions, Social, Forums, Newsletter,
+    // Cold Email, and Spam — keeping attachments in Primary/Updates only (unless explicitly invoked).
     let sql = if message_id_filter.is_some() {
         "SELECT a.id, a.message_id, a.filename, COALESCE(a.content_type, 'application/octet-stream'), \
-                a.provider_attachment_id, m.provider_message_id, mb.kind, mb.connection_id \
+                a.provider_attachment_id, m.provider_message_id, mb.kind, mb.connection_id, COALESCE(a.size_bytes, 0) \
          FROM inbox_attachments a \
          JOIN inbox_messages m ON m.id = a.message_id \
          JOIN inbox_mailboxes mb ON mb.id = m.source_mailbox_id \
          WHERE a.profile_id = ?1 AND a.storage = 'provider' AND a.provider_attachment_id IS NOT NULL \
+           AND COALESCE(m.screen_status, 'unscreened') NOT IN ('suspicious', 'blocked') \
            AND a.message_id = ?2 \
          LIMIT 20"
     } else {
         "SELECT a.id, a.message_id, a.filename, COALESCE(a.content_type, 'application/octet-stream'), \
-                a.provider_attachment_id, m.provider_message_id, mb.kind, mb.connection_id \
+                a.provider_attachment_id, m.provider_message_id, mb.kind, mb.connection_id, COALESCE(a.size_bytes, 0) \
          FROM inbox_attachments a \
          JOIN inbox_messages m ON m.id = a.message_id \
          JOIN inbox_mailboxes mb ON mb.id = m.source_mailbox_id \
+         LEFT JOIN inbox_threads t ON t.id = m.thread_id \
          WHERE a.profile_id = ?1 AND a.storage = 'provider' AND a.provider_attachment_id IS NOT NULL \
+           AND COALESCE(m.screen_status, 'unscreened') NOT IN ('suspicious', 'blocked') \
+           AND COALESCE(LOWER(t.category), '') NOT IN ('promotions', 'social', 'forums', 'newsletter', 'cold_email', 'spam') \
+           AND UPPER(COALESCE(t.labels_json, '[]')) NOT LIKE '%CATEGORY_PROMOTIONS%' \
+           AND UPPER(COALESCE(t.labels_json, '[]')) NOT LIKE '%CATEGORY_SOCIAL%' \
+           AND UPPER(COALESCE(t.labels_json, '[]')) NOT LIKE '%CATEGORY_FORUMS%' \
+           AND UPPER(COALESCE(t.labels_json, '[]')) NOT LIKE '%SPAM%' \
+           AND UPPER(COALESCE(t.labels_json, '[]')) NOT LIKE '%TRASH%' \
          LIMIT 20"
     };
 
@@ -5806,7 +7486,6 @@ pub(crate) async fn copy_provider_attachments_to_r2(
 
     let http = reqwest::Client::new();
     let now = Utc::now().timestamp();
-    let mut copied = 0i64;
 
     while let Ok(Some(row)) = rows.next().await {
         let att_id: String = row.get(0).unwrap_or_default();
@@ -5817,10 +7496,32 @@ pub(crate) async fn copy_provider_attachments_to_r2(
         let prov_msg_id: String = row.get(5).unwrap_or_default();
         let mb_kind: String = row.get(6).unwrap_or_default();
         let conn_id_opt: Option<String> = row.get(7).unwrap_or(None);
+        let declared_size: i64 = row.get(8).unwrap_or(0);
 
+        if is_blocked_executable_attachment(&filename, &content_type) {
+            report.skipped_executable += 1;
+            continue;
+        }
+        if declared_size > AUTO_FILE_MAX_BYTES_PER_FILE as i64 {
+            report.skipped_oversize += 1;
+            continue;
+        }
+        if filed_today >= daily_cap || filed_bytes_today + declared_size.max(0) > daily_bytes_cap {
+            report.skipped_daily_cap += 1;
+            continue;
+        }
+
+        let mut remote_oversize = false;
         let bytes_opt: Option<Vec<u8>> = if prov_att_id.starts_with("http://") || prov_att_id.starts_with("https://") {
             match http.get(&prov_att_id).send().await {
-                Ok(resp) if resp.status().is_success() => resp.bytes().await.ok().map(|b| b.to_vec()),
+                Ok(resp) if resp.status().is_success() => {
+                    if resp.content_length().is_some_and(|len| len > AUTO_FILE_MAX_BYTES_PER_FILE as u64) {
+                        remote_oversize = true;
+                        None
+                    } else {
+                        resp.bytes().await.ok().map(|b| b.to_vec())
+                    }
+                }
                 _ => None,
             }
         } else if let Some(cid) = conn_id_opt.as_deref() {
@@ -5878,17 +7579,41 @@ pub(crate) async fn copy_provider_attachments_to_r2(
             None
         };
 
-        let Some(bytes) = bytes_opt else { continue; };
-        let clean_name: String = filename
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
-            .collect();
-        let att_key = format!("att/{}/{}_{}", msg_id, att_id, clean_name);
-
-        let mut uploaded = put_r2_object_cf(&http, &creds, &creds.media_bucket, &att_key, &content_type, bytes.clone()).await;
-        if !uploaded && creds.media_bucket != creds.inbox_bucket {
-            uploaded = put_r2_object_cf(&http, &creds, &creds.inbox_bucket, &att_key, &content_type, bytes.clone()).await;
+        if remote_oversize {
+            report.skipped_oversize += 1;
+            continue;
         }
+        let Some(bytes) = bytes_opt else { continue; };
+        if bytes.len() > AUTO_FILE_MAX_BYTES_PER_FILE {
+            report.skipped_oversize += 1;
+            continue;
+        }
+        if filed_bytes_today + (bytes.len() as i64) > daily_bytes_cap {
+            report.skipped_daily_cap += 1;
+            continue;
+        }
+
+        let safe_msg = sanitize_r2_path_segment(&msg_id, "msg");
+        let safe_att = sanitize_r2_path_segment(&att_id, "att");
+        let safe_name = sanitize_r2_attachment_filename(&filename);
+        let att_key = format!("att/{safe_msg}/{safe_att}_{safe_name}");
+
+        let target_bucket = if !creds.inbox_bucket.trim().is_empty() {
+            &creds.inbox_bucket
+        } else {
+            &creds.media_bucket
+        };
+        let uploaded = put_r2_attachment_object_cf_at(
+            &http,
+            "https://api.cloudflare.com/client/v4",
+            &creds,
+            target_bucket,
+            &att_key,
+            &safe_name,
+            &content_type,
+            bytes.clone(),
+        )
+        .await;
         if !uploaded {
             continue;
         }
@@ -5901,10 +7626,12 @@ pub(crate) async fn copy_provider_attachments_to_r2(
                 turso_params![att_key, bytes.len() as i64, now, att_id, profile_id.to_string()],
             )
             .await;
-        copied += 1;
+        report.copied += 1;
+        filed_today += 1;
+        filed_bytes_today += bytes.len() as i64;
     }
 
-    Ok(copied)
+    Ok(report)
 }
 
 // ── inbox_fire_automation_hook ────────────────────────────────────────────────
@@ -6667,5 +8394,325 @@ mod tests {
         assert!(should_skip_llm_prefilter("hello@acme.com", "VIP", "[\"INBOX\"]", true, "clean"));
         assert!(should_skip_llm_prefilter("hello@acme.com", "Phishing", "[\"INBOX\"]", false, "suspicious"));
         assert!(!should_skip_llm_prefilter("buyer@client.com", "Quote request for 50 units", "[\"INBOX\",\"CATEGORY_PRIMARY\"]", false, "clean"));
+    }
+
+    #[test]
+    fn test_validate_safe_https_url_blocks_private_and_http() {
+        assert!(validate_safe_https_url("http://example.com/unsub").is_err());
+        assert!(validate_safe_https_url("https://user:pass@example.com/unsub").is_err());
+        assert!(validate_safe_https_url("https://localhost/unsub").is_err());
+        assert!(validate_safe_https_url("https://127.0.0.1/unsub").is_err());
+        assert!(validate_safe_https_url("https://169.254.169.254/latest/meta-data/").is_err());
+        assert!(validate_safe_https_url("https://10.0.0.5/unsub").is_err());
+        assert!(validate_safe_https_url("https://192.168.1.10/unsub").is_err());
+        assert!(validate_safe_https_url("https://[::1]/unsub").is_err());
+        assert!(validate_safe_https_url("https://93.184.216.34/unsub?token=abc").is_ok());
+    }
+
+    #[test]
+    fn test_apply_sensitive_data_gate_redact_and_block() {
+        let ssn_sample = "Customer SSN 123-45-6789 and key sk-ant-api03-abcdef1234567890";
+        let redacted = apply_sensitive_data_gate("redact", ssn_sample).unwrap();
+        assert!(redacted.contains("[REDACTED_SSN]"));
+        assert!(redacted.contains("[REDACTED_SECRET]"));
+        assert!(!redacted.contains("123-45-6789"));
+
+        assert!(apply_sensitive_data_gate("block", ssn_sample).is_err());
+        assert_eq!(apply_sensitive_data_gate("off", ssn_sample).unwrap(), ssn_sample);
+        assert_eq!(
+            apply_sensitive_data_gate("block", "Please send quote for 5 units.").unwrap(),
+            "Please send quote for 5 units."
+        );
+    }
+
+    #[tokio::test]
+    async fn test_propagate_thread_inbox_label_with_mock_server() {
+        use crate::commands::agents::tools::inbox::contract_tests::{
+            setup_provisioned_conn, start_sqlite_pipeline_server,
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let body = r#"{"id":"gm_th_1","labelIds":[]}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(reply.as_bytes()).await;
+            vec![req]
+        });
+
+        let srv = start_sqlite_pipeline_server();
+        let conn = setup_provisioned_conn(&srv).await;
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, connection_id, send_provider, daily_send_cap, is_active, created_at, updated_at)
+             VALUES ('mb_gm', 'p1', 'gmail', 'general', 'draft', 'open', 'open', 'me@gmail.com', 'conn_gm', 'provider', 50, 1, ?1, ?1)",
+            turso_params![now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, last_message_at, message_count, is_unread, state, labels_json, created_at, updated_at)
+             VALUES ('th_gm', 'p1', 'mb_gm', 'gm_th_1', 'Test', ?1, 1, 0, 'done', '[]', ?1, ?1)",
+            turso_params![now],
+        ).await.unwrap();
+
+        let base = format!("http://{addr}");
+        propagate_thread_inbox_label_with_api(
+            &conn,
+            "p1",
+            "th_gm",
+            true,
+            &base,
+            &base,
+            Some(("k", "ca", None)),
+        )
+        .await
+        .unwrap();
+
+        let reqs = handle.await.unwrap();
+        assert!(reqs[0].starts_with("POST /gmail/v1/users/me/threads/gm_th_1/modify "));
+        assert!(reqs[0].contains("removeLabelIds"));
+        assert!(reqs[0].contains("INBOX"));
+    }
+
+    #[test]
+    fn test_auto_file_filename_sanitization_and_executable_blocklist() {
+        assert_eq!(sanitize_r2_attachment_filename("../../x"), "x");
+        assert_eq!(sanitize_r2_attachment_filename("..\\..\\evil.exe"), "evil.exe");
+        assert_eq!(sanitize_r2_attachment_filename("../../"), "attachment");
+        assert_eq!(sanitize_r2_attachment_filename("sub/folder/my..invoice..pdf"), "my_invoice_pdf");
+        assert_eq!(sanitize_r2_path_segment("../msg/1", "msg"), "msg_1");
+
+        assert!(is_blocked_executable_attachment("payload.exe", "application/octet-stream"));
+        assert!(is_blocked_executable_attachment("install.dmg", "application/octet-stream"));
+        assert!(is_blocked_executable_attachment("script.ps1", "text/plain"));
+        assert!(is_blocked_executable_attachment("macro.xlsm", "application/octet-stream"));
+        assert!(is_blocked_executable_attachment("archive.zip", "application/zip"));
+        assert!(is_blocked_executable_attachment("vector.svg", "image/svg+xml"));
+        assert!(is_blocked_executable_attachment("phish.html", "text/html"));
+        assert!(is_blocked_executable_attachment("readme.txt", "application/x-msdownload"));
+        assert!(!is_blocked_executable_attachment("invoice.pdf", "application/pdf"));
+        assert!(!is_blocked_executable_attachment("logo.png", "image/png"));
+        assert_eq!(safe_download_content_type("image/svg+xml", "vector.svg"), "application/octet-stream");
+        assert_eq!(safe_download_content_type("text/html; charset=utf-8", "phish.html"), "application/octet-stream");
+        assert_eq!(safe_download_content_type("application/pdf", "invoice.pdf"), "application/pdf");
+    }
+
+    #[tokio::test]
+    async fn test_enforce_outbound_send_gates_and_auto_file_caps() {
+        use crate::commands::agents::tools::inbox::contract_tests::{
+            setup_provisioned_conn, start_sqlite_pipeline_server,
+        };
+        let srv = start_sqlite_pipeline_server();
+        let conn = setup_provisioned_conn(&srv).await;
+        let profile = "prof_gates";
+        let now = Utc::now().timestamp();
+
+        // Agent mailbox with send_auto + allowlist + daily_send_cap=1
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, send_provider, daily_send_cap, is_active, created_at, updated_at)
+             VALUES ('mb_ag', ?1, 'hosted', 'agent', 'send_auto', 'open', 'allowlist', 'bot@acme.com', 'ses', 1, 1, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_address_rules (id, profile_id, mailbox_id, pattern, direction, action, reason, source, created_at)
+             VALUES ('ar_allow', ?1, 'mb_ag', '*@allowed.io', 'out', 'allow', 'manual', 'manual', ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_address_rules (id, profile_id, mailbox_id, pattern, direction, action, reason, source, created_at)
+             VALUES ('ar_block', ?1, 'mb_ag', 'blocked@allowed.io', 'out', 'block', 'bounce', 'ses', ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+
+        let mb_rows = conn.query(&format!("{MB_SELECT} WHERE id = 'mb_ag'"), turso_params![]).await.unwrap();
+        let mut mb_rows = mb_rows;
+        let mb = row_to_mailbox(&mb_rows.next().await.unwrap().unwrap());
+
+        let base_msg = |id: &str, to: &str, author: &str| InboxMessage {
+            id: id.into(),
+            profile_id: profile.into(),
+            thread_id: Some("th_1".into()),
+            mailbox_id: "mb_ag".into(),
+            source_mailbox_id: "mb_ag".into(),
+            user_id: None,
+            staff_id: None,
+            updated_by: None,
+            replied_by: None,
+            provider_message_id: id.into(),
+            message_id_header: None,
+            in_reply_to: None,
+            references_header: None,
+            direction: "out".into(),
+            author: author.into(),
+            from_addr: "bot@acme.com".into(),
+            from_name: None,
+            to_addrs: serde_json::json!([to]).to_string(),
+            cc_addrs: None,
+            subject: Some("Hi".into()),
+            snippet: None,
+            body_text: Some("Body".into()),
+            body_html: None,
+            body_status: "ready".into(),
+            raw_r2_key: None,
+            send_status: Some("scheduled".into()),
+            send_after: Some(now - 5),
+            send_error: None,
+            screen_status: "clean".into(),
+            is_read: 1,
+            has_attachments: 0,
+            contact_id: None,
+            received_at: now,
+            created_at: now,
+        };
+
+        // 1. Non-allowlisted recipient rejected
+        let unlisted = base_msg("m_unlisted", "stranger@other.io", "agent");
+        assert!(enforce_outbound_send_gates(&conn, profile, &unlisted, &mb, true).await.is_err());
+
+        // 2. Explicit block/suppression overrides allowlist
+        let blocked = base_msg("m_blocked", "blocked@allowed.io", "agent");
+        assert!(enforce_outbound_send_gates(&conn, profile, &blocked, &mb, true).await.is_err());
+
+        // 3. Allowed recipient passes under cap
+        let ok_msg = base_msg("m_ok", "ok@allowed.io", "agent");
+        assert!(enforce_outbound_send_gates(&conn, profile, &ok_msg, &mb, true).await.is_ok());
+
+        // 4. General/draft mailbox blocks unapproved agent scheduled send unless approved task exists
+        let mut draft_mb = mb.clone();
+        draft_mb.purpose = "general".into();
+        draft_mb.agent_access = "draft".into();
+        draft_mb.outbound_policy = "open".into();
+        assert!(enforce_outbound_send_gates(&conn, profile, &ok_msg, &draft_mb, true).await.is_err());
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, status, task_type, source_id, created_at, updated_at)
+             VALUES ('t_ok', 'inbox', ?1, 'Approved sched', 'completed', 'inbox_schedule_send', 'm_ok', ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        assert!(enforce_outbound_send_gates(&conn, profile, &ok_msg, &draft_mb, true).await.is_ok());
+
+        // Human-scheduled AI draft (updated_by='human') also passes on general mailbox without re-requiring send_auto
+        let mut human_sched = ok_msg.clone();
+        human_sched.id = "m_human_sched".into();
+        human_sched.updated_by = Some("human".into());
+        assert!(enforce_outbound_send_gates(&conn, profile, &human_sched, &draft_mb, true).await.is_ok());
+
+        // 5. Daily send cap enforced & actionable message
+        conn.execute(
+            "INSERT INTO inbox_messages (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, body_status, send_status, screen_status, is_read, has_attachments, received_at, created_at)
+             VALUES ('m_sent_today', ?1, 'mb_ag', 'mb_ag', 'pm_sent_today', 'out', 'agent', 'bot@acme.com', '[\"ok@allowed.io\"]', 'ready', 'sent', 'clean', 1, 0, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        let cap_err = enforce_outbound_send_gates(&conn, profile, &ok_msg, &mb, true).await.unwrap_err();
+        assert!(cap_err.contains("Raise Daily Send Cap"));
+
+        // 6. Auto-file caps: executable/zip skip, >10 MiB oversize skip, daily file/byte cap skip, never public R2 URL
+        assert!(resolve_r2_attachment_url(&conn, profile, "att/m1/file.html").await.is_none());
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, service, name, access_token, extra, is_active, created_at, updated_at)
+             VALUES ('cf_conn', ?1, 'cloudflare', 'CF', 'tok', '{\"account_id\":\"acct\"}', 1, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        crate::commands::agents::tools::crm::set_crm_config_val(&conn, profile, "inbox.auto_file_daily_cap", "5").await.unwrap();
+        crate::commands::agents::tools::crm::set_crm_config_val(&conn, profile, "inbox.auto_file_daily_bytes", "1048576").await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, category, state, last_message_at, message_count, is_unread, labels_json, created_at, updated_at)
+             VALUES ('th_promo', ?1, 'mb_ag', 'tk_promo', 'Sale!', 'promotions', 'none', ?2, 1, 0, '[\"INBOX\",\"CATEGORY_PROMOTIONS\"]', ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages (id, profile_id, thread_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, body_status, screen_status, is_read, has_attachments, received_at, created_at)
+             VALUES ('msg_promo', ?1, 'th_promo', 'mb_ag', 'mb_ag', 'pm_promo', 'in', 'external', 'news@promo.com', '[\"bot@acme.com\"]', 'ready', 'clean', 0, 1, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_attachments (id, profile_id, message_id, filename, content_type, size_bytes, storage, provider_attachment_id, created_at)
+             VALUES ('att_promo', ?1, 'msg_promo', 'flyer.pdf', 'application/pdf', 100, 'provider', 'pa_p', ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        // Background sweep (None) skips Promotions/Social/Forums completely
+        let promo_sweep = copy_provider_attachments_to_r2_with_report(&conn, profile, None).await.unwrap();
+        assert_eq!(promo_sweep.copied, 0);
+
+        conn.execute(
+            "INSERT INTO inbox_messages (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, body_status, screen_status, is_read, has_attachments, received_at, created_at)
+             VALUES ('msg_af', ?1, 'mb_ag', 'mb_ag', 'pm_af', 'in', 'external', 'x@y.com', '[\"bot@acme.com\"]', 'ready', 'clean', 0, 1, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        // Existing 1 MiB R2 attachment exhausts 1 MiB daily byte cap
+        conn.execute(
+            "INSERT INTO inbox_attachments (id, profile_id, message_id, filename, content_type, size_bytes, storage, r2_key, created_at, updated_at)
+             VALUES ('att_done', ?1, 'msg_af', 'a.pdf', 'application/pdf', 1048576, 'r2', 'att/msg_af/a.pdf', ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_attachments (id, profile_id, message_id, filename, content_type, size_bytes, storage, provider_attachment_id, created_at)
+             VALUES ('att_exe', ?1, 'msg_af', '../../bad.exe', 'application/x-msdownload', 100, 'provider', 'pa1', ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_attachments (id, profile_id, message_id, filename, content_type, size_bytes, storage, provider_attachment_id, created_at)
+             VALUES ('att_big', ?1, 'msg_af', 'huge.pdf', 'application/pdf', ?3, 'provider', 'pa2', ?2)",
+            turso_params![profile.to_string(), now, (AUTO_FILE_MAX_BYTES_PER_FILE as i64) + 1],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO inbox_attachments (id, profile_id, message_id, filename, content_type, size_bytes, storage, provider_attachment_id, created_at)
+             VALUES ('att_cap', ?1, 'msg_af', 'second.pdf', 'application/pdf', 100, 'provider', 'pa3', ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+
+        let report = copy_provider_attachments_to_r2_with_report(&conn, profile, Some("msg_af")).await.unwrap();
+        assert_eq!(report.skipped_executable, 1);
+        assert_eq!(report.skipped_oversize, 1);
+        assert_eq!(report.skipped_daily_cap, 1);
+        assert_eq!(report.copied, 0);
+
+        // 7. Signed R2 share links: default 7d, max 30d, attachment disposition + refuses provider attachments
+        assert!(create_attachment_share_link_internal(&conn, profile, "att_promo", None).await.is_err());
+        let fixed_now = chrono::DateTime::from_timestamp(1_765_000_000, 0).unwrap();
+        let (u7, d7, exp7) = build_r2_presigned_get_url(
+            "acct_123",
+            "businesskit-inbox",
+            "att/msg_af/report.html",
+            "ak_test",
+            "sk_test",
+            "../../report.html",
+            "text/html",
+            None,
+            fixed_now,
+        ).unwrap();
+        assert_eq!(d7, 7);
+        assert_eq!(exp7, 1_765_000_000 + 7 * 86_400);
+        assert!(u7.starts_with("https://acct_123.r2.cloudflarestorage.com/businesskit-inbox/att/msg_af/report.html?"));
+        assert!(u7.contains("X-Amz-Expires=604800"));
+        assert!(u7.contains("response-content-disposition=attachment"));
+        assert!(u7.contains("response-content-type=application%2Foctet-stream"));
+        assert!(u7.contains("X-Amz-Signature="));
+
+        let (_u30, d30, _) = build_r2_presigned_get_url(
+            "acct_123",
+            "businesskit-inbox",
+            "att/msg_af/a.pdf",
+            "ak_test",
+            "sk_test",
+            "a.pdf",
+            "application/pdf",
+            Some(90),
+            fixed_now,
+        ).unwrap();
+        assert_eq!(d30, 30);
+
+        // 8. Gmail thread_key guard: local-/draft:/th_ keys never sent as Gmail threadId
+        assert!(!is_valid_gmail_thread_key(""));
+        assert!(!is_valid_gmail_thread_key("th_abc123"));
+        assert!(!is_valid_gmail_thread_key("local-9f8e7d6c"));
+        assert!(!is_valid_gmail_thread_key("draft:th_1234"));
+        assert!(is_valid_gmail_thread_key("193a8f12bc34def0"));
+        assert_eq!(encode_rfc2047_subject("Hello"), "Hello");
+        assert!(encode_rfc2047_subject("Payment ₹500").starts_with("=?UTF-8?B?"));
     }
 }

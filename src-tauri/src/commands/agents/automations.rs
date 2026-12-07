@@ -423,73 +423,103 @@ pub async fn dispatch_event_trigger(
     event_name: &str,
     payload: serde_json::Value,
 ) -> Result<usize, String> {
-    let Some(worker_url) = resolve_worker_base_url(state, profile_id).await else {
-        return Ok(0);
+    let user_db = match crate::commands::onboarding::connect_profile_user_db_background(state, profile_id).await {
+        Ok(db) => db,
+        Err(_) => state.require_user_db().await?,
     };
-    let user_db = state.require_user_db().await?;
     let conn = user_db.conn().map_err(|e| e.to_string())?;
+    crate::commands::agents::tasks::ensure_agents_bot_schema(&conn).await;
 
     let mut rows = conn
         .query(
-            "SELECT id, name, trigger_config FROM agents
-             WHERE profile_id = ?1
-               AND COALESCE(is_bot, 0) = 0
-               AND is_active = 1
-               AND COALESCE(is_published, 0) = 1
-               AND is_archived = 0
-               AND trigger_type = 'event'
-               AND mode != 'cli'",
+            &format!(
+                "SELECT {} FROM agents \
+                 WHERE profile_id = ?1 \
+                   AND COALESCE(is_bot, 0) = 0 \
+                   AND is_active = 1 \
+                   AND is_archived = 0 \
+                   AND trigger_type = 'event' \
+                   AND mode != 'cli'",
+                crate::commands::agents::tasks::AGENT_SELECT_COLS
+            ),
             crate::turso_params![profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut targets: Vec<(String, String)> = Vec::new();
+    let mut cloud_targets: Vec<(String, String)> = Vec::new();
+    let mut local_targets: Vec<crate::commands::agents::tasks::AgentRow> = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-        let id: String = row.get(0).unwrap_or_default();
-        let name: String = row.get(1).unwrap_or_default();
-        let cfg_raw: String = row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_else(|| "{}".into());
-        if let Ok(cfg) = serde_json::from_str::<serde_json::Value>(&cfg_raw) {
+        let Ok(agent) = crate::commands::agents::tasks::agent_from_row(&row) else {
+            continue;
+        };
+        if let Ok(cfg) = serde_json::from_str::<serde_json::Value>(&agent.trigger_config) {
             if cfg.get("event").and_then(|v| v.as_str()) == Some(event_name) {
-                targets.push((id, name));
+                if agent.is_published {
+                    cloud_targets.push((agent.id, agent.name));
+                } else {
+                    local_targets.push(agent);
+                }
             }
         }
     }
 
-    if targets.is_empty() {
-        return Ok(0);
-    }
-
-    let signing_secret = get_or_create_automation_signing_secret(&conn, profile_id).await?;
     let mut fired = 0usize;
-    for (agent_id, name) in targets {
-        let body = serde_json::json!({
-            "profileId": profile_id,
-            "agentId": agent_id,
-            "title": name,
-            "trigger": {
-                "kind": "event",
-                "event": event_name,
-                "data": payload,
-            }
-        });
-        if let Err(e) = signed_worker_request(
-            &worker_url,
-            "/trigger",
-            reqwest::Method::POST,
-            &signing_secret,
-            Some(&body),
+    let trigger = serde_json::json!({
+        "kind": "event",
+        "event": event_name,
+        "data": payload,
+    });
+
+    for agent in local_targets {
+        if let Err(e) = crate::commands::agents::local_runner::run_local_automation_now(
+            &conn,
+            profile_id,
+            &agent,
+            trigger.clone(),
         )
         .await
         {
             log::warn!(
-                "[automation] Failed to trigger event '{}' for agent {}: {}",
+                "[automation] Local event '{}' failed for agent {}: {}",
                 event_name,
-                agent_id,
+                agent.id,
                 e
             );
         } else {
             fired += 1;
+        }
+    }
+
+    if !cloud_targets.is_empty() {
+        if let Some(worker_url) = resolve_worker_base_url(state, profile_id).await {
+            let signing_secret = get_or_create_automation_signing_secret(&conn, profile_id).await?;
+            for (agent_id, name) in cloud_targets {
+                let body = serde_json::json!({
+                    "profileId": profile_id,
+                    "agentId": agent_id,
+                    "title": name,
+                    "trigger": trigger,
+                });
+                if let Err(e) = signed_worker_request(
+                    &worker_url,
+                    "/trigger",
+                    reqwest::Method::POST,
+                    &signing_secret,
+                    Some(&body),
+                )
+                .await
+                {
+                    log::warn!(
+                        "[automation] Failed to trigger event '{}' for agent {}: {}",
+                        event_name,
+                        agent_id,
+                        e
+                    );
+                } else {
+                    fired += 1;
+                }
+            }
         }
     }
     Ok(fired)
@@ -932,6 +962,24 @@ pub async fn update_automation(
     crate::commands::agents::tasks::agent_from_row(&row)
 }
 
+pub(crate) fn validate_activation_target_supported(is_published: i64, trigger_type: &str) -> Result<(), String> {
+    if is_published == 0 {
+        if trigger_type == "webhook" {
+            return Err(
+                "Webhook triggers require a deployed Cloudflare Worker. Connect Cloudflare and deploy your Worker first, or switch the trigger to Schedule, App Event, or Manual."
+                    .into(),
+            );
+        }
+        if trigger_type == "inbound_mail" {
+            return Err(
+                "Inbound email triggers require a deployed Cloudflare Worker. Connect Cloudflare and deploy your Worker first, or switch the trigger to Schedule or Manual."
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn activate_automation(
     id: String,
@@ -985,8 +1033,13 @@ pub async fn activate_automation(
 
         let now = chrono::Utc::now().timestamp();
         let worker_url = resolve_worker_base_url(state.inner(), &profile_id).await;
-        let is_pub: i64 = if publish_cloud.unwrap_or(true) && mode != "cli" { 1 } else { 0 };
-        let runner = if is_pub == 1 && worker_url.is_some() { "cloud" } else { "local" };
+        let is_pub: i64 = if publish_cloud.unwrap_or(true) && mode != "cli" && worker_url.is_some() {
+            1
+        } else {
+            0
+        };
+        validate_activation_target_supported(is_pub, &trigger_type)?;
+        let runner = if is_pub == 1 { "cloud" } else { "local" };
         let next_cfg = merge_trigger_config_activation(&trigger_cfg, now, runner);
 
         let next_run_at: Option<i64> = if trigger_type == "cron" {
@@ -1100,45 +1153,55 @@ pub async fn trigger_automation_run(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn
-        .query(
-            "SELECT name, mode FROM agents WHERE id = ?1 AND profile_id = ?2 AND COALESCE(is_bot, 0) = 0 AND is_archived = 0 LIMIT 1",
-            crate::turso_params![agent_id.clone(), profile_id.clone()],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    let row = rows
-        .next()
-        .await
-        .map_err(|e| e.to_string())?
+    let agent = crate::commands::agents::bots::resolve_agent_or_bot_by_id(&conn, &profile_id, &agent_id)
+        .await?
+        .filter(|a| !a.is_bot)
         .ok_or_else(|| "Automation not found".to_string())?;
 
-    let name: String = row.get(0).unwrap_or_else(|_| "Automation".into());
-    let mode: String = row.get::<Option<String>>(1).unwrap_or(None).unwrap_or_else(|| "chat".into());
-    if mode == "cli" {
+    if agent.mode == "cli" {
         return Err("CLI agents cannot run in Cloudflare Workers".into());
     }
 
-    let worker_url = resolve_worker_base_url(state.inner(), &profile_id)
+    let trigger = trigger_payload.unwrap_or_else(|| serde_json::json!({ "kind": "manual" }));
+    let worker_url = if agent.is_published {
+        resolve_worker_base_url(state.inner(), &profile_id).await
+    } else {
+        None
+    };
+
+    if let Some(w_url) = worker_url {
+        let signing_secret = get_or_create_automation_signing_secret(&conn, &profile_id).await?;
+        let body = serde_json::json!({
+            "profileId": profile_id,
+            "agentId": agent_id,
+            "title": agent.name,
+            "trigger": trigger,
+        });
+
+        signed_worker_request(
+            &w_url,
+            "/trigger",
+            reqwest::Method::POST,
+            &signing_secret,
+            Some(&body),
+        )
         .await
-        .ok_or_else(|| "No deployed Worker found. Deploy your Automation Worker first.".to_string())?;
-    let signing_secret = get_or_create_automation_signing_secret(&conn, &profile_id).await?;
-
-    let body = serde_json::json!({
-        "profileId": profile_id,
-        "agentId": agent_id,
-        "title": name,
-        "trigger": trigger_payload.unwrap_or_else(|| serde_json::json!({ "kind": "manual" })),
-    });
-
-    signed_worker_request(
-        &worker_url,
-        "/trigger",
-        reqwest::Method::POST,
-        &signing_secret,
-        Some(&body),
-    )
-    .await
+    } else {
+        let (task_id, status, logs) = crate::commands::agents::local_runner::run_local_automation_now(
+            &conn,
+            &profile_id,
+            &agent,
+            trigger,
+        )
+        .await?;
+        Ok(serde_json::json!({
+            "ok": status != "failed",
+            "runner": "local",
+            "taskId": task_id,
+            "status": status,
+            "logs": logs,
+        }))
+    }
 }
 
 #[tauri::command]

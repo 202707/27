@@ -536,6 +536,7 @@ export default component$(() => {
     }
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
     const pid = track(() => appCtx.activeProfileId.value);
     if (!pid) return;
@@ -687,7 +688,7 @@ export default component$(() => {
     try {
       const res = await triggerAutomationRun(row.id, { kind: "manual", source: "ui_test" });
       bannerMsg.value = {
-        text: `Test run started (${res.instanceId || "queued"}).`,
+        text: `Test run started (${res.instanceId || res.taskId || "queued"}).`,
       };
       await openRuns$(row);
       await loadAll$();
@@ -1090,7 +1091,7 @@ export default component$(() => {
                         {row.is_active === 1
                           ? row.is_published
                             ? "Active · Cloud Published"
-                            : "Active · App Only"
+                            : "Runs only while the app is open"
                           : "Paused"}
                       </span>
                       {row.is_active === 0 && !cfg.activated_at && !isAutoPaused && row.mode !== "cli" && (
@@ -1139,7 +1140,7 @@ export default component$(() => {
                     <button
                       class="auto-sm-btn"
                       type="button"
-                      disabled={!workerDeployed || row.mode === "cli" || testingId.value === row.id}
+                      disabled={row.mode === "cli" || testingId.value === row.id}
                       onClick$={() => handleTestRun$(row)}
                     >
                       {testingId.value === row.id ? (
@@ -1188,6 +1189,7 @@ export default component$(() => {
         open={activateModalOpen}
         automation={activatingRow}
         profileTimezone={profileTz}
+        workerDeployed={workerDeployed}
         activating={activatingBusy}
         onConfirm$={confirmActivate$}
       />

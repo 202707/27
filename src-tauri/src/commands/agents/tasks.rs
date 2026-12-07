@@ -326,6 +326,12 @@ pub(crate) async fn ensure_agents_bot_schema(conn: &crate::db::turso::TursoConn)
             }
         }
     }
+    let _ = conn
+        .execute(
+            crate::db::schema::agents::AGENT_TASKS_IDX_IDEM_SQL,
+            crate::turso_params![],
+        )
+        .await;
 }
 
 #[tauri::command]
@@ -984,6 +990,17 @@ pub async fn resolve_agent_approval(
                 Some("automation") | Some("automation_approval")
             );
             if is_automation_approval {
+                if let Some(local_res) = crate::commands::agents::local_runner::resolve_local_flow_approval(
+                    &conn,
+                    &profile_id,
+                    &approval_id,
+                    approve,
+                    reason.clone(),
+                )
+                .await?
+                {
+                    return Ok(local_res);
+                }
                 if let Some(instance_id) = wf_id.filter(|s| !s.trim().is_empty()) {
                     if let Some(worker_res) =
                         crate::commands::agents::automations::notify_worker_approval(
