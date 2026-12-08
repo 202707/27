@@ -3,9 +3,82 @@
 // Shared types, AppState, error handling
 
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, OnceLock};
 use tauri::Manager;
 use tokio::sync::RwLock;
+
+static BOOT_DB_READY: AtomicBool = AtomicBool::new(false);
+static LAST_CATCHUP_TRIGGER_TS: AtomicI64 = AtomicI64::new(0);
+static DOMAIN_BG_TICK_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+/// Runs the CRM/Inbox/Social background tick once across all authorized profiles.
+/// Protected by `DOMAIN_BG_TICK_LOCK.try_lock()` so boot, resume, and interval ticks never overlap.
+pub(crate) async fn tick_domain_background_jobs_if_due(state: &Arc<AppState>) -> bool {
+    let lock = DOMAIN_BG_TICK_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
+    let Ok(_guard) = lock.try_lock() else {
+        return false;
+    };
+    let targets = commands::onboarding::resolve_all_user_profile_dbs(state).await;
+    for (profile_id, db) in targets {
+        if let Ok(conn) = db.conn() {
+            crate::commands::crm_agent::tick_crm_jobs_if_due(&conn, &profile_id).await;
+            crate::commands::inbox::agent::tick_inbox_jobs_if_due(&conn, &profile_id).await;
+            crate::commands::social::agent::tick_social_jobs_if_due(&conn, &profile_id).await;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+pub(crate) fn domain_bg_tick_lock_for_test() -> &'static tokio::sync::Mutex<()> {
+    DOMAIN_BG_TICK_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Non-blocking catch-up trigger used on boot (`min_debounce_secs = 0`) and foreground resume (`15`).
+/// Spawns background tasks and returns immediately so it never blocks UI or window events.
+pub(crate) fn spawn_catchup_tick(
+    app_handle: tauri::AppHandle,
+    state: Arc<AppState>,
+    min_debounce_secs: i64,
+) -> bool {
+    if min_debounce_secs > 0 {
+        let now = chrono::Utc::now().timestamp();
+        let prev = LAST_CATCHUP_TRIGGER_TS.load(Ordering::Acquire);
+        if now - prev < min_debounce_secs {
+            return false;
+        }
+        if LAST_CATCHUP_TRIGGER_TS
+            .compare_exchange(prev, now, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+    } else {
+        LAST_CATCHUP_TRIGGER_TS.store(chrono::Utc::now().timestamp(), Ordering::Release);
+    }
+
+    let domain_state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        tick_domain_background_jobs_if_due(&domain_state).await;
+    });
+
+    tauri::async_runtime::spawn(async move {
+        crate::commands::agents::bots::tick_local_agent_routines_if_due(
+            Some(&app_handle),
+            &state,
+        )
+        .await;
+    });
+    true
+}
+
+pub(crate) fn trigger_catchup_from_command(app: tauri::AppHandle, state: Arc<AppState>) {
+    if !BOOT_DB_READY.load(Ordering::Acquire) {
+        return;
+    }
+    let _ = spawn_catchup_tick(app, state, 15);
+}
 
 pub mod commands;
 pub mod db;
@@ -551,33 +624,30 @@ pub fn run() {
             // Async: connect real DB + run license check + check for updates
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                // 1. Run standard setup FIRST (connect Central DB immediately)
+                // 1. Run standard setup FIRST (connect Central DB & UserDB immediately)
                 match setup_app(app_handle.clone(), state.clone(), central_url, central_token).await {
-                    Ok(_) => log::info!("BusinessKit ready"),
+                    Ok(_) => {
+                        log::info!("BusinessKit ready");
+                        BOOT_DB_READY.store(true, Ordering::Release);
+                        // Phase 2 boot catch-up tick immediately after setup_app connects
+                        let _ = spawn_catchup_tick(app_handle.clone(), state.clone(), 0);
+                    }
                     Err(e) => {
                         let msg = format!("{}", e);
                         log::error!("Setup failed: {}", msg);
                         *state.setup_error.write().await = Some(msg);
+                        BOOT_DB_READY.store(true, Ordering::Release);
                     }
                 }
 
-                // 1b. App-open CRM background scheduler (ticks every 5 minutes while app is open)
+                // 1b. App-open CRM/Inbox/Social background scheduler (ticks every 5 minutes across ALL orgs -> ALL profiles while app is open)
                 let crm_timer_state = state.clone();
                 tauri::async_runtime::spawn(async move {
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
-                    interval.tick().await; // skip immediate tick right at boot
+                    interval.tick().await; // initial catch-up already triggered above after setup_app
                     loop {
                         interval.tick().await;
-                        if let (Ok(profile_id), Ok(db)) = (
-                            crm_timer_state.require_profile().await,
-                            crm_timer_state.require_user_db().await,
-                        ) {
-                            if let Ok(conn) = db.conn() {
-                                crate::commands::crm_agent::tick_crm_jobs_if_due(&conn, &profile_id).await;
-                                crate::commands::inbox::agent::tick_inbox_jobs_if_due(&conn, &profile_id).await;
-                                crate::commands::social::agent::tick_social_jobs_if_due(&conn, &profile_id).await;
-                            }
-                        }
+                        tick_domain_background_jobs_if_due(&crm_timer_state).await;
                     }
                 });
 
@@ -617,7 +687,18 @@ pub fn run() {
             });
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                if BOOT_DB_READY.load(Ordering::Acquire) {
+                    let app = window.app_handle();
+                    if let Some(state) = app.try_state::<Arc<AppState>>() {
+                        let _ = spawn_catchup_tick(app.clone(), state.inner().clone(), 15);
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            commands::window::trigger_foreground_catchup,
             // Window controls
             commands::window::app_minimize_window,
             commands::window::app_toggle_maximize_window,
@@ -1132,6 +1213,31 @@ pub fn run() {
             commands::inbox::inbox_run_rule_now,
             commands::inbox::inbox_list_rule_runs,
             commands::inbox::inbox_extract_proposals_now,
+            commands::inbox::inbox_test_rule_dry_run,
+            commands::inbox::inbox_test_all_rules_dry_run,
+            commands::inbox::inbox_list_rule_executions,
+            commands::inbox::inbox_fix_rule_execution,
+            commands::inbox::inbox_list_subscriptions,
+            commands::inbox::inbox_unsubscribe_sender,
+            commands::inbox::inbox_set_sender_subscription_mode,
+            commands::inbox::inbox_get_cold_blocker_config,
+            commands::inbox::inbox_upsert_cold_blocker_config,
+            commands::inbox::inbox_mark_not_cold,
+            commands::inbox::inbox_get_assistant_profile,
+            commands::inbox::inbox_set_assistant_profile,
+            commands::inbox::inbox_refresh_voice_style_card,
+            commands::inbox::inbox_record_draft_edit,
+            commands::inbox::inbox_list_aging_reminders,
+            commands::inbox::inbox_generate_digest_now,
+            commands::inbox::inbox_auto_file_thread_attachments,
+            commands::inbox::inbox_list_thread_attachments,
+            commands::inbox::inbox_update_draft,
+            commands::inbox::inbox_download_attachment,
+            commands::inbox::inbox_create_attachment_share_link,
+            commands::inbox::inbox_get_analytics,
+            commands::inbox::inbox_generate_meeting_brief,
+            commands::inbox::inbox_list_meeting_briefs,
+            commands::inbox::inbox_get_warmup_status,
             // Domains
             commands::domains::domains_list,
             commands::domains::domains_add,

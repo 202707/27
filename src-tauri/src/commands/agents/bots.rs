@@ -1496,6 +1496,17 @@ pub(crate) async fn claim_due_local_cron_slot(
         .map_err(|e| e.to_string())?;
 
     if rows.next().await.map_err(|e| e.to_string())?.is_none() {
+        // Heal torn write if a prior claimant inserted the slot task and crashed before updating `next_run_at`.
+        if next_run_at.is_some() {
+            let _ = conn
+                .execute(
+                    "UPDATE agents SET next_run_at = ?1, updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3 AND COALESCE(is_published, 0) = 0 \
+                       AND next_run_at = ?4",
+                    crate::turso_params![next_run_at, agent_id.to_string(), profile_id.to_string(), slot_ts],
+                )
+                .await;
+        }
         return Ok(None);
     }
 

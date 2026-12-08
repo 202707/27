@@ -2085,18 +2085,21 @@ pub async fn run_social_triage_internal(
     })
 }
 
-/// 5-minute app-open background tick invoked alongside CRM & Inbox ticks in `lib.rs`.
-pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
-    if !is_social_jobs_enabled(conn, profile_id).await {
-        return;
-    }
+pub(crate) const LATE_POST_APPROVAL_SECS: i64 = 7_200;
 
-    let now = now_ts();
+/// Flushes due Composio scheduled posts, moving any post > 2 hours late into pending approval
+/// instead of publishing stale scheduled content automatically.
+pub(crate) async fn tick_scheduled_composio_social_posts(
+    conn: &TursoConn,
+    profile_id: &str,
+    now: i64,
+) -> (usize, usize) {
+    let mut published = 0usize;
+    let mut moved_to_approval = 0usize;
 
-    // 1. Flush Composio-only scheduled posts due now (Zernio handles its own server-side schedule)
     if let Ok(mut due_rows) = conn
         .query(
-            "SELECT id FROM social_posts
+            "SELECT id, scheduled_for FROM social_posts
              WHERE profile_id = ?1
                AND scheduled_via = 'composio'
                AND LOWER(platform) IN ('instagram', 'twitter', 'x', 'linkedin', 'facebook', 'googlebusiness', 'google_business_profile')
@@ -2110,13 +2113,88 @@ pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
         .await
     {
         while let Ok(Some(r)) = due_rows.next().await {
-            if let Ok(pid) = r.get::<String>(0) {
-                if let Err(e) = publish_social_post_by_id(conn, profile_id, &pid).await {
+            let Ok(pid) = r.get::<String>(0) else {
+                continue;
+            };
+            let scheduled_for = r.get::<i64>(1).unwrap_or(now);
+
+            if now - scheduled_for > LATE_POST_APPROVAL_SECS {
+                if let Ok(mut held) = conn
+                    .query(
+                        "UPDATE social_posts
+                         SET status = 'draft',
+                             approval_status = 'pending',
+                             error = 'late_post_requires_approval: scheduled post was more than 2 hours late — approve to publish now',
+                             updated_at = ?1
+                         WHERE id = ?2 AND profile_id = ?3
+                           AND status = 'scheduled'
+                           AND approval_status IN ('approved', 'auto_sent')
+                           AND scheduled_for IS NOT NULL AND scheduled_for <= ?4
+                         RETURNING platform, content",
+                        turso_params![now, pid.clone(), profile_id.to_string(), now - LATE_POST_APPROVAL_SECS],
+                    )
+                    .await
+                {
+                    if let Ok(Some(hr)) = held.next().await {
+                        moved_to_approval += 1;
+                        let plat = hr.get::<String>(0).unwrap_or_else(|_| "social".into());
+                        let content: String = hr.get::<String>(1).unwrap_or_default().chars().take(120).collect();
+                        let tid = new_id("task");
+                        let idem = format!("late_post:{pid}:{scheduled_for}");
+                        let payload = json!({
+                            "post_id": pid,
+                            "platform": plat,
+                            "scheduled_for": scheduled_for,
+                            "late_by_seconds": now - scheduled_for,
+                            "preview": content,
+                            "reason": "Scheduled social post was more than 2 hours late — approve to publish now"
+                        })
+                        .to_string();
+                        let _ = conn
+                            .execute(
+                                "INSERT OR IGNORE INTO agent_tasks
+                                 (id, agent_id, profile_id, title, input, status, task_type, source_id, idempotency_key, is_read, created_at, updated_at)
+                                 VALUES (?1, 'social', ?2, ?3, ?4, 'awaiting_approval', 'social_post_approval', ?5, ?6, 0, ?7, ?7)",
+                                turso_params![
+                                    tid,
+                                    profile_id.to_string(),
+                                    format!("Approve late {plat} post"),
+                                    payload,
+                                    pid,
+                                    idem,
+                                    now
+                                ],
+                            )
+                            .await;
+                    }
+                }
+                continue;
+            }
+
+            match publish_social_post_by_id(conn, profile_id, &pid).await {
+                Ok(_) => {
+                    published += 1;
+                }
+                Err(e) => {
                     log::warn!("[social_agent] Composio local schedule flush failed for {}: {}", pid, e);
                 }
             }
         }
     }
+
+    (published, moved_to_approval)
+}
+
+/// 5-minute app-open background tick invoked alongside CRM & Inbox ticks in `lib.rs`.
+pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
+    if !is_social_jobs_enabled(conn, profile_id).await {
+        return;
+    }
+
+    let now = now_ts();
+
+    // 1. Flush Composio-only scheduled posts due now (Zernio handles its own server-side schedule)
+    let _ = tick_scheduled_composio_social_posts(conn, profile_id, now).await;
 
     // 2. Proactive inbox triage + capped AI reply drafts (CAS lease prevents multi-device overlap)
     if crate::commands::crm_agent::try_claim_interval_lease(

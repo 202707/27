@@ -23,6 +23,14 @@ import {
 import { useNavigate, useLocation } from "@builder.io/qwik-city";
 import { AppContext, type AppContextState } from "~/lib/app-context";
 import {
+  type AppColorThemeId,
+  COLOR_THEME_STORAGE_KEY,
+  MODE_THEME_STORAGE_KEY,
+  applyAppColorTheme,
+  applyAppThemeMode,
+  normalizeAppColorTheme,
+} from "~/lib/app-themes";
+import {
   type OpenAppTab,
   detectDesktopEnvironment,
   findCatalogAppForPath,
@@ -99,6 +107,7 @@ const ROUTE_LABELS: Record<string, string> = {
   "/dashboard/shop/restaurant": "Restaurant",
   "/dashboard/shop/stays": "Hotel / Stays",
   "/dashboard/settings": "Settings",
+  "/dashboard/settings/themes": "Themes",
   "/dashboard/settings/profile": "Profile Settings",
   "/dashboard/settings/status": "UserDB Status",
 };
@@ -123,6 +132,7 @@ export default component$(() => {
   const installedApps = useSignal<string[] | null>(null);
   const pendingInvites = useSignal<any[]>([]);
   const theme = useSignal<"light" | "dark">("light");
+  const colorTheme = useSignal<AppColorThemeId>("default");
   const loading = useSignal(true);
   const viewMode = useSignal<"grid" | "list">("list");
   const sidebarMode = useSignal<"expanded" | "collapsed" | "hidden">("expanded");
@@ -203,7 +213,7 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics, openAppTabs, activeAppTabId, appTabsRevealNonce, appTabsBarVisible,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, colorTheme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics, openAppTabs, activeAppTabId, appTabsRevealNonce, appTabsBarVisible,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -262,13 +272,29 @@ export default component$(() => {
   // Apply saved theme on mount + register fullscreen keyboard shortcut
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
-    const saved = localStorage.getItem("bk-theme") as "light" | "dark" | null;
+    const saved = localStorage.getItem(MODE_THEME_STORAGE_KEY) as "light" | "dark" | null;
     const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches
       ? "dark"
       : "light";
     const t = saved ?? preferred;
     theme.value = t;
-    document.documentElement.setAttribute("data-theme", t);
+    applyAppThemeMode(t);
+
+    const savedColor = normalizeAppColorTheme(localStorage.getItem(COLOR_THEME_STORAGE_KEY));
+    colorTheme.value = savedColor;
+    applyAppColorTheme(savedColor);
+
+    const onStorageSync = (ev: StorageEvent) => {
+      if (ev.key === MODE_THEME_STORAGE_KEY && (ev.newValue === "light" || ev.newValue === "dark")) {
+        theme.value = ev.newValue;
+        applyAppThemeMode(ev.newValue);
+      } else if (ev.key === COLOR_THEME_STORAGE_KEY) {
+        const nextColor = normalizeAppColorTheme(ev.newValue);
+        colorTheme.value = nextColor;
+        applyAppColorTheme(nextColor);
+      }
+    };
+    window.addEventListener("storage", onStorageSync);
 
     // ── Fullscreen shortcut: Cmd+Ctrl+F (macOS standard) ───────────────────
     // Uses toggleFullscreen IPC which calls set_simple_fullscreen on macOS
@@ -375,6 +401,7 @@ export default component$(() => {
     return () => {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("storage", onStorageSync);
       for (const fn of unlistenUndo) fn();
     };
   });
@@ -525,9 +552,18 @@ export default component$(() => {
 
     document.addEventListener("input", markEdited, true);
     document.addEventListener("change", markEdited, true);
+
+    const onVisibilityResume = () => {
+      if (document.visibilityState === "visible") {
+        invoke("trigger_foreground_catchup").catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityResume);
+
     cleanup(() => {
       document.removeEventListener("input", markEdited, true);
       document.removeEventListener("change", markEdited, true);
+      document.removeEventListener("visibilitychange", onVisibilityResume);
     });
   });
 

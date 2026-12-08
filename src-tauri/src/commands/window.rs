@@ -6,6 +6,16 @@
 
 use tauri::WebviewWindow;
 
+/// Triggers a non-blocking, debounced foreground catch-up tick (called on WebView visibility resume).
+#[tauri::command]
+pub async fn trigger_foreground_catchup(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
+) -> Result<(), String> {
+    crate::trigger_catchup_from_command(app, state.inner().clone());
+    Ok(())
+}
+
 /// Toggle fullscreen in a platform-appropriate way.
 #[tauri::command]
 pub async fn toggle_fullscreen(#[allow(unused_variables)] window: WebviewWindow) -> Result<(), String> {

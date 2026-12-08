@@ -439,6 +439,27 @@ fn describe_filter_step(step: &Value) -> String {
 
 const STALE_RUNNING_SECS: i64 = 600;
 const TASK_HEARTBEAT_INTERVAL_SECS: u64 = 60;
+pub(crate) const LATE_ACTION_APPROVAL_SECS: i64 = 7_200;
+
+fn late_send_approval_reason(canonical_action: &str, scope: &TemplateScope, now: i64) -> Option<String> {
+    if !is_send_class_action(canonical_action) {
+        return None;
+    }
+    let scheduled_ts = scope
+        .trigger
+        .get("scheduledResumeAt")
+        .or_else(|| scope.trigger.get("slotTs"))
+        .or_else(|| scope.trigger.get("scheduledAt"))
+        .and_then(Value::as_i64)?;
+    let late_secs = now - scheduled_ts;
+    if late_secs > LATE_ACTION_APPROVAL_SECS {
+        Some(format!(
+            "Send/post is more than 2 hours late ({late_secs}s late) — approve {canonical_action}"
+        ))
+    } else {
+        None
+    }
+}
 
 /// Keeps `agent_tasks.updated_at` fresh while a task is actively running so
 /// `expire_stale_local_running_tasks` never expires live runs exceeding 600s.
@@ -925,34 +946,45 @@ fn execute_step_slice<'a>(
                         .or_insert_with(|| json!(format!("local-{task_id}-{step_name}")));
                 }
 
-                if requires_approval_before_action(
+                let late_reason = late_send_approval_reason(
                     &canonical,
-                    &resolved_args,
-                    &agent.approval_mode,
-                    trigger_config,
-                    gated_immediately_before,
-                ) {
+                    scope,
+                    chrono::Utc::now().timestamp(),
+                );
+                if late_reason.is_some()
+                    || requires_approval_before_action(
+                        &canonical,
+                        &resolved_args,
+                        &agent.approval_mode,
+                        trigger_config,
+                        gated_immediately_before,
+                    )
+                {
                     let label = s
                         .get("name")
                         .or_else(|| s.get("label"))
                         .and_then(Value::as_str)
                         .unwrap_or(&canonical);
+                    let gate_reason = late_reason
+                        .clone()
+                        .unwrap_or_else(|| format!("Approve {label}"));
                     let resume_payload = json!({
                         "kind": "local_flow_resume",
+                        "lateSend": late_reason.is_some(),
                         "pendingAction": {
                             "stepId": step_id,
                             "stepName": step_name,
                             "action": canonical,
                             "args": resolved_args,
                         },
-                        "reason": format!("Approve {label}"),
+                        "reason": gate_reason,
                         "gatedImmediatelyBefore": false,
                         "scope": scope,
                         "remainingSteps": remaining,
                     });
                     pause_for_approval(conn, profile_id, task_id, logs, &resume_payload).await?;
                     metrics.halted_status = Some("awaiting_approval");
-                    metrics.halted_reason = Some(format!("Approve {label}"));
+                    metrics.halted_reason = Some(gate_reason);
                     return Ok(());
                 }
 
@@ -1618,6 +1650,11 @@ pub async fn tick_due_delayed_local_tasks(conn: &TursoConn, profile_id: &str) ->
             input_val.get("scope").cloned().unwrap_or_else(|| json!({})),
         )
         .unwrap_or_else(|_| TemplateScope::new(json!({})));
+        if let Some(resume_at) = input_val.get("resumeAt").and_then(Value::as_i64) {
+            if let Some(obj) = scope.trigger.as_object_mut() {
+                obj.insert("scheduledResumeAt".to_string(), json!(resume_at));
+            }
+        }
         let remaining: Vec<Value> = input_val
             .get("remainingSteps")
             .and_then(Value::as_array)
@@ -2702,6 +2739,227 @@ mod tests {
             run_phase1_verification_suite(&t_url, &t_tok, "turso_dev_sqld").await;
         } else {
             panic!("Real Turso server (turso dev or TURSO_TEST_DATABASE_URL) is required for Phase 1 verification");
+        }
+    }
+
+    async fn run_phase2_verification_suite(url: &str, token: &str, label: &str) {
+        let user_db = UserDb::connect(url, token).await.unwrap();
+        provision_user_database(&user_db).await.unwrap();
+        let conn = user_db.conn().unwrap();
+        ensure_agents_bot_schema(&conn).await;
+        for stmt in crate::db::schema::inbox::INBOX_SCHEMA {
+            let _ = conn.execute(*stmt, crate::turso_params![]).await;
+        }
+        for stmt in crate::db::schema::social::SCHEMA_SQL {
+            let _ = conn.execute(*stmt, crate::turso_params![]).await;
+        }
+
+        let pid = format!("prof_p2_{label}");
+        let now = chrono::Utc::now().timestamp();
+        conn.execute(
+            "INSERT OR IGNORE INTO profiles (id, user_id, slug, title) VALUES (?1, 'usr_p2', ?1, ?1)",
+            crate::turso_params![pid.clone()],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (id, profile_id, timezone) VALUES (?1, ?2, 'UTC')",
+            crate::turso_params![format!("set_{pid}"), pid.clone()],
+        )
+        .await
+        .unwrap();
+
+        // 1. Non-overlapping ticks guarantee: holding DOMAIN_BG_TICK_LOCK skips overlapping tick immediately
+        {
+            let _held = crate::domain_bg_tick_lock_for_test().lock().await;
+            let empty_state = Arc::new(crate::AppState::new_empty());
+            let ran = crate::tick_domain_background_jobs_if_due(&empty_state).await;
+            assert!(!ran, "[{label}] Overlapping boot/resume/interval tick must return false without blocking");
+        }
+
+        // 2. Several missed slots of one routine (e.g. 12 missed 15-min slots = 3 hours) run ONCE & advance next_run_at > now
+        let missed_slot = now - 10_800;
+        let missed_steps = json!([
+            { "id": "catchup_task", "type": "action", "action": "crm.create_task", "args": { "title": "Missed catchup task" } }
+        ]);
+        conn.execute(
+            "INSERT INTO agents (id, profile_id, name, role, domain, mode, provider, model, approval_mode, \
+             flow_steps, trigger_type, schedule_cron, schedule_tz, next_run_at, is_active, is_published, is_archived, is_bot) \
+             VALUES ('auto_missed', ?1, 'Missed Slots Catchup', 'Automation', 'crm', 'chat', 'openrouter', 'gpt-4o', 'ask', \
+                     ?2, 'cron', '*/15 * * * *', 'UTC', ?3, 1, 0, 0, 0)",
+            crate::turso_params![pid.clone(), missed_steps.to_string(), missed_slot],
+        )
+        .await
+        .unwrap();
+
+        let empty_state = Arc::new(crate::AppState::new_empty());
+        let mut total_claims = 0usize;
+        for _ in 0..3 {
+            let mut due_q = conn
+                .query(
+                    &format!(
+                        "SELECT {AGENT_SELECT_COLS} FROM agents \
+                         WHERE id = 'auto_missed' AND profile_id = ?1 AND next_run_at IS NOT NULL AND next_run_at <= ?2"
+                    ),
+                    crate::turso_params![pid.clone(), now],
+                )
+                .await
+                .unwrap();
+            if let Some(r) = due_q.next().await.unwrap() {
+                let ag = agent_from_row(&r).unwrap();
+                let s_ts = ag.next_run_at.unwrap();
+                let next_future = crate::commands::agents::automations::compute_next_cron_run(
+                    &empty_state, &conn, &pid, "*/15 * * * *", "UTC", now.max(s_ts),
+                )
+                .await;
+                assert!(next_future.unwrap_or(0) > now);
+                if let Some(tid) = crate::commands::agents::bots::claim_due_local_cron_slot(
+                    &conn, &pid, &ag.id, s_ts, "Missed Slots Catchup", "Catchup", next_future,
+                )
+                .await
+                .unwrap()
+                {
+                    total_claims += 1;
+                    let (st, _) = run_claimed_local_automation_task(
+                        &conn, &pid, &ag, &tid, json!({ "kind": "cron", "slotTs": s_ts }),
+                    )
+                    .await
+                    .unwrap();
+                    assert_eq!(st, "completed");
+                }
+            }
+        }
+        assert_eq!(total_claims, 1, "[{label}] Multiple missed slots must collapse into 1 catch-up run");
+
+        // 3. Scheduled Inbox email > 2 hours late goes to approval (never auto-sends)
+        conn.execute(
+            "INSERT INTO inbox_mailboxes \
+             (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, send_provider, daily_send_cap, is_active, created_at, updated_at) \
+             VALUES ('mb_p2', ?1, 'hosted', 'general', 'draft', 'open', 'open', 'owner@acme.test', 'cf_email', 50, 1, ?2, ?2)",
+            crate::turso_params![pid.clone(), now],
+        )
+        .await
+        .unwrap();
+        let late_email_ts = now - 7_500;
+        conn.execute(
+            "INSERT INTO inbox_messages \
+             (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, send_after, send_error, screen_status, received_at, created_at, updated_at) \
+             VALUES ('msg_late_2h', ?1, 'mb_p2', 'mb_p2', 'msg_late_2h', 'out', 'human', 'owner@acme.test', '[\"vip@acme.test\"]', 'Late Promo', 'Hello', 'ready', 'scheduled', ?2, NULL, 'clean', ?2, ?2, ?2)",
+            crate::turso_params![pid.clone(), late_email_ts],
+        )
+        .await
+        .unwrap();
+        let sent_late = crate::commands::inbox::provider::inbox_flush_scheduled_internal(&conn, &pid).await.unwrap();
+        assert_eq!(sent_late, 0, "[{label}] Email > 2h late must NOT send automatically");
+
+        // 4. Scheduled Social post > 2 hours late goes to approval (never auto-publishes)
+        let late_post_ts = now - 8_000;
+        conn.execute(
+            "INSERT INTO social_posts \
+             (id, profile_id, account_id, platform, content, status, approval_status, scheduled_via, scheduled_for, created_at, updated_at) \
+             VALUES ('sp_late_2h', ?1, 'acc_tw', 'twitter', 'Late promo tweet', 'scheduled', 'auto_sent', 'composio', ?2, ?2, ?2)",
+            crate::turso_params![pid.clone(), late_post_ts],
+        )
+        .await
+        .unwrap();
+        let (pub_cnt, appr_cnt) = crate::commands::social::agent::tick_scheduled_composio_social_posts(&conn, &pid, now).await;
+        assert_eq!((pub_cnt, appr_cnt), (0, 1), "[{label}] Social post > 2h late must move to approval");
+
+        // 5. Delayed automation > 2 hours late with send-class step goes to approval even when approval_mode='auto'
+        conn.execute(
+            "INSERT INTO agents (id, profile_id, name, role, domain, mode, provider, model, approval_mode, \
+             trigger_type, is_active, is_published, is_archived, is_bot) \
+             VALUES ('auto_late_delay', ?1, 'Late Delayed Auto', 'Automation', 'fin', 'chat', 'openrouter', 'gpt-4o', 'auto', \
+                     'event', 1, 0, 0, 0)",
+            crate::turso_params![pid.clone()],
+        )
+        .await
+        .unwrap();
+        let late_delay_input = json!({
+            "kind": "local_flow_delay",
+            "delayStepId": "d1",
+            "resumeAt": now - 7_500,
+            "gatedImmediatelyBefore": false,
+            "scope": { "trigger": { "kind": "event" }, "steps": {} },
+            "remainingSteps": [
+                { "id": "s_late", "type": "action", "action": "invoice_send", "args": { "invoice_id": "inv_late_1" } }
+            ]
+        });
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, workflow_instance_id, title, input, output, status, task_type, next_run_at, created_at, updated_at) \
+             VALUES ('task_late_delay', 'auto_late_delay', ?1, 'local-late-delay', 'Late Delay Run', ?2, '[]', 'delayed', 'automation', ?3, ?3, ?3)",
+            crate::turso_params![pid.clone(), late_delay_input.to_string(), now - 7_500],
+        )
+        .await
+        .unwrap();
+        assert_eq!(tick_due_delayed_local_tasks(&conn, &pid).await, 1);
+
+        let mut ld_q = conn
+            .query("SELECT status, task_type, input FROM agent_tasks WHERE id = 'task_late_delay'", crate::turso_params![])
+            .await
+            .unwrap();
+        let ld_row = ld_q.next().await.unwrap().unwrap();
+        assert_eq!(ld_row.get::<String>(0).unwrap(), "awaiting_approval");
+        assert_eq!(ld_row.get::<String>(1).unwrap(), "automation_approval");
+        let ld_in: Value = serde_json::from_str(&ld_row.get::<String>(2).unwrap()).unwrap();
+        assert_eq!(ld_in["lateSend"], json!(true));
+
+        // Print rows for verification audit
+        println!("=== [{label}] Phase 2 agents rows ===");
+        let mut ag_q = conn
+            .query("SELECT id, next_run_at FROM agents WHERE profile_id = ?1 ORDER BY id", crate::turso_params![pid.clone()])
+            .await
+            .unwrap();
+        while let Some(r) = ag_q.next().await.unwrap() {
+            println!("agent id={} next_run_at={:?} (now={})", r.get::<String>(0).unwrap(), r.get::<Option<i64>>(1).unwrap(), now);
+        }
+
+        println!("=== [{label}] Phase 2 inbox_messages rows ===");
+        let mut im_q = conn
+            .query("SELECT id, send_status, send_error FROM inbox_messages WHERE profile_id = ?1 ORDER BY id", crate::turso_params![pid.clone()])
+            .await
+            .unwrap();
+        while let Some(r) = im_q.next().await.unwrap() {
+            println!("inbox_msg id={} send_status={:?} send_error={:?}", r.get::<String>(0).unwrap(), r.get::<Option<String>>(1).unwrap(), r.get::<Option<String>>(2).unwrap());
+        }
+
+        println!("=== [{label}] Phase 2 social_posts rows ===");
+        let mut sp_q = conn
+            .query("SELECT id, status, approval_status, error FROM social_posts WHERE profile_id = ?1 ORDER BY id", crate::turso_params![pid.clone()])
+            .await
+            .unwrap();
+        while let Some(r) = sp_q.next().await.unwrap() {
+            println!("social_post id={} status={} approval_status={} error={:?}", r.get::<String>(0).unwrap(), r.get::<String>(1).unwrap(), r.get::<String>(2).unwrap(), r.get::<Option<String>>(3).unwrap());
+        }
+
+        println!("=== [{label}] Phase 2 agent_tasks rows ===");
+        let mut t_q = conn
+            .query("SELECT id, agent_id, status, task_type, idempotency_key FROM agent_tasks WHERE profile_id = ?1 ORDER BY id", crate::turso_params![pid.clone()])
+            .await
+            .unwrap();
+        while let Some(r) = t_q.next().await.unwrap() {
+            println!("task id={} agent={} status={} type={:?} idem={:?}", r.get::<String>(0).unwrap(), r.get::<String>(1).unwrap(), r.get::<String>(2).unwrap(), r.get::<Option<String>>(3).unwrap(), r.get::<Option<String>>(4).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn test_phase2_verification_sqlite_and_real_turso() {
+        let srv = start_sqlite_pipeline_server();
+        run_phase2_verification_suite(&format!("http://127.0.0.1:{}", srv.port), "test", "sqlite").await;
+
+        if let (Ok(u), Ok(t)) = (
+            std::env::var("TURSO_TEST_DATABASE_URL"),
+            std::env::var("TURSO_TEST_AUTH_TOKEN"),
+        ) {
+            if !u.trim().is_empty() {
+                run_phase2_verification_suite(u.trim(), t.trim(), "turso_remote").await;
+                return;
+            }
+        }
+        if let Some((t_url, t_tok, _turso_guard)) = start_local_turso_dev_server().await {
+            run_phase2_verification_suite(&t_url, &t_tok, "turso_dev_sqld").await;
+        } else {
+            panic!("Real Turso server (turso dev or TURSO_TEST_DATABASE_URL) is required for Phase 2 verification");
         }
     }
 }

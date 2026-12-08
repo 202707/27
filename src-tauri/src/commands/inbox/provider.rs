@@ -5989,6 +5989,7 @@ pub async fn inbox_flush_scheduled(
 }
 
 pub(crate) const STALE_SENDING_SECS: i64 = 600;
+pub(crate) const LATE_SEND_APPROVAL_SECS: i64 = 7_200;
 
 /// Recovers any outbound message left stuck in `send_status = 'sending'` (including interrupted
 /// `__dispatching:%` active claims) older than `stale_before_ts` by marking it `'failed'`.
@@ -6045,14 +6046,10 @@ pub(crate) async fn inbox_flush_scheduled_internal(
     recover_stale_sending_messages(conn, profile_id).await;
     let now = Utc::now().timestamp();
 
-    // Collect IDs of due scheduled messages (LIMIT 20 per tick)
+    // Collect IDs + send_after of due scheduled messages (LIMIT 20 per tick)
     let mut rows = conn
         .query(
-            "SELECT m.id, mb.id, mb.kind, mb.address, mb.display_name, mb.connection_id, \
-                    mb.send_provider, mb.send_connection_id, mb.purpose, mb.agent_access, \
-                    mb.inbound_policy, mb.outbound_policy, mb.daily_send_cap, mb.is_active, \
-                    mb.user_id, mb.staff_id, mb.updated_by, mb.forward_to_mailbox_id, \
-                    mb.sync_cursor, mb.created_at, mb.updated_at \
+            "SELECT m.id, m.send_after \
              FROM inbox_messages m \
              JOIN inbox_mailboxes mb ON mb.id = m.mailbox_id \
              WHERE m.profile_id = ? AND m.send_status = 'scheduled' \
@@ -6064,16 +6061,65 @@ pub(crate) async fn inbox_flush_scheduled_internal(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut due_ids: Vec<String> = Vec::new();
+    let mut due_items: Vec<(String, i64)> = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         let msg_id = row.get::<String>(0).unwrap_or_default();
+        let send_after = row.get::<i64>(1).unwrap_or(now);
         if !msg_id.is_empty() {
-            due_ids.push(msg_id);
+            due_items.push((msg_id, send_after));
         }
     }
 
     let mut sent_count: i64 = 0;
-    for id in &due_ids {
+    for (id, send_after) in &due_items {
+        // Phase 2: any scheduled email > 2 hours (7200s) late goes to approval instead of auto-sending.
+        if now - *send_after > LATE_SEND_APPROVAL_SECS {
+            let mut held = conn
+                .query(
+                    "UPDATE inbox_messages \
+                     SET send_status = 'draft', \
+                         send_error = 'late_send_requires_approval: scheduled send was more than 2 hours late', \
+                         updated_at = ?1 \
+                     WHERE id = ?2 AND profile_id = ?3 \
+                       AND send_status = 'scheduled' \
+                       AND send_after IS NOT NULL AND send_after <= ?4 \
+                     RETURNING mailbox_id, to_addrs, subject",
+                    turso_params![now, id.clone(), profile_id.to_string(), now - LATE_SEND_APPROVAL_SECS],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Ok(Some(hr)) = held.next().await {
+                let mb_id = hr.get::<String>(0).unwrap_or_default();
+                let to_addrs = hr.get::<String>(1).unwrap_or_else(|_| "[]".into());
+                let subj = hr.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default();
+                let task_id = format!("task_{}", &uuid::Uuid::new_v4().to_string().replace('-', "")[..16]);
+                let idem = format!("late_send:{id}:{send_after}");
+                let title = if subj.trim().is_empty() {
+                    format!("Approve late email {id}")
+                } else {
+                    format!("Approve late email: {subj}")
+                };
+                let payload = serde_json::json!({
+                    "message_id": id,
+                    "mailbox_id": mb_id,
+                    "to_addrs": to_addrs,
+                    "subject": subj,
+                    "lateBySeconds": now - *send_after,
+                    "reason": "Scheduled email was more than 2 hours late — approve to send now"
+                })
+                .to_string();
+                let _ = conn
+                    .execute(
+                        "INSERT OR IGNORE INTO agent_tasks \
+                         (id, agent_id, profile_id, title, input, status, task_type, source_id, idempotency_key, is_read, created_at, updated_at) \
+                         VALUES (?1, 'inbox', ?2, ?3, ?4, 'awaiting_approval', 'inbox_propose_send', ?5, ?6, 0, ?7, ?7)",
+                        turso_params![task_id, profile_id.to_string(), title, payload, id.clone(), idem, now],
+                    )
+                    .await;
+            }
+            continue;
+        }
+
         // Re-check all outbound gates BEFORE promoting to 'sending'
         let gate_res: Result<(), String> = async {
             let mut m_rows = conn
