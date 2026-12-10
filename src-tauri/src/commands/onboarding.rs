@@ -109,13 +109,92 @@ fn parse_table_meta(stmt: &str) -> Option<(&str, &str)> {
         return None;
     }
     let paren_idx = s.find('(')?;
-    let end_paren = s.rfind(')')?;
-    if paren_idx >= end_paren {
-        return None;
-    }
     let before_paren = &s[..paren_idx];
     let tokens: Vec<&str> = before_paren.split_whitespace().collect();
     let name_part = tokens.last()?.trim_matches('"').trim_matches('`');
+
+    // Find the matching closing ')' for the opening '(' outside strings and SQL comments.
+    let bytes = s.as_bytes();
+    let mut i = paren_idx;
+    let mut depth: usize = 0;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut in_line_comment = false;
+    let mut in_block_comment = false;
+    let mut end_paren_opt = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_line_comment {
+            if b == b'\n' {
+                in_line_comment = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_block_comment {
+            if b == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                in_block_comment = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if in_single {
+            if b == b'\'' {
+                if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                    i += 2;
+                    continue;
+                }
+                in_single = false;
+            } else if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if in_double {
+            if b == b'"' {
+                in_double = false;
+            } else if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
+            in_line_comment = true;
+            i += 2;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            in_block_comment = true;
+            i += 2;
+            continue;
+        }
+        match b {
+            b'\'' => in_single = true,
+            b'"' => in_double = true,
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    end_paren_opt = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let end_paren = end_paren_opt.or_else(|| s.rfind(')'))?;
+    if paren_idx >= end_paren {
+        return None;
+    }
     let body = &s[paren_idx + 1..end_paren];
     Some((name_part, body))
 }
@@ -147,69 +226,159 @@ fn parse_view_name(stmt: &str) -> Option<String> {
     Some(tokens[i].trim_matches('"').trim_matches('`').to_string())
 }
 
-#[tauri::command]
-pub async fn get_userdb_status(
-    state: State<'_, Arc<AppState>>,
-    force: Option<bool>,
-) -> Result<serde_json::Value, String> {
-    use serde_json::json;
-    const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300); // 5 min
+fn parse_expected_table_columns(body: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut paren_depth: usize = 0;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut in_line_comment = false;
+    let mut in_block_comment = false;
 
-    let profile_id = state
-        .active_profile_id
-        .read()
-        .await
-        .clone()
-        .ok_or("No active profile selected")?;
+    let mut chars = body.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_line_comment {
+            if ch == '\n' {
+                in_line_comment = false;
+                current.push(' ');
+            }
+            continue;
+        }
+        if in_block_comment {
+            if ch == '*' && chars.peek() == Some(&'/') {
+                chars.next();
+                in_block_comment = false;
+                current.push(' ');
+            }
+            continue;
+        }
+        if in_single {
+            current.push(ch);
+            if ch == '\'' {
+                if chars.peek() == Some(&'\'') {
+                    if let Some(next_ch) = chars.next() {
+                        current.push(next_ch);
+                    }
+                } else {
+                    in_single = false;
+                }
+            } else if ch == '\\' {
+                if let Some(esc) = chars.next() {
+                    current.push(esc);
+                }
+            }
+            continue;
+        }
+        if in_double {
+            current.push(ch);
+            if ch == '"' {
+                in_double = false;
+            } else if ch == '\\' {
+                if let Some(esc) = chars.next() {
+                    current.push(esc);
+                }
+            }
+            continue;
+        }
 
-    // ── Cache read (instant) ──────────────────────────────────────────────────
-    if !force.unwrap_or(false) {
-        let cache = state.schema_cache.read().await;
-        if let Some((data, inserted_at)) = cache.get(&profile_id) {
-            if inserted_at.elapsed() < CACHE_TTL {
-                return Ok(data.clone());
+        if ch == '-' && chars.peek() == Some(&'-') {
+            chars.next();
+            in_line_comment = true;
+            continue;
+        }
+        if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            in_block_comment = true;
+            continue;
+        }
+
+        match ch {
+            '\'' => {
+                in_single = true;
+                current.push(ch);
+            }
+            '"' => {
+                in_double = true;
+                current.push(ch);
+            }
+            '(' => {
+                paren_depth += 1;
+                current.push(ch);
+            }
+            ')' => {
+                paren_depth = paren_depth.saturating_sub(1);
+                current.push(ch);
+            }
+            ',' if paren_depth == 0 => {
+                parts.push(std::mem::take(&mut current));
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.trim().is_empty() {
+        parts.push(current);
+    }
+
+    let mut cols = Vec::new();
+    for raw in parts {
+        let p = raw.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let upper = p.to_uppercase();
+        if upper.starts_with("PRIMARY KEY")
+            || upper.starts_with("FOREIGN KEY")
+            || upper.starts_with("UNIQUE")
+            || upper.starts_with("CHECK")
+            || upper.starts_with("CONSTRAINT")
+        {
+            continue;
+        }
+        if let Some(first_tok) = p.split_whitespace().next() {
+            let clean = first_tok
+                .trim_matches('"')
+                .trim_matches('`')
+                .trim_matches('[')
+                .trim_matches(']');
+            if !clean.is_empty() {
+                cols.push(clean.to_string());
             }
         }
     }
+    cols
+}
 
-    let cdb = state.cdb().await.map_err(|e| e.to_string())?;
-    let (turso_url, last_provisioned_at, _) = cdb
-        .get_url_and_provision_status(&profile_id)
-        .await
-        .unwrap_or_default();
-    drop(cdb);
+fn module_to_app_id(module: &str) -> Option<&'static str> {
+    match module {
+        "links.rs" => Some("links"),
+        "products.rs" | "product_triggers.rs" => Some("store"),
+        "shop.rs" | "shop-ops.rs" => Some("shop"),
+        "tax.rs" => Some("tax"),
+        "accounts.rs" => Some("accounts"),
+        "payroll.rs" => Some("payroll"),
+        "chat-agent.rs" => Some("chat-agent"),
+        "social.rs" => Some("social"),
+        "community.rs" | "community_triggers.rs" => Some("community"),
+        "gsc.rs" => Some("gsc"),
+        "feedback.rs" => Some("feedback"),
+        "review.rs" => Some("review"),
+        "ads.rs" => Some("ads"),
+        "affiliate.rs" => Some("affiliate"),
+        "forms.rs" => Some("forms"),
+        "jobs.rs" => Some("jobs"),
+        "domains.rs" => Some("domains"),
+        "inbox.rs" => Some("inbox"),
+        _ => None,
+    }
+}
 
-    let udb = state.user_db.read().await;
-    let Some(udb) = udb.as_ref() else {
-        return Ok(json!({
-            "profile_id": profile_id,
-            "turso_url": turso_url,
-            "last_provisioned_at": last_provisioned_at,
-            "table_count": 0, "expected_table_count": 0, "tables": [],
-            "index_count": 0, "expected_index_count": 0, "indexes": [],
-            "trigger_count": 0, "expected_trigger_count": 0, "triggers": [],
-            "view_count": 0, "expected_view_count": 0, "views": [],
-            "all_healthy": false, "schema_match": false,
-            "error": "UserDB not connected for active profile"
-        }));
-    };
-
-    let conn = match udb.conn() {
-        Ok(c) => c,
-        Err(e) => {
-            return Ok(json!({
-                "profile_id": profile_id,
-                "turso_url": turso_url,
-                "last_provisioned_at": last_provisioned_at,
-                "table_count": 0, "expected_table_count": 0, "tables": [],
-                "index_count": 0, "expected_index_count": 0, "indexes": [],
-                "trigger_count": 0, "expected_trigger_count": 0, "triggers": [],
-                "view_count": 0, "expected_view_count": 0, "views": [],
-                "all_healthy": false, "schema_match": false,
-                "error": e.to_string()
-            }));
-        }
-    };
+/// Inspect live UserDB schema (tables, columns, indexes, triggers, views) against
+/// expected static schemas + installed apps in `profile_apps`.
+pub async fn inspect_userdb_schema_on_conn(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
 
     // ── 1 Round-trip query for live schema metadata ────────────────────────────
     let schema_sql = r#"
@@ -268,6 +437,28 @@ pub async fn get_userdb_status(
         }
     }
 
+    // Query live columns across all existing tables in 1 round-trip
+    let mut live_columns: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
+    let mut live_columns_available = false;
+    let cols_sql = r#"
+        SELECT m.name AS tbl, p.name AS col
+        FROM sqlite_master m
+        JOIN pragma_table_info(m.name) p
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_bk_%'
+    "#;
+    if let Ok(mut col_rows) = conn.query(cols_sql, crate::turso_params![]).await {
+        live_columns_available = true;
+        while let Ok(Some(row)) = col_rows.next().await {
+            if let (Ok(tbl), Ok(col)) = (row.get::<String>(0), row.get::<String>(1)) {
+                live_columns
+                    .entry(tbl.to_lowercase())
+                    .or_default()
+                    .insert(col.to_lowercase());
+            }
+        }
+    }
+
     // Safely query row counts in 1 round-trip only for tables that actually exist
     if !live_tables.is_empty() {
         let count_queries: Vec<String> = live_tables
@@ -292,6 +483,9 @@ pub async fn get_userdb_status(
     let mut expected_indexes: Vec<serde_json::Value> = Vec::new();
     let mut expected_triggers: Vec<serde_json::Value> = Vec::new();
     let mut expected_views: Vec<serde_json::Value> = Vec::new();
+    let mut tables_missing_columns: Vec<serde_json::Value> = Vec::new();
+    let mut apps_missing_tables_set: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
 
     let mut seen_tables: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut seen_indexes: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -299,6 +493,7 @@ pub async fn get_userdb_status(
     let mut seen_views: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     let mut missing_tables: usize = 0;
+    let mut missing_columns_total: usize = 0;
     let mut missing_indexes: usize = 0;
     let mut missing_triggers: usize = 0;
     let mut missing_views: usize = 0;
@@ -308,7 +503,7 @@ pub async fn get_userdb_status(
     if let Ok(mut app_rows) = conn
         .query(
             "SELECT installed FROM profile_apps WHERE profile_id = ?",
-            crate::turso_params![profile_id.clone()],
+            crate::turso_params![profile_id.to_string()],
         )
         .await
     {
@@ -459,6 +654,16 @@ pub async fn get_userdb_status(
             stmts: crate::db::schema::jobs::SCHEMA_SQL,
             is_core: false,
         },
+        SchemaSliceDef {
+            module: "domains.rs",
+            stmts: crate::db::schema::domains::MY_DOMAINS_SCHEMA,
+            is_core: false,
+        },
+        SchemaSliceDef {
+            module: "inbox.rs",
+            stmts: crate::db::schema::inbox::INBOX_SCHEMA,
+            is_core: false,
+        },
     ];
 
     let is_slice_installed = |module: &str, is_core: bool| -> bool {
@@ -524,6 +729,12 @@ pub async fn get_userdb_status(
                     || installed_apps.contains("job")
                     || installed_apps.contains("app-jobs")
             }
+            "domains.rs" => {
+                installed_apps.contains("domains")
+                    || installed_apps.contains("my_domains")
+                    || installed_apps.contains("my-domains")
+            }
+            "inbox.rs" => installed_apps.contains("inbox") || installed_apps.contains("app-inbox"),
             _ => true,
         }
     };
@@ -533,6 +744,7 @@ pub async fn get_userdb_status(
         if !app_installed {
             continue;
         }
+        let app_id_opt = module_to_app_id(slice.module);
 
         for stmt in slice.stmts {
             let s = stmt.trim();
@@ -546,35 +758,64 @@ pub async fn get_userdb_status(
                     if !seen_tables.contains(&name_lower) {
                         seen_tables.insert(name_lower.clone());
                         let row_count = live_tables.get(&name_lower).copied().unwrap_or(0);
+                        let expected_col_names = parse_expected_table_columns(body);
+                        let expected_col_count = expected_col_names.len();
 
-                        // Count column definitions (split by commas outside parens)
-                        let col_count = body
-                            .split(',')
-                            .filter(|part| {
-                                let p = part.trim().to_uppercase();
-                                !p.starts_with("PRIMARY KEY")
-                                    && !p.starts_with("FOREIGN KEY")
-                                    && !p.starts_with("UNIQUE")
-                                    && !p.starts_with("CHECK")
-                                    && !p.starts_with("CONSTRAINT")
-                                    && !p.is_empty()
-                            })
-                            .count();
+                        let (live_col_count, missing_columns): (Option<usize>, Vec<String>) = if !exists {
+                            (None, Vec::new())
+                        } else if live_columns_available {
+                            let actual_set = live_columns.get(&name_lower);
+                            let actual_count = actual_set.map(|set| set.len()).unwrap_or(0);
+                            let missing: Vec<String> = expected_col_names
+                                .iter()
+                                .filter(|col| {
+                                    !actual_set
+                                        .map(|set| set.contains(&col.to_lowercase()))
+                                        .unwrap_or(false)
+                                })
+                                .cloned()
+                                .collect();
+                            (Some(actual_count), missing)
+                        } else {
+                            (Some(expected_col_count), Vec::new())
+                        };
 
                         if !exists {
                             missing_tables += 1;
+                            if let Some(aid) = app_id_opt {
+                                apps_missing_tables_set.insert(aid.to_string());
+                            }
+                        } else if !missing_columns.is_empty() {
+                            missing_columns_total += missing_columns.len();
+                            tables_missing_columns.push(json!({
+                                "table": name,
+                                "module": slice.module,
+                                "app_id": app_id_opt,
+                                "missing_columns": missing_columns,
+                            }));
                         }
+
+                        let tbl_status = if !exists {
+                            "missing"
+                        } else if !missing_columns.is_empty() {
+                            "missing_columns"
+                        } else {
+                            "healthy"
+                        };
 
                         expected_tables.push(json!({
                             "name": name,
                             "exists": exists,
-                            "status": if exists { "healthy" } else { "missing" },
+                            "status": tbl_status,
                             "rowCount": row_count,
                             "row_count": row_count,
-                            "colCount": if exists { Some(col_count) } else { None::<usize> },
-                            "column_count": col_count,
-                            "expectedCols": col_count,
+                            "colCount": live_col_count,
+                            "column_count": expected_col_count,
+                            "expectedCols": expected_col_count,
+                            "missing_columns": missing_columns,
+                            "missing_column_count": missing_columns.len(),
                             "module": slice.module,
+                            "app_id": app_id_opt,
                             "is_installed": true
                         }));
                     }
@@ -668,17 +909,24 @@ pub async fn get_userdb_status(
         .count();
 
     let all_healthy = missing_tables == 0
+        && missing_columns_total == 0
         && missing_indexes == 0
         && missing_triggers == 0
         && missing_views == 0;
 
-    let response = json!({
+    let mut installed_apps_sorted: Vec<String> = installed_apps.into_iter().collect();
+    installed_apps_sorted.sort();
+    let apps_missing_tables: Vec<String> = apps_missing_tables_set.into_iter().collect();
+
+    Ok(json!({
         "profile_id": profile_id,
-        "turso_url": turso_url,
-        "last_provisioned_at": last_provisioned_at,
+        "installed_apps": installed_apps_sorted,
         "table_count": table_count,
         "expected_table_count": expected_tables.len(),
         "missing_table_count": missing_tables,
+        "missing_column_count": missing_columns_total,
+        "tables_missing_columns": tables_missing_columns,
+        "apps_missing_tables": apps_missing_tables,
         "tables": expected_tables,
         "index_count": index_count,
         "expected_index_count": expected_indexes.len(),
@@ -696,7 +944,78 @@ pub async fn get_userdb_status(
         "schema_match": all_healthy,
         "core_statement_count": core_schema_stmts.len(),
         "total_statement_count": all_schema_stmts.len()
-    });
+    }))
+}
+
+#[tauri::command]
+pub async fn get_userdb_status(
+    state: State<'_, Arc<AppState>>,
+    force: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300); // 5 min
+
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .ok_or("No active profile selected")?;
+
+    // ── Cache read (instant) ──────────────────────────────────────────────────
+    if !force.unwrap_or(false) {
+        let cache = state.schema_cache.read().await;
+        if let Some((data, inserted_at)) = cache.get(&profile_id) {
+            if inserted_at.elapsed() < CACHE_TTL {
+                return Ok(data.clone());
+            }
+        }
+    }
+
+    let cdb = state.cdb().await.map_err(|e| e.to_string())?;
+    let (turso_url, last_provisioned_at, _) = cdb
+        .get_url_and_provision_status(&profile_id)
+        .await
+        .unwrap_or_default();
+    drop(cdb);
+
+    let udb = state.user_db.read().await;
+    let Some(udb) = udb.as_ref() else {
+        return Ok(json!({
+            "profile_id": profile_id,
+            "turso_url": turso_url,
+            "last_provisioned_at": last_provisioned_at,
+            "table_count": 0, "expected_table_count": 0, "tables": [],
+            "index_count": 0, "expected_index_count": 0, "indexes": [],
+            "trigger_count": 0, "expected_trigger_count": 0, "triggers": [],
+            "view_count": 0, "expected_view_count": 0, "views": [],
+            "all_healthy": false, "schema_match": false,
+            "error": "UserDB not connected for active profile"
+        }));
+    };
+
+    let conn = match udb.conn() {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(json!({
+                "profile_id": profile_id,
+                "turso_url": turso_url,
+                "last_provisioned_at": last_provisioned_at,
+                "table_count": 0, "expected_table_count": 0, "tables": [],
+                "index_count": 0, "expected_index_count": 0, "indexes": [],
+                "trigger_count": 0, "expected_trigger_count": 0, "triggers": [],
+                "view_count": 0, "expected_view_count": 0, "views": [],
+                "all_healthy": false, "schema_match": false,
+                "error": e.to_string()
+            }));
+        }
+    };
+
+    let mut response = inspect_userdb_schema_on_conn(&conn, &profile_id).await?;
+    if let Some(obj) = response.as_object_mut() {
+        obj.insert("turso_url".to_string(), json!(turso_url));
+        obj.insert("last_provisioned_at".to_string(), json!(last_provisioned_at));
+    }
 
     // Cache the result in memory (5 min TTL)
     state
@@ -944,6 +1263,256 @@ pub async fn recreate_single_trigger(
     state.schema_cache.write().await.remove(&profile_id);
 
     Ok(format!("Trigger {} recreated successfully", trigger_name))
+}
+
+/// Create all missing indexes (or filtered by module slice) for existing tables in UserDB.
+#[tauri::command]
+pub async fn recreate_user_indexes(
+    module: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+    let conn = udb.conn().map_err(|e| e.to_string())?;
+
+    // Collect live tables and live indexes in 1 round-trip
+    let mut live_tables: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut live_indexes: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let meta_sql = r#"
+        SELECT 'table' AS kind, name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+        UNION ALL
+        SELECT 'index' AS kind, name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'
+    "#;
+    if let Ok(mut rows) = conn.query(meta_sql, crate::turso_params![]).await {
+        while let Ok(Some(row)) = rows.next().await {
+            let kind: String = row.get(0).unwrap_or_default();
+            let name: String = row.get::<String>(1).unwrap_or_default().to_lowercase();
+            if kind == "table" {
+                live_tables.insert(name);
+            } else if kind == "index" {
+                live_indexes.insert(name);
+            }
+        }
+    }
+
+    let module_filter = module
+        .as_deref()
+        .map(|m| m.trim().to_lowercase())
+        .filter(|m| !m.is_empty() && m != "all");
+
+    let slices: &[(&str, &[&str])] = &[
+        ("core.rs", crate::db::provision::SCHEMA_SQL),
+        ("content.rs", crate::db::schema::content::SCHEMA_SQL),
+        ("crm.rs", crate::db::schema::crm::SCHEMA_SQL),
+        ("email.rs", crate::db::schema::email::SCHEMA_SQL),
+        ("links.rs", crate::db::schema::links::SCHEMA_SQL),
+        ("pages.rs", crate::db::schema::pages::SCHEMA_SQL),
+        ("products.rs", crate::db::schema::products::SCHEMA_SQL),
+        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
+        ("shop.rs", crate::db::schema::shop::SHOP_SCHEMA),
+        ("shop-ops.rs", crate::db::schema::shop_ops::SHOP_OPS_SCHEMA),
+        ("tax.rs", crate::db::schema::tax::TAX_SCHEMA),
+        ("accounts.rs", crate::db::schema::accounts::ACCOUNTS_SCHEMA),
+        ("payroll.rs", crate::db::schema::payroll::PAYROLL_SCHEMA),
+        ("chat-agent.rs", crate::db::schema::chat_agent::SCHEMA_SQL),
+        ("social.rs", crate::db::schema::social::SCHEMA_SQL),
+        ("community.rs", crate::db::schema::community::SCHEMA_SQL),
+        ("community_triggers.rs", crate::db::schema::community_triggers::SCHEMA_SQL),
+        ("agents.rs", crate::db::schema::agents::SCHEMA_SQL),
+        ("gsc.rs", crate::db::schema::gsc::SCHEMA_SQL),
+        ("feedback.rs", crate::db::schema::feedback::SCHEMA_SQL),
+        ("review.rs", crate::db::schema::review::SCHEMA_SQL),
+        ("ads.rs", crate::db::schema::ads::SCHEMA_SQL),
+        ("affiliate.rs", crate::db::schema::affiliate::SCHEMA_SQL),
+        ("forms.rs", crate::db::schema::forms::SCHEMA_SQL),
+        ("jobs.rs", crate::db::schema::jobs::SCHEMA_SQL),
+        ("domains.rs", crate::db::schema::domains::MY_DOMAINS_SCHEMA),
+        ("inbox.rs", crate::db::schema::inbox::INBOX_SCHEMA),
+        ("artifacts.rs", crate::db::schema::artifacts::SCHEMA_SQL),
+    ];
+
+    let mut stmts_to_run: Vec<&str> = Vec::new();
+    let mut seen_idx: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for (mod_name, stmts) in slices {
+        let mod_slug = mod_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .collect::<String>();
+        if let Some(ref f) = module_filter {
+            if &mod_slug != f && !mod_name.eq_ignore_ascii_case(f) {
+                continue;
+            }
+        }
+        for stmt in *stmts {
+            let s = stmt.trim();
+            let upper = s.to_uppercase();
+            if upper.starts_with("CREATE INDEX") || upper.starts_with("CREATE UNIQUE INDEX") {
+                if let Some((idx_name, tbl_name)) = parse_index_meta(s) {
+                    let idx_low = idx_name.to_lowercase();
+                    let tbl_low = tbl_name.to_lowercase();
+                    if seen_idx.insert(idx_low.clone())
+                        && live_tables.contains(&tbl_low)
+                        && !live_indexes.contains(&idx_low)
+                    {
+                        stmts_to_run.push(s);
+                    }
+                }
+            }
+        }
+    }
+
+    // Also include module/versioned migration indexes when running all or matching module
+    if module_filter.is_none() || module_filter.as_deref() == Some("content_rs") {
+        for m in crate::db::schema_version::all_migrations() {
+            let s = m.sql.trim();
+            let upper = s.to_uppercase();
+            if upper.starts_with("CREATE INDEX") || upper.starts_with("CREATE UNIQUE INDEX") {
+                if let Some((idx_name, tbl_name)) = parse_index_meta(s) {
+                    let idx_low = idx_name.to_lowercase();
+                    let tbl_low = tbl_name.to_lowercase();
+                    if seen_idx.insert(idx_low.clone())
+                        && live_tables.contains(&tbl_low)
+                        && !live_indexes.contains(&idx_low)
+                    {
+                        stmts_to_run.push(s);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut created = 0usize;
+    let mut failed = 0usize;
+    if !stmts_to_run.is_empty() {
+        if conn.execute_statements(&stmts_to_run).await.is_ok() {
+            created = stmts_to_run.len();
+        } else {
+            for sql in &stmts_to_run {
+                match conn.execute(sql, crate::turso_params![]).await {
+                    Ok(_) => created += 1,
+                    Err(e) => {
+                        log::warn!("[recreate_user_indexes] failed: {}", e);
+                        failed += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    state.schema_cache.write().await.remove(&profile_id);
+
+    if stmts_to_run.is_empty() {
+        Ok(format!(
+            "All indexes for existing tables are already present for profile {}",
+            profile_id
+        ))
+    } else if failed > 0 {
+        Ok(format!(
+            "Created {} missing index(es) ({} failed) for profile {}",
+            created, failed, profile_id
+        ))
+    } else {
+        Ok(format!(
+            "Created {} missing index(es) for profile {}",
+            created, profile_id
+        ))
+    }
+}
+
+/// Create or recreate a single named index.
+#[tauri::command]
+pub async fn recreate_single_index(
+    index_name: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+    let conn = udb.conn().map_err(|e| e.to_string())?;
+
+    let target = index_name.trim().to_lowercase();
+    let all_schema_stmts = crate::db::provision::get_all_known_schema_sql();
+
+    let mut found: Option<(&str, String)> = None;
+    for stmt in all_schema_stmts {
+        let s = stmt.trim();
+        let upper = s.to_uppercase();
+        if upper.starts_with("CREATE INDEX") || upper.starts_with("CREATE UNIQUE INDEX") {
+            if let Some((idx_name, tbl_name)) = parse_index_meta(s) {
+                if idx_name.to_lowercase() == target {
+                    found = Some((s, tbl_name));
+                    break;
+                }
+            }
+        }
+    }
+
+    if found.is_none() {
+        for m in crate::db::schema_version::all_migrations() {
+            let s = m.sql.trim();
+            let upper = s.to_uppercase();
+            if upper.starts_with("CREATE INDEX") || upper.starts_with("CREATE UNIQUE INDEX") {
+                if let Some((idx_name, tbl_name)) = parse_index_meta(s) {
+                    if idx_name.to_lowercase() == target {
+                        found = Some((s, tbl_name));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let (sql, tbl_name) =
+        found.ok_or_else(|| format!("Index '{}' not found in schema definitions", index_name))?;
+
+    // Check parent table exists so the user gets a clear message if they need to create the table first
+    let mut tbl_rows = conn
+        .query(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND LOWER(name) = LOWER(?1)",
+            crate::turso_params![tbl_name.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let tbl_exists = tbl_rows
+        .next()
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.get::<i64>(0).ok())
+        .unwrap_or(0)
+        > 0;
+    if !tbl_exists {
+        return Err(format!(
+            "Parent table '{}' does not exist yet — create '{}' first before creating index '{}'",
+            tbl_name, tbl_name, index_name
+        ));
+    }
+
+    let drop_sql = format!("DROP INDEX IF EXISTS \"{}\"", index_name.replace('"', "\"\""));
+    let _ = conn.execute(&drop_sql, crate::turso_params![]).await;
+
+    conn.execute(sql, crate::turso_params![])
+        .await
+        .map_err(|e| format!("Failed to create index '{}': {}", index_name, e))?;
+
+    state.schema_cache.write().await.remove(&profile_id);
+
+    Ok(format!("Index '{}' created/recreated successfully", index_name))
 }
 
 /// Sync owner user, AI agents, profile row and home page from Central DB to UserDB.
@@ -1448,27 +2017,50 @@ pub async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> a
             }
         }
     } else {
-        // ── Step 4.5: Lightweight versioned migration if schema is older than app ──
+        // ── Step 4.5: Lightweight versioned + missing-migration check on startup ──
+        // If CentralDB schema_version is ahead of this binary (e.g. Mac on 0.0.27, mobile on 0.0.25),
+        // ignore completely so older clients never fight or downgrade newer devices.
         let current_version = crate::db::schema_version::SCHEMA_VERSION;
         let db_version = schema_version.unwrap_or_default();
-        if crate::db::schema_version::should_run_migrations(&db_version, current_version) {
-            log::info!(
-                "UserDB schema outdated ({} < {}) — running versioned migrations for profile {}",
+        if crate::db::schema_version::is_db_ahead(&db_version, current_version) {
+            log::debug!(
+                "UserDB schema ahead ({} > {}) — ignoring migrations for profile {}",
                 db_version,
                 current_version,
                 profile_id
             );
-            if let Err(e) =
-                crate::db::provision::run_versioned_migrations(&user_db, Some(&db_version)).await
+        } else {
+            let is_upgrade =
+                crate::db::schema_version::should_run_migrations(&db_version, current_version);
+            match crate::db::provision::ensure_migrations_up_to_version(
+                &user_db,
+                Some(&db_version),
+                current_version,
+            )
+            .await
             {
-                log::warn!("Migration error for profile {}: {}", profile_id, e);
-            } else {
-                if let Err(e) = db.update_schema_version(profile_id, current_version).await {
-                    log::warn!(
-                        "Failed to update schema version for profile {}: {}",
-                        profile_id,
-                        e
-                    );
+                Ok((newly_added, _)) => {
+                    if newly_added > 0 {
+                        log::info!(
+                            "Startup applied {} migration(s) for profile {} (db={}, app={})",
+                            newly_added,
+                            profile_id,
+                            db_version,
+                            current_version
+                        );
+                    }
+                    if is_upgrade {
+                        if let Err(e) = db.update_schema_version(profile_id, current_version).await {
+                            log::warn!(
+                                "Failed to update schema version for profile {}: {}",
+                                profile_id,
+                                e
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn!("Migration error for profile {}: {}", profile_id, e);
                 }
             }
         }
@@ -1498,9 +2090,71 @@ static BG_USER_DB_CACHE: std::sync::OnceLock<
     tokio::sync::RwLock<std::collections::HashMap<String, crate::db::user::UserDb>>,
 > = std::sync::OnceLock::new();
 
+static BG_PROFILE_ACCESS_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>>,
+> = std::sync::OnceLock::new();
+
+static BG_PROFILE_LIST_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<Option<(String, Vec<String>, i64)>>,
+> = std::sync::OnceLock::new();
+
+static BG_PROFILE_TICK_COOLDOWN: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>>,
+> = std::sync::OnceLock::new();
+
+const BG_CACHE_TTL_SECS: i64 = 900;
+
 fn bg_user_db_cache(
 ) -> &'static tokio::sync::RwLock<std::collections::HashMap<String, crate::db::user::UserDb>> {
     BG_USER_DB_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+fn bg_profile_access_cache(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>> {
+    BG_PROFILE_ACCESS_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+fn bg_profile_list_cache(
+) -> &'static tokio::sync::RwLock<Option<(String, Vec<String>, i64)>> {
+    BG_PROFILE_LIST_CACHE.get_or_init(|| tokio::sync::RwLock::new(None))
+}
+
+fn bg_profile_tick_cooldown(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>> {
+    BG_PROFILE_TICK_COOLDOWN.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+/// Clears cached background DB handles, access proofs, and profile enumerations (e.g. on sign-out).
+pub(crate) async fn invalidate_bg_profile_caches() {
+    bg_user_db_cache().write().await.clear();
+    bg_profile_access_cache().write().await.clear();
+    *bg_profile_list_cache().write().await = None;
+    bg_profile_tick_cooldown().write().await.clear();
+}
+
+/// Returns `true` if background work should check `profile_id` for `scope` now.
+/// The active profile is always checked; inactive profiles are gated by `inactive_cooldown_secs` in RAM.
+pub(crate) async fn should_sweep_bg_profile(
+    state: &Arc<AppState>,
+    scope: &str,
+    profile_id: &str,
+    inactive_cooldown_secs: i64,
+) -> bool {
+    if state.active_profile_id.read().await.as_deref() == Some(profile_id) {
+        return true;
+    }
+    let now = chrono::Utc::now().timestamp();
+    let key = (scope.to_string(), profile_id.to_string());
+    {
+        let map = bg_profile_tick_cooldown().read().await;
+        if let Some(&prev) = map.get(&key) {
+            if now >= prev && now - prev < inactive_cooldown_secs {
+                return false;
+            }
+        }
+    }
+    bg_profile_tick_cooldown().write().await.insert(key, now);
+    true
 }
 
 /// Opens (and caches) a `UserDb` handle for background/cron execution on any accessible
@@ -1510,24 +2164,43 @@ pub async fn connect_profile_user_db_background(
     state: &Arc<AppState>,
     profile_id: &str,
 ) -> anyhow::Result<crate::db::user::UserDb> {
+    if state.active_profile_id.read().await.as_deref() == Some(profile_id) {
+        if let Some(active_db) = state.user_db.read().await.clone() {
+            return Ok(active_db);
+        }
+    }
+
+    let now = chrono::Utc::now().timestamp();
+    let current_user_id = state.get_current_user_id().await;
+    let access_key = (current_user_id.clone(), profile_id.to_string());
+
+    // Fast path: already verified recently AND UserDB handle already open in memory (0 CentralDB queries).
+    if let Some(cached_db) = bg_user_db_cache().read().await.get(profile_id).cloned() {
+        let verified_recently = bg_profile_access_cache()
+            .read()
+            .await
+            .get(&access_key)
+            .map(|&ts| now >= ts && now - ts < BG_CACHE_TTL_SECS)
+            .unwrap_or(false);
+        if verified_recently {
+            return Ok(cached_db);
+        }
+    }
+
     let cdb_opt = state.cdb().await.ok();
 
     if cdb_opt.is_some() {
         if let Err(e) = crate::commands::organization::verify_profile_access(state, profile_id).await {
             bg_user_db_cache().write().await.remove(profile_id);
+            bg_profile_access_cache().write().await.remove(&access_key);
             return Err(anyhow::anyhow!(e));
         }
+        bg_profile_access_cache().write().await.insert(access_key, now);
     } else if state.active_profile_id.read().await.as_deref() != Some(profile_id) {
         return Err(anyhow::anyhow!(
             "Central DB unavailable; cannot verify access to non-active profile {}",
             profile_id
         ));
-    }
-
-    if state.active_profile_id.read().await.as_deref() == Some(profile_id) {
-        if let Some(active_db) = state.user_db.read().await.clone() {
-            return Ok(active_db);
-        }
     }
 
     if let Some(cached_db) = bg_user_db_cache().read().await.get(profile_id).cloned() {
@@ -1584,13 +2257,33 @@ pub async fn connect_profile_user_db_background(
         if let Some(ref cdb) = cdb_opt {
             let current_version = crate::db::schema_version::SCHEMA_VERSION;
             let db_version = schema_version.unwrap_or_default();
-            if crate::db::schema_version::should_run_migrations(&db_version, current_version) {
-                if let Err(e) =
-                    crate::db::provision::run_versioned_migrations(&user_db, Some(&db_version)).await
+            if !crate::db::schema_version::is_db_ahead(&db_version, current_version) {
+                let is_upgrade =
+                    crate::db::schema_version::should_run_migrations(&db_version, current_version);
+                match crate::db::provision::ensure_migrations_up_to_version(
+                    &user_db,
+                    Some(&db_version),
+                    current_version,
+                )
+                .await
                 {
-                    log::warn!("[bg-db] Migration error for profile {}: {}", profile_id, e);
-                } else {
-                    let _ = cdb.update_schema_version(profile_id, current_version).await;
+                    Ok((newly_added, _)) => {
+                        if newly_added > 0 {
+                            log::info!(
+                                "[bg-db] Startup applied {} migration(s) for profile {} (db={}, app={})",
+                                newly_added,
+                                profile_id,
+                                db_version,
+                                current_version
+                            );
+                        }
+                        if is_upgrade {
+                            let _ = cdb.update_schema_version(profile_id, current_version).await;
+                        }
+                    }
+                    Err(e) => {
+                        log::warn!("[bg-db] Migration error for profile {}: {}", profile_id, e);
+                    }
                 }
             }
             state.ready_profiles.write().await.insert(profile_id.to_string());
@@ -1602,6 +2295,19 @@ pub async fn connect_profile_user_db_background(
         .await
         .insert(profile_id.to_string(), user_db.clone());
     Ok(user_db)
+}
+
+/// Resolves `(profile_id, UserDb)` for ONLY the currently active profile in `AppState`
+/// without hitting CentralDB to enumerate other organizations or workspaces.
+pub async fn resolve_active_profile_db(
+    state: &Arc<AppState>,
+) -> Vec<(String, crate::db::user::UserDb)> {
+    let active_pid = state.active_profile_id.read().await.clone();
+    let active_db = state.user_db.read().await.clone();
+    match (active_pid, active_db) {
+        (Some(pid), Some(db)) if !pid.trim().is_empty() => vec![(pid, db)],
+        _ => Vec::new(),
+    }
 }
 
 /// Resolves `(profile_id, UserDb)` for ALL projects (profiles) across ALL organizations
@@ -1619,55 +2325,82 @@ pub async fn resolve_all_user_profile_dbs(
     }
 
     if let Ok(cdb) = state.cdb().await {
-        let auth_info = crate::commands::auth::auth_status_native(state).await.ok().flatten();
-        let cached_uid = crate::license::load_cached_user_id();
+        let now = chrono::Utc::now().timestamp();
+        let fast_uid = {
+            let curr = state.get_current_user_id().await;
+            if curr != "owner" && !curr.is_empty() && !curr.starts_with("user_") {
+                Some(curr)
+            } else {
+                crate::license::load_cached_user_id().filter(|id| !id.is_empty() && !id.starts_with("user_"))
+            }
+        };
 
-        let mut users_id = String::new();
-        if let Some(ref auth) = auth_info {
-            if !auth.user.id.is_empty() && !auth.user.id.starts_with("user_") {
-                users_id = auth.user.id.clone();
-            } else if !auth.user.workos_id.is_empty() {
-                if let Ok(res_id) = cdb.get_user_id_by_workos_id(&auth.user.workos_id).await {
-                    users_id = res_id;
+        let mut used_list_cache = false;
+        if let Some(ref uid) = fast_uid {
+            if let Some((ref c_uid, ref c_ids, ts)) = *bg_profile_list_cache().read().await {
+                if c_uid == uid && now >= ts && now - ts < BG_CACHE_TTL_SECS {
+                    for pid in c_ids {
+                        if seen.insert(pid.clone()) {
+                            ordered_ids.push(pid.clone());
+                        }
+                    }
+                    used_list_cache = true;
                 }
             }
         }
-        if users_id.is_empty() {
-            if let Some(ref c_id) = cached_uid {
-                if c_id.starts_with("user_") {
-                    if let Ok(res_id) = cdb.get_user_id_by_workos_id(c_id).await {
+
+        if !used_list_cache {
+            let auth_info = crate::commands::auth::auth_status_native(state).await.ok().flatten();
+            let cached_uid = crate::license::load_cached_user_id();
+
+            let mut users_id = String::new();
+            if let Some(ref auth) = auth_info {
+                if !auth.user.id.is_empty() && !auth.user.id.starts_with("user_") {
+                    users_id = auth.user.id.clone();
+                } else if !auth.user.workos_id.is_empty() {
+                    if let Ok(res_id) = cdb.get_user_id_by_workos_id(&auth.user.workos_id).await {
                         users_id = res_id;
                     }
-                } else {
-                    users_id = c_id.clone();
                 }
             }
-        }
-        if users_id.is_empty() {
-            let curr = state.get_current_user_id().await;
-            if curr != "owner" {
-                users_id = curr;
+            if users_id.is_empty() {
+                if let Some(ref c_id) = cached_uid {
+                    if c_id.starts_with("user_") {
+                        if let Ok(res_id) = cdb.get_user_id_by_workos_id(c_id).await {
+                            users_id = res_id;
+                        }
+                    } else {
+                        users_id = c_id.clone();
+                    }
+                }
             }
-        }
+            if users_id.is_empty() {
+                let curr = state.get_current_user_id().await;
+                if curr != "owner" {
+                    users_id = curr;
+                }
+            }
 
-        if !users_id.is_empty() {
-            if let Ok(orgs) = cdb.get_user_and_invited_organizations(&users_id).await {
-                for org in orgs {
-                    if let Ok(org_profiles) = cdb.get_profiles_for_org_and_invites(&org.id, &users_id).await {
-                        for p in org_profiles {
-                            if seen.insert(p.id.clone()) {
-                                ordered_ids.push(p.id);
+            if !users_id.is_empty() {
+                if let Ok(orgs) = cdb.get_user_and_invited_organizations(&users_id).await {
+                    for org in orgs {
+                        if let Ok(org_profiles) = cdb.get_profiles_for_org_and_invites(&org.id, &users_id).await {
+                            for p in org_profiles {
+                                if seen.insert(p.id.clone()) {
+                                    ordered_ids.push(p.id);
+                                }
                             }
                         }
                     }
                 }
-            }
-            if let Ok(user_profiles) = cdb.get_profiles_for_user(&users_id).await {
-                for p in user_profiles {
-                    if seen.insert(p.id.clone()) {
-                        ordered_ids.push(p.id);
+                if let Ok(user_profiles) = cdb.get_profiles_for_user(&users_id).await {
+                    for p in user_profiles {
+                        if seen.insert(p.id.clone()) {
+                            ordered_ids.push(p.id);
+                        }
                     }
                 }
+                *bg_profile_list_cache().write().await = Some((users_id, ordered_ids.clone(), now));
             }
         }
     }

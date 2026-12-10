@@ -23,6 +23,33 @@ use uuid::Uuid;
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
+pub(crate) async fn ensure_thread_not_held(
+    db: &crate::db::turso::TursoConn,
+    thread_id: &str,
+    profile_id: &str,
+) -> Result<(), String> {
+    let mut rows = db
+        .query(
+            "SELECT COUNT(*) FROM inbox_messages \
+             WHERE thread_id = ?1 AND profile_id = ?2 AND direction = 'in' \
+               AND screen_status IN ('suspicious', 'blocked')",
+            turso_params![thread_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let held_count: i64 = match rows.next().await {
+        Ok(Some(row)) => row.get::<i64>(0).unwrap_or(0),
+        _ => 0,
+    };
+    if held_count > 0 {
+        return Err(
+            "Refused: thread contains held/suspicious messages — release them first".to_string(),
+        );
+    }
+    Ok(())
+}
+
 async fn load_thread_labels(
     db: &crate::db::turso::TursoConn,
     thread_id: &str,
@@ -148,6 +175,28 @@ fn wrap_opt_untrusted(raw: Option<String>) -> Option<String> {
     raw.map(|s| wrap_untrusted_email_data(&s))
 }
 
+/// Strip display names from an address field (`"Attacker Prompt <user@x.com>"` -> `"user@x.com"`).
+/// If no valid bare address can be extracted, wrap it as untrusted data.
+fn sanitize_addr_only(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let (Some(l), Some(r)) = (trimmed.rfind('<'), trimmed.rfind('>')) {
+        if r > l + 1 {
+            let inner = trimmed[l + 1..r].trim();
+            if inner.contains('@') && !inner.chars().any(char::is_whitespace) {
+                return inner.to_ascii_lowercase();
+            }
+        }
+    }
+    if trimmed.contains('@') && !trimmed.chars().any(char::is_whitespace) {
+        return trimmed.to_ascii_lowercase();
+    }
+    wrap_untrusted_email_data(trimmed)
+}
+
+fn sanitize_addr_list(addrs: &[String]) -> Vec<String> {
+    addrs.iter().map(|s| sanitize_addr_only(s)).collect()
+}
+
 fn cap_str(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         s.to_string()
@@ -172,6 +221,7 @@ pub async fn inbox_tool_set_category(args: Value, ctx: &ToolCtx<'_>) -> Result<V
         .filter(|s| !s.is_empty())
         .ok_or("Missing required field: category")?;
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let _ = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     ctx.user_db
@@ -221,6 +271,7 @@ pub async fn inbox_tool_set_state(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
         None
     };
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let _ = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     ctx.user_db
@@ -262,6 +313,7 @@ pub async fn inbox_tool_add_label(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
         .filter(|s| !s.is_empty())
         .ok_or("Missing required field: label")?;
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let (mut labels, _) = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
     if !labels.iter().any(|l| l == label) {
         labels.push(label.to_string());
@@ -315,6 +367,7 @@ pub async fn inbox_tool_link_entity(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
         }
     }
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let _ = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     ctx.user_db
@@ -387,27 +440,7 @@ pub async fn inbox_tool_draft_reply(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
         .map(String::from);
 
     // 1. Guard: refuse to act on threads containing suspicious/blocked inbound messages
-    let mut held_rows = ctx
-        .user_db
-        .query(
-            "SELECT COUNT(*) FROM inbox_messages \
-             WHERE thread_id = ?1 AND profile_id = ?2 AND direction = 'in' \
-               AND screen_status IN ('suspicious', 'blocked')",
-            turso_params![thread_id.to_string(), ctx.profile_id.clone()],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let held_count: i64 = match held_rows.next().await {
-        Ok(Some(row)) => row.get::<i64>(0).unwrap_or(0),
-        _ => 0,
-    };
-    if held_count > 0 {
-        return Err(
-            "Cannot draft reply: thread contains held/suspicious messages — release them first"
-                .to_string(),
-        );
-    }
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     // 2. Verify thread + resolve mailbox address/name
     let (_, thread_subject) = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
@@ -635,6 +668,7 @@ pub async fn inbox_tool_archive(args: Value, ctx: &ToolCtx<'_>) -> Result<Value,
         .filter(|s| !s.is_empty())
         .ok_or("Missing required field: thread_id")?;
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let (mut labels, _) = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
     labels.retain(|l| !l.eq_ignore_ascii_case("INBOX"));
     let new_json = serde_json::to_string(&labels).unwrap_or_else(|_| "[]".to_string());
@@ -653,6 +687,14 @@ pub async fn inbox_tool_archive(args: Value, ctx: &ToolCtx<'_>) -> Result<Value,
         )
         .await
         .map_err(|e| e.to_string())?;
+
+    let _ = crate::commands::inbox::provider::propagate_thread_inbox_label_remote(
+        ctx.user_db,
+        &ctx.profile_id,
+        thread_id,
+        true,
+    )
+    .await;
 
     Ok(json!({
         "thread_id": thread_id,
@@ -1014,7 +1056,7 @@ pub async fn inbox_tool_search_threads(args: Value, ctx: &ToolCtx<'_>) -> Result
             "message_count": r.get::<i64>(9).unwrap_or(0),
             "linked_entity_type": r.get::<Option<String>>(10).unwrap_or(None),
             "linked_entity_id": r.get::<Option<String>>(11).unwrap_or(None),
-            "latest_from_addr": r.get::<Option<String>>(12).unwrap_or(None),
+            "latest_from_addr": r.get::<Option<String>>(12).unwrap_or(None).map(|s| sanitize_addr_only(&s)),
             "latest_from_name": wrap_opt_untrusted(r.get::<Option<String>>(13).unwrap_or(None)),
             "latest_snippet": wrap_opt_untrusted(r.get::<Option<String>>(14).unwrap_or(None)),
             "latest_screen_status": r.get::<Option<String>>(15).unwrap_or(None)
@@ -1075,12 +1117,12 @@ pub async fn inbox_tool_get_thread(args: Value, ctx: &ToolCtx<'_>) -> Result<Val
             if let Ok(Some(cr)) = c_rows.next().await {
                 contact_brief = Some(json!({
                     "id": cr.get::<String>(0).unwrap_or_default(),
-                    "name": cr.get::<Option<String>>(1).unwrap_or(None),
-                    "email": cr.get::<Option<String>>(2).unwrap_or(None),
-                    "company": cr.get::<Option<String>>(3).unwrap_or(None),
-                    "phone": cr.get::<Option<String>>(4).unwrap_or(None),
-                    "job_title": cr.get::<Option<String>>(5).unwrap_or(None),
-                    "icp_match": cr.get::<Option<String>>(6).unwrap_or(None),
+                    "name": wrap_opt_untrusted(cr.get::<Option<String>>(1).unwrap_or(None)),
+                    "email": cr.get::<Option<String>>(2).unwrap_or(None).map(|s| sanitize_addr_only(&s)),
+                    "company": wrap_opt_untrusted(cr.get::<Option<String>>(3).unwrap_or(None)),
+                    "phone": wrap_opt_untrusted(cr.get::<Option<String>>(4).unwrap_or(None)),
+                    "job_title": wrap_opt_untrusted(cr.get::<Option<String>>(5).unwrap_or(None)),
+                    "icp_match": wrap_opt_untrusted(cr.get::<Option<String>>(6).unwrap_or(None)),
                 }));
             }
         }
@@ -1155,16 +1197,17 @@ pub async fn inbox_tool_get_thread(args: Value, ctx: &ToolCtx<'_>) -> Result<Val
             }
         }
 
-        let to_addrs_val: Value = serde_json::from_str(&mr.get::<String>(5).unwrap_or_else(|_| "[]".into()))
-            .unwrap_or_else(|_| json!([]));
+        let to_addrs_raw: Vec<String> = serde_json::from_str(&mr.get::<String>(5).unwrap_or_else(|_| "[]".into()))
+            .unwrap_or_default();
+        let to_addrs_clean = sanitize_addr_list(&to_addrs_raw);
 
         messages.push(json!({
             "id": mid,
             "direction": mr.get::<String>(1).unwrap_or_default(),
             "author": mr.get::<String>(2).unwrap_or_default(),
-            "from_addr": mr.get::<String>(3).unwrap_or_default(),
+            "from_addr": sanitize_addr_only(&mr.get::<String>(3).unwrap_or_default()),
             "from_name": wrap_opt_untrusted(mr.get::<Option<String>>(4).unwrap_or(None)),
-            "to_addrs": to_addrs_val,
+            "to_addrs": to_addrs_clean,
             "subject": wrap_opt_untrusted(mr.get::<Option<String>>(7).unwrap_or(None)),
             "snippet": wrap_opt_untrusted(mr.get::<Option<String>>(8).unwrap_or(None)),
             "body_text": wrapped_body,
@@ -1411,6 +1454,7 @@ pub async fn inbox_tool_remove_label(args: Value, ctx: &ToolCtx<'_>) -> Result<V
         .filter(|s| !s.is_empty())
         .ok_or("Missing required field: label")?;
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let (mut labels, _) = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
     labels.retain(|l| !l.eq_ignore_ascii_case(label));
     let new_json = serde_json::to_string(&labels).unwrap_or_else(|_| "[]".to_string());
@@ -1445,6 +1489,7 @@ pub async fn inbox_tool_mark_read(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
     }
     let msg_read = if is_unread == 0 { 1i64 } else { 0i64 };
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let _ = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     ctx.user_db
@@ -1485,6 +1530,7 @@ pub async fn inbox_tool_snooze(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, 
         .and_then(Value::as_i64)
         .ok_or("Missing required field: snoozed_until (Unix timestamp)")?;
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let _ = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     ctx.user_db
@@ -1523,6 +1569,7 @@ pub async fn inbox_tool_save_summary(args: Value, ctx: &ToolCtx<'_>) -> Result<V
         .filter(|s| !s.is_empty())
         .ok_or("Missing required field: summary")?;
 
+    ensure_thread_not_held(ctx.user_db, thread_id, &ctx.profile_id).await?;
     let _ = load_thread_labels(ctx.user_db, thread_id, &ctx.profile_id).await?;
 
     ctx.user_db
@@ -2384,8 +2431,15 @@ srv.serve_forever()
         assert_eq!(atts["saved_count"], 1);
         assert_eq!(atts["attachments"][0]["storage"], "r2");
 
-        // 7. draft_reply (held thread refused; clean thread succeeds with valid JSON to_addrs & NOT NULL cols)
+        // Held gate must block ALL mutating thread actions until released
         assert!(inbox_tool_draft_reply(json!({"thread_id": "th_held", "mailbox_id": "mb_gen", "body": "Hi"}), &ctx).await.is_err());
+        assert!(inbox_tool_set_state(json!({"thread_id": "th_held", "state": "done"}), &ctx).await.is_err());
+        assert!(inbox_tool_set_category(json!({"thread_id": "th_held", "category": "billing"}), &ctx).await.is_err());
+        assert!(inbox_tool_add_label(json!({"thread_id": "th_held", "label": "vip"}), &ctx).await.is_err());
+        assert!(inbox_tool_remove_label(json!({"thread_id": "th_held", "label": "vip"}), &ctx).await.is_err());
+        assert!(inbox_tool_archive(json!({"thread_id": "th_held"}), &ctx).await.is_err());
+        assert!(inbox_tool_snooze(json!({"thread_id": "th_held", "snoozed_until": now + 600}), &ctx).await.is_err());
+        assert!(inbox_tool_mark_read(json!({"thread_id": "th_held", "is_unread": 0}), &ctx).await.is_err());
         let dr = inbox_tool_draft_reply(json!({"thread_id": "th_clean", "mailbox_id": "mb_gen", "body": "Thanks, sending invoice shortly."}), &ctx).await.unwrap();
         let draft_id = dr["message_id"].as_str().unwrap().to_string();
         assert_eq!(dr["to_addrs"], "[\"buyer@client.com\"]");

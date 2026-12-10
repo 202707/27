@@ -19,8 +19,9 @@ Every website built in BusinessKit is fully responsive. The editor includes hard
 2. **Tablet Viewport**: Centered 768px frame for iPad and tablet touch interfaces.
 3. **Mobile Viewport**: Compact 375px frame for modern iOS and Android smartphones.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Testing Across Device Form Factors</h2>
 <p>Toggle viewport widths using the top bar device switcher to inspect grid collapses, font scaling, and navigation drawers.</p>
 <div data-type="info-card" class="tech-callout tech-callout--info" role="note">
@@ -51,10 +52,11 @@ Every website built in BusinessKit is fully responsive. The editor includes hard
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">Are custom components automatically responsive?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Are custom components automatically responsive?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Yes, provided you use responsive CSS rules (e.g. <code>max-width: 100%</code>, <code>flex-wrap: wrap</code>, or CSS grid). Native components are responsive out of the box.</p>
     </div>
   </div>
 </div>
+```

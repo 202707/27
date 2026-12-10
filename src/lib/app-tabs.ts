@@ -120,6 +120,14 @@ export const APP_TAB_CATALOG: ReadonlyArray<AppTabCatalogEntry> = [
     baseHref: "/dashboard/insights",
     matchPrefixes: ["/dashboard/analytics"],
   },
+  {
+    id: "settings",
+    name: "Settings",
+    color: "#64748B",
+    iconId: "settings",
+    baseHref: "/dashboard/settings",
+    matchPrefixes: ["/dashboard/settings"],
+  },
 ];
 
 export function slugifyAppId(name: string): string {
@@ -156,7 +164,7 @@ function getBestPrefixLength(pathname: string, baseHref: string, matchPrefixes?:
   return best;
 }
 
-/** Routes that belong to the shell/auth/settings rather than an app tab. */
+/** Routes that belong to the shell/auth/deploy rather than an app tab. */
 export function isNonAppShellRoute(pathname: string): boolean {
   const clean = normalizeAppPath(pathname);
   return (
@@ -167,7 +175,6 @@ export function isNonAppShellRoute(pathname: string): boolean {
     clean.startsWith("/auth") ||
     clean.startsWith("/onboarding") ||
     clean.startsWith("/create-org") ||
-    clean.startsWith("/dashboard/settings") ||
     clean.startsWith("/dashboard/deploy") ||
     clean.startsWith("/dashboard/commands")
   );
@@ -193,6 +200,24 @@ export function findMatchingOpenTab(
   ) {
     const nl = tabs.find((t) => t.id === "newsletter");
     if (nl) return nl;
+  }
+
+  // Agents workspace tabs (Automations, Artifacts) stay in Agents tab context unless opened separately
+  if (activeTabId === "agents") {
+    if (
+      pathMatchesPrefix(clean, "/dashboard/automations") &&
+      !tabs.some((t) => t.id === "automation")
+    ) {
+      const ag = tabs.find((t) => t.id === "agents");
+      if (ag) return ag;
+    }
+    if (
+      pathMatchesPrefix(clean, "/dashboard/artifacts") &&
+      !tabs.some((t) => t.id === "artifacts")
+    ) {
+      const ag = tabs.find((t) => t.id === "agents");
+      if (ag) return ag;
+    }
   }
 
   let bestTab: OpenAppTab | null = null;

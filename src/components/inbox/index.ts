@@ -21,3 +21,6 @@ export type { RulesSlideOverProps } from "./RulesSlideOver";
 export { MailboxSetupWizard } from "./MailboxSetupWizard";
 export type { MailboxSetupWizardProps } from "./MailboxSetupWizard";
 
+export { InboxSelectPopover } from "./InboxSelectPopover";
+export type { InboxSelectPopoverProps, InboxSelectOption, InboxOptionIcon } from "./InboxSelectPopover";
+

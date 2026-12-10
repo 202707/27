@@ -298,11 +298,8 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
                   <input
                     type="checkbox"
                     checked={rule.is_enabled === 1}
-                    onChange$={(e) => {
-                      props.onToggle$(
-                        rule.id,
-                        (e.currentTarget as HTMLInputElement).checked
-                      );
+                    onChange$={(_, el) => {
+                      props.onToggle$(rule.id, el.checked);
                     }}
                   />
                   <span class="slider" />
@@ -329,8 +326,8 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
               type="text"
               placeholder="e.g. Auto-archive newsletters"
               value={name.value}
-              onInput$={(e) => {
-                name.value = (e.currentTarget as HTMLInputElement).value;
+              onInput$={(_, el) => {
+                name.value = el.value;
               }}
             />
           </div>
@@ -340,8 +337,8 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
               class="textarea"
               placeholder="e.g. If the email looks like a newsletter, archive it and mark as done."
               value={prompt.value}
-              onInput$={(e) => {
-                prompt.value = (e.currentTarget as HTMLTextAreaElement).value;
+              onInput$={(_, el) => {
+                prompt.value = el.value;
               }}
             />
           </div>
@@ -352,8 +349,8 @@ export const RulesSlideOver = component$<RulesSlideOverProps>((props) => {
               type="text"
               placeholder='[{"action":"archive"}]'
               value={actionsJson.value}
-              onInput$={(e) => {
-                actionsJson.value = (e.currentTarget as HTMLInputElement).value;
+              onInput$={(_, el) => {
+                actionsJson.value = el.value;
               }}
             />
           </div>

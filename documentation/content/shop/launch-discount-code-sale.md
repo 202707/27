@@ -81,12 +81,178 @@ The printed receipt shows a dedicated discount line item reflecting the applied 
 - [Discount Codes](/docs/shop/discount-codes): Explore flat-rate and buy-one-get-one coupon options.
 - [Billing and Sales Analytics](/docs/shop/billing-sales-analytics): Measure the net profit impact of your promotional sale.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Create and launch time-limited discount coupons for festive sales, weekend promotions, or clearance events.</p>
-<h2>Setup Checklist</h2>
+<p>Set up and launch a seasonal coupon promotion with order minimums, discount caps, and automated expiration dates.</p>
+
+<h2>Requirements</h2>
+
 <ul>
-  <li>Define coupon code name (e.g. <code>DIWALI10</code> or <code>WEEKEND20</code>).</li>
-  <li>Set start date and expiration timestamp.</li>
-  <li>Configure minimum order requirement and maximum discount cap.</li>
+  <li>An active profile with the <strong>Shop</strong> app installed</li>
+  <li>Items in stock ready for the promotional campaign</li>
 </ul>
+
+<h2>Step 1: Create the Promotional Coupon</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Settings &gt;</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Settings</strong> &gt; <strong>Discount Codes &amp; Coupons</strong> (<code>/dashboard/shop/settings/discounts</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Add Discount Code</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Add Discount Code</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. In the Code field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Code</strong> field, enter a punchy coupon code (for example, <code>SUMMERSALE</code> or <code>FESTIVE20</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Set the Discount Type to percent</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Set the <strong>Discount Type</strong> to <code>percent</code>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. In the Value field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Value</strong> field, enter the discount percentage (such as <code>20</code> for 20% off).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. In the Minimum Order Value field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Minimum Order Value</strong> field, enter a qualification spend (for example, <code>₹1,000</code> or <code>$50</code>) to protect profit margins.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. In the Maximum Discount Cap field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Maximum Discount Cap</strong> field, enter a ceiling (such as <code>₹500</code> or <code>$30</code>) so high-value items do not generate unsustainable losses.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">8. Set the Start Date to today</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Set the <strong>Start Date</strong> to today and the <strong>Expiration Date</strong> to the final day of your campaign.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">9. Select Save Discount</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Save Discount</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Step 2: Announce the Promotion</h2>
+
+<p>Share your code across marketing channels:</p>
+
+<ul>
+  <li>Post the coupon code to your social channels using <strong>Social</strong> (<code>/dashboard/social</code>).</li>
+  <li>Add a promotional banner to your storefront in <strong>Website</strong> (<code>/dashboard/pages</code>).</li>
+</ul>
+
+<h2>Step 3: Redeem the Coupon at Checkout</h2>
+
+<p>When customers present the coupon at your retail counter:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Billing and select</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Shop</strong> &gt; <strong>Billing</strong> and select <strong>New Bill</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Scan or enter the customer's items</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Scan or enter the customer's items.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Verify that the subtotal satisfies your</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Verify that the subtotal satisfies your minimum spend threshold.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Select Add Coupon / Discount</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Add Coupon / Discount</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Enter the coupon code and select</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the coupon code and select <strong>Apply</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. The bill shows the deducted discount</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The bill shows the deducted discount amount and recalculates the grand total.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. Complete payment and print the receipt</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Complete payment and print the receipt.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Step 4: Track Campaign Redemptions</h2>
+
+<p>Review how the campaign performs in real time.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Return to Shop &gt; Settings &gt;</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Return to <strong>Shop</strong> &gt; <strong>Settings</strong> &gt; <strong>Discount Codes &amp; Coupons</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Check the Usage Count column next</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Check the <strong>Usage Count</strong> column next to your promotion.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Review total redemptions and aggregate sales</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Review total redemptions and aggregate sales generated during the promotional window.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Check It Worked</h2>
+
+<p>The printed receipt shows a dedicated discount line item reflecting the applied code, and your discount dashboard tallies each successful redemption.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I limit a sale coupon to the first 50 customers?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Set the Total Usage Limit to 50 when creating the code. Once 50 orders redeem the code, it expires automatically.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can a customer combine two discount codes on one bill?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No. BusinessKit allows one coupon code per transaction to prevent compounding unintentional margin losses.</p>
+    </div>
+  </div>
+</div>
 ```

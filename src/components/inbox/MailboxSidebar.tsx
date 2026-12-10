@@ -215,8 +215,8 @@ export const MailboxSidebar = component$<MailboxSidebarProps>((props) => {
           type="text"
           placeholder="Search mailboxes…"
           value={search.value}
-          onInput$={(e) => {
-            search.value = (e.currentTarget as HTMLInputElement).value;
+          onInput$={(_, el) => {
+            search.value = el.value;
           }}
         />
       </div>

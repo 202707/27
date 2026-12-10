@@ -70,33 +70,133 @@ The invoice payment breakdown updates immediately. If the cumulative payments eq
 - [POS Shifts and Cash Counting](/docs/shop/pos-shifts-cash-counting): Reconcile drawer cash with daily receipts.
 - [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Issue unpaid invoices to trusted accounts.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Record customer payments using multiple payment methods on a single transaction, accept credit balances, and track partial due settlements.</p>
-<div class="info-card" data-variant="info">
-  <div class="info-card-title">Split Tender Flexibility</div>
-  <p>Accept a combination of cash, card swipe, UPI QR code, and customer wallet points on a single invoice.</p>
+<p>Record customer payments against invoices using cash, card terminals, UPI apps, or direct bank transfers.</p>
+
+<h2>Requirements</h2>
+
+<ul>
+  <li>An active profile with the <strong>Shop</strong> app installed</li>
+  <li>An existing sales invoice created in your billing ledger</li>
+</ul>
+
+<h2>Collect Payment at Checkout</h2>
+
+<p>When finalizing a bill during point of sale checkout, collect the full balance immediately.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. On the New Bill modal</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>On the <strong>New Bill</strong> modal, review the calculated <strong>Grand Total</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Collect Payment</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Collect Payment</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Choose the customer's payment mode</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Choose the customer's payment mode:</p>
+      <ul>
+        <li><strong>Cash</strong>: Enter the amount tendered. BusinessKit displays any change due.</li>
+        <li><strong>Card</strong>: Swipe or tap on your external card terminal and optionally enter the authorization reference code.</li>
+        <li><strong>UPI</strong>: Present your static QR code or UPI ID for instant mobile payment verification.</li>
+        <li><strong>Bank Transfer</strong>: Enter the transaction reference number.</li>
+      </ul>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Select Complete Sale</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Complete Sale</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. The invoice status updates to Paid</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The invoice status updates to <strong>Paid</strong>, and cash sales register in the active shift drawer.</p>
+    </div>
+  </div>
 </div>
-<h2>Payment Recording Sequence</h2>
-<div class="steps">
-  <div class="step-item">
-    <div class="step-num">1</div>
-    <div class="step-body">
-      <strong>Select Payment Method</strong>
-      <p>Choose Cash, Card, UPI, or Store Credit.</p>
+
+<h2>Record Subsequent Payments</h2>
+
+<p>If an invoice was saved as unpaid or partially paid, record payments later when the customer settles their balance.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Billing</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Billing</strong> (<code>/dashboard/shop</code>).</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">2</div>
-    <div class="step-body">
-      <strong>Enter Amount Tendered</strong>
-      <p>Input payment amount; change due or outstanding balance recalculates automatically.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Locate the invoice on the Billing</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the invoice on the <strong>Billing Table</strong>.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">3</div>
-    <div class="step-body">
-      <strong>Complete Settlement</strong>
-      <p>Invoice marks as Paid or Partial with exact ledger entries.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Select the invoice row to open</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the invoice row to open the <strong>Invoice Details</strong> slideout.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. In the payments summary section</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the payments summary section, select <strong>Add Payment</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Enter the payment Amount Received</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the payment <strong>Amount Received</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Select the Payment Mode</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the <strong>Payment Mode</strong> (<code>cash</code>, <code>card</code>, <code>upi</code>, <code>bank</code>, or <code>cheque</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. Enter any transaction reference number</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter any transaction reference number or cheque details in the <strong>Reference</strong> input.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">8. Select Save Payment</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Save Payment</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Check It Worked</h2>
+
+<p>The invoice payment breakdown updates immediately. If the cumulative payments equal the grand total, the document status badge updates from <strong>Unpaid</strong> or <strong>Partial</strong> to a green <strong>Paid</strong> badge.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can a customer split payment between cash and card?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. You can record multiple payment entries against a single invoice until the amount due reaches zero.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What happens if a customer pays only part of their bill?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>The invoice status updates to partial, and the remaining amount due remains open or adds to the customer's outstanding credit ledger.</p>
     </div>
   </div>
 </div>

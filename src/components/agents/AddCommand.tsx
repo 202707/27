@@ -69,7 +69,7 @@ export const AddCommand = component$<AddCommandProps>(({
 }) => {
   const fName           = useSignal("");
   const fSlash          = useSignal("");
-  const fDomain         = useSignal<"shop" | "crm" | "content" | "pages" | "domains" | "system">("shop");
+  const fDomain         = useSignal<"shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "agents" | "automation" | "artifacts" | "system">("shop");
   const fCmsKey         = useSignal<string>("");
   const fDescription    = useSignal("");
   const fPromptTemplate = useSignal("");
@@ -282,9 +282,14 @@ export const AddCommand = component$<AddCommandProps>(({
           >
             <option value="shop">Shop & Stock (Inventory, Invoices, Pricing)</option>
             <option value="crm">CRM & Leads (Contacts, Clients, Vendors)</option>
+            <option value="inbox">Inbox & Triage (Threads, Drafts, Rules)</option>
+            <option value="social">Social Media (Posts, Replies, Competitors)</option>
+            <option value="agents">Agents & Analytics (Create Bots, Commands & Cost Data)</option>
+            <option value="automation">Automations & Flows (Scheduled & Event Workflows)</option>
             <option value="content">Blog, Newsletter, Docs & Guides</option>
             <option value="pages">Website & Pages (Landing Pages, Components)</option>
             <option value="domains">Domains & SSL (Renewal, Agent Notes)</option>
+            <option value="artifacts">Artifacts Studio (Reports, Slides, Carousels, Video)</option>
             <option value="system">System (Capabilities & Platform)</option>
           </select>
         </div>

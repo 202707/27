@@ -6,7 +6,16 @@ import { component$, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { LuBot, LuMessageSquare, LuBarChart3, LuTerminal, LuLayers, LuBell, LuZap } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
-import { getAgentAnalytics, listChatSessions, listAgentCommands, listAgentTools } from "~/lib/ipc";
+import {
+  getAgentAnalytics,
+  listChatSessions,
+  listAgentCommands,
+  listAgentTools,
+  listBots,
+  listBotSessions,
+  getChatHistory,
+} from "~/lib/ipc";
+import { useAppContext } from "~/lib/app-context";
 import {
   getCachedAgentAnalytics,
   setCachedAgentAnalytics,
@@ -16,6 +25,17 @@ import {
   setCachedCommandsList,
   getCachedToolsList,
   setCachedToolsList,
+  getCachedBotsList,
+  setCachedBotsList,
+  getCachedActiveBotId,
+  setCachedActiveBotId,
+  getCachedBotSessions,
+  setCachedBotSessions,
+  getCachedBotActiveSession,
+  setCachedBotActiveSession,
+  getCachedSessionMessages,
+  setCachedSessionMessages,
+  mapBotHistoryMessages,
 } from "~/lib/agent-config";
 import { normalizeCatalogTools } from "./AgentToolsPicker";
 
@@ -53,11 +73,56 @@ const TAB_ITEMS = [
 export const AgentTabs = component$(() => {
   useStyles$(TAB_STYLES);
   const loc = useLocation();
+  const appCtx = useAppContext();
   const path = loc.url.pathname;
 
-  // Pre-warm analytics, sessions, commands & tools immediately as soon as AgentTabs mounts in topbar
+  const prewarmBots$ = $((pid: string) => {
+    const warmRows = (botsList: any[]) => {
+      if (!Array.isArray(botsList) || botsList.length === 0) return;
+      if (!getCachedActiveBotId(pid)) {
+        setCachedActiveBotId(pid, botsList[0].id);
+      }
+      for (const b of botsList.slice(0, 8)) {
+        if (!getCachedBotSessions(b.id)) {
+          listBotSessions(b.id)
+            .then((sessList) => {
+              const rows = sessList || [];
+              setCachedBotSessions(b.id, rows);
+              if (rows.length > 0 && !getCachedBotActiveSession(b.id)) {
+                setCachedBotActiveSession(b.id, rows[0]);
+              }
+            })
+            .catch(() => {});
+        }
+        const sid = b.last_session_id;
+        if (sid && !getCachedSessionMessages(sid)) {
+          getChatHistory(sid)
+            .then((hist) => {
+              setCachedSessionMessages(sid, mapBotHistoryMessages(hist));
+            })
+            .catch(() => {});
+        }
+      }
+    };
+
+    const cached = getCachedBotsList(pid);
+    if (cached) {
+      warmRows(cached);
+      return;
+    }
+    listBots(false)
+      .then((list) => {
+        const rows = list || [];
+        setCachedBotsList(pid, rows);
+        warmRows(rows);
+      })
+      .catch(() => {});
+  });
+
+  // Pre-warm analytics, sessions, bots, commands & tools immediately as soon as AgentTabs mounts in topbar
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(() => {
+  useVisibleTask$(({ track }) => {
+    const pid = track(() => appCtx.activeProfileId.value) || "default";
     if (!getCachedAgentAnalytics()) {
       getAgentAnalytics().then((data) => {
         setCachedAgentAnalytics(data);
@@ -78,9 +143,11 @@ export const AgentTabs = component$(() => {
         setCachedToolsList(normalizeCatalogTools(tools));
       }).catch(() => {});
     }
+    void prewarmBots$(pid);
   });
 
   const prefetchData = $((href: string) => {
+    const pid = appCtx.activeProfileId.value || "default";
     if (href === "/dashboard/agents/analytics/") {
       if (!getCachedAgentAnalytics()) {
         getAgentAnalytics().then((data) => {
@@ -93,6 +160,8 @@ export const AgentTabs = component$(() => {
           setCachedSessionsList(list);
         }).catch(() => {});
       }
+    } else if (href === "/dashboard/agents/bots/") {
+      void prewarmBots$(pid);
     } else if (href === "/dashboard/agents/commands/") {
       if (!getCachedCommandsList()) {
         listAgentCommands().then((cmds) => {

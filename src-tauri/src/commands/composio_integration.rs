@@ -252,6 +252,45 @@ pub async fn resolve_composio_child_credentials(
     })
 }
 
+fn extract_proxy_error(res: &Value, data: &Value) -> Option<String> {
+    if res.get("successful").and_then(|v| v.as_bool()) == Some(false) {
+        let msg = res
+            .get("error")
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| Some(v.to_string())))
+            .filter(|s| !s.trim().is_empty() && s != "null")
+            .or_else(|| data.pointer("/error/message").and_then(|v| v.as_str()).map(str::to_string))
+            .unwrap_or_else(|| data.to_string());
+        return Some(format!("Composio upstream error: {msg}"));
+    }
+    if let Some(err_val) = res
+        .get("error")
+        .filter(|v| !v.is_null() && v.as_str() != Some(""))
+    {
+        return Some(format!("Composio proxy error: {err_val}"));
+    }
+    if let Some(err_obj) = data
+        .get("error")
+        .filter(|v| !v.is_null() && v.as_str() != Some(""))
+    {
+        let detail = err_obj
+            .get("message")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| err_obj.to_string());
+        return Some(format!("Upstream API error: {detail}"));
+    }
+    if let Some(status) = res
+        .get("statusCode")
+        .or_else(|| res.get("status"))
+        .and_then(|v| v.as_i64())
+    {
+        if status >= 400 {
+            return Some(format!("Upstream HTTP {status}: {data}"));
+        }
+    }
+    None
+}
+
 /// Execute an authenticated upstream HTTP call through Composio's v3.1 proxy.
 pub async fn composio_proxy_request(
     api_key: &str,
@@ -269,7 +308,36 @@ pub async fn composio_proxy_request(
         body,
     };
     let res = composio_post(api_key, ".1/tools/execute/proxy", &req).await?;
-    Ok(parse_proxy_data(&res))
+    let data = parse_proxy_data(&res);
+    if let Some(err) = extract_proxy_error(&res, &data) {
+        return Err(err);
+    }
+    Ok(data)
+}
+
+#[cfg(test)]
+mod proxy_error_tests {
+    use super::extract_proxy_error;
+    use serde_json::json;
+
+    #[test]
+    fn test_extract_proxy_error_detects_wrapped_upstream_failures() {
+        let gmail_400 = json!({
+            "successful": true,
+            "data": { "error": { "code": 400, "message": "Invalid threadId value" } }
+        });
+        assert!(extract_proxy_error(&gmail_400, gmail_400.get("data").unwrap())
+            .unwrap()
+            .contains("Invalid threadId value"));
+
+        let comp_fail = json!({ "successful": false, "error": "Insufficient scope" });
+        assert!(extract_proxy_error(&comp_fail, &json!(null))
+            .unwrap()
+            .contains("Insufficient scope"));
+
+        let ok = json!({ "successful": true, "data": { "id": "193a", "labelIds": ["SENT"] } });
+        assert!(extract_proxy_error(&ok, ok.get("data").unwrap()).is_none());
+    }
 }
 
 /// Look up an enabled auth_config for `toolkit_slug`, or create a Composio-managed one.

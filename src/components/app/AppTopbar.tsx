@@ -84,7 +84,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.28", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.29", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -220,7 +220,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.28");
+  const currentAppVersion = useSignal("0.0.29");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -417,9 +417,13 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
     }
   });
 
-  // Fetch running app version and check latest GitHub release
+  // Fetch running app version and check latest GitHub release once per window session
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
+    if (typeof window !== "undefined") {
+      if ((window as any).__bkTopbarUpdateChecked) return;
+      (window as any).__bkTopbarUpdateChecked = true;
+    }
     try {
       // Query native updater module (accurate OS + Arch detection from Rust)
       try {

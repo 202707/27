@@ -558,6 +558,7 @@ pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     }
 
     // 2. Clear in-memory session cache & disconnect DB
+    crate::commands::onboarding::invalidate_bg_profile_caches().await;
     state.ready_profiles.write().await.clear();
     *state.user_db.write().await = None;
     *state.active_profile_id.write().await = None;

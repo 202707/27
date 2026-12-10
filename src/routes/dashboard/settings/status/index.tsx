@@ -4,7 +4,7 @@
 import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { useAppContext } from "~/lib/app-context";
-import { getUserdbStatus, provisionUserDbNow, provisionMigrationsNow, recreateUserTable, recreateUserTriggers, recreateSingleTrigger } from "~/lib/ipc";
+import { getUserdbStatus, provisionUserDbNow, provisionMigrationsNow, recreateUserTable, recreateUserTriggers, recreateSingleTrigger, recreateUserIndexes, recreateSingleIndex } from "~/lib/ipc";
 import {
   LuUser, LuLink, LuDatabase, LuCalendar,
   LuTable, LuGitBranch, LuZap, LuEye, LuRefreshCw, LuCode,
@@ -30,6 +30,8 @@ export default component$(() => {
   const migrating    = useSignal(false);
   const provisionMsg = useSignal<{ ok: boolean; msg: string } | null>(null);
   const recreatingTable = useSignal<string | null>(null);
+  const recreatingIndexGroup = useSignal<string | null>(null);
+  const recreatingSingleIdx = useSignal<string | null>(null);
   const recreatingTriggerGroup = useSignal<string | null>(null);
   const recreatingSingleTrg = useSignal<string | null>(null);
   const selectedTableTab = useSignal<string>("all");
@@ -104,6 +106,34 @@ export default component$(() => {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {
       recreatingTable.value = null;
+    }
+  });
+
+  const runRecreateIndexes = $(async (module?: string) => {
+    recreatingIndexGroup.value = module ?? "all";
+    provisionMsg.value = null;
+    try {
+      const msg = await recreateUserIndexes(module);
+      provisionMsg.value = { ok: true, msg };
+      await refresh(true);
+    } catch (e: any) {
+      provisionMsg.value = { ok: false, msg: String(e) };
+    } finally {
+      recreatingIndexGroup.value = null;
+    }
+  });
+
+  const runRecreateSingleIndex = $(async (indexName: string) => {
+    recreatingSingleIdx.value = indexName;
+    provisionMsg.value = null;
+    try {
+      const msg = await recreateSingleIndex(indexName);
+      provisionMsg.value = { ok: true, msg };
+      await refresh(true);
+    } catch (e: any) {
+      provisionMsg.value = { ok: false, msg: String(e) };
+    } finally {
+      recreatingSingleIdx.value = null;
     }
   });
 
@@ -194,7 +224,9 @@ export default component$(() => {
       {s && (
         (() => {
           const missingCount = s.tables.filter(t => !t.exists).length;
-          const isReady = missingCount === 0 && s.last_provisioned_at;
+          const missingColCount = s.tables.reduce((acc: number, t: any) => acc + (Array.isArray(t.missing_columns) ? t.missing_columns.length : 0), 0);
+          const missingIndexCount = s.indexes.filter(i => !i.exists).length;
+          const isReady = missingCount === 0 && missingColCount === 0 && missingIndexCount === 0 && s.last_provisioned_at;
           
           return (
             <div style={`background:${isReady ? 'var(--surface-3)' : 'var(--surface-2)'};border-radius:var(--radius-md);border:1px solid var(--border);padding:1.25rem 1.5rem;margin-bottom:1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;`}>
@@ -217,7 +249,7 @@ export default component$(() => {
                 <>
                   <div>
                     <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.2rem 0;color:var(--success,#10B981);">Workspace Ready</h2>
-                    <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">All tables have been provisioned.</p>
+                    <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">All tables and columns are up-to-date.</p>
                   </div>
                   <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
                     <button
@@ -231,17 +263,45 @@ export default component$(() => {
               ) : (
                 <>
                   <div>
-                    <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.2rem 0;color:var(--warning,#F59E0B);">Missing Tables Detected</h2>
-                    <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">We found {missingCount} missing tables.</p>
+                    <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.2rem 0;color:var(--warning,#F59E0B);">
+                      {missingCount > 0 ? "Missing Tables Detected" : missingColCount > 0 ? "Missing Columns Detected" : "Missing Indexes Detected"}
+                    </h2>
+                    <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">
+                      {[
+                        missingCount > 0 ? `${missingCount} missing table(s)` : "",
+                        missingColCount > 0 ? `${missingColCount} missing column(s)` : "",
+                        missingIndexCount > 0 ? `${missingIndexCount} missing index(es)` : "",
+                      ].filter(Boolean).join(", ")}
+                    </p>
                   </div>
                   <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
-                    <button
-                      disabled={provisioning.value}
-                      onClick$={runProvision}
-                      style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;opacity:${provisioning.value ? 0.7 : 1};`}
-                    >
-                      {provisioning.value ? "Running…" : "Provision All Missing"}
-                    </button>
+                    {missingIndexCount > 0 && (
+                      <button
+                        disabled={provisioning.value || migrating.value || recreatingIndexGroup.value !== null}
+                        onClick$={() => runRecreateIndexes(undefined)}
+                        style={`background:transparent;color:var(--text-primary);border:1px solid var(--border);padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;opacity:${recreatingIndexGroup.value !== null ? 0.7 : 1};`}
+                      >
+                        {recreatingIndexGroup.value !== null ? "Creating Indexes…" : "Create Missing Indexes"}
+                      </button>
+                    )}
+                    {missingColCount > 0 && (
+                      <button
+                        disabled={provisioning.value || migrating.value}
+                        onClick$={runProvisionMigrations}
+                        style={`background:transparent;color:var(--text-primary);border:1px solid var(--border);padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;opacity:${migrating.value ? 0.7 : 1};`}
+                      >
+                        {migrating.value ? "Migrating…" : "Run Migrations"}
+                      </button>
+                    )}
+                    {missingCount > 0 && (
+                      <button
+                        disabled={provisioning.value}
+                        onClick$={runProvision}
+                        style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;opacity:${provisioning.value ? 0.7 : 1};`}
+                      >
+                        {provisioning.value ? "Running…" : "Provision All Missing"}
+                      </button>
+                    )}
                   </div>
                 </>
               )}
@@ -384,15 +444,25 @@ export default component$(() => {
                         </thead>
                         <tbody>
                           {filteredList.map((t: any) => {
-                            const colOk = t.colCount !== null && t.colCount >= t.expectedCols;
+                            const missingCols: string[] = Array.isArray(t.missing_columns) ? t.missing_columns : [];
+                            const colOk = t.colCount !== null && t.colCount >= t.expectedCols && missingCols.length === 0;
                             return (
                               <tr key={t.name} class="status-table-row" style={`border-bottom:1px solid var(--border);background:${!t.exists ? "var(--surface-1)" : "transparent"};`}>
-                                <td style="padding:0.4rem 1.5rem;font-family:monospace;font-size:0.82rem;">{t.name}</td>
+                                <td style="padding:0.4rem 1.5rem;font-family:monospace;font-size:0.82rem;">
+                                  <div>{t.name}</div>
+                                  {missingCols.length > 0 && (
+                                    <div style="font-size:0.72rem;color:var(--warning,#F59E0B);margin-top:2px;">
+                                      Missing: {missingCols.join(", ")}
+                                    </div>
+                                  )}
+                                </td>
                                 <td style="padding:0.4rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);">{t.module ?? "—"}</td>
                                 <td style="padding:0.4rem 1.5rem;text-align:center;">
-                                  {t.exists 
-                                    ? <span style="color:var(--success,#10B981);font-size:0.85rem;">✓</span>
-                                    : <span style="color:var(--error,#EF4444);font-size:0.85rem;">✗ Missing</span>}
+                                  {!t.exists 
+                                    ? <span style="color:var(--error,#EF4444);font-size:0.85rem;">✗ Missing</span>
+                                    : missingCols.length > 0
+                                      ? <span style="color:var(--warning,#F59E0B);font-size:0.8rem;">! Cols</span>
+                                      : <span style="color:var(--success,#10B981);font-size:0.85rem;">✓</span>}
                                 </td>
                                 <td style={`padding:0.4rem 1.5rem;text-align:center;font-family:monospace;font-size:0.82rem;color:${colOk ? "var(--success,#10B981)" : t.exists ? "var(--error,#EF4444)" : "var(--text-secondary)"};`}>
                                   {t.colCount !== null ? `${t.colCount}/${t.expectedCols}` : "—"}
@@ -491,11 +561,13 @@ export default component$(() => {
                   }))
                 ];
 
+                const currentTab = tabs.find(t => t.id === selectedIndexTab.value) || tabs[0];
                 const filteredList = s.indexes.filter(idx => {
                   if (selectedIndexTab.value === "all") return true;
                   const mId = (idx.module || "Other").toLowerCase().replace(/[^a-z0-9_-]/g, "_");
                   return mId === selectedIndexTab.value;
                 });
+                const missingInTabCount = filteredList.filter(idx => !idx.exists).length;
 
                 return (
                   <>
@@ -514,6 +586,21 @@ export default component$(() => {
                           );
                         })}
                       </div>
+
+                      {missingInTabCount > 0 && (
+                        <button
+                          disabled={recreatingIndexGroup.value !== null}
+                          onClick$={() => runRecreateIndexes(selectedIndexTab.value === "all" ? undefined : selectedIndexTab.value)}
+                          style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.35rem 0.9rem;border-radius:4px;cursor:pointer;font-size:0.8rem;font-weight:500;display:flex;align-items:center;gap:0.4rem;opacity:${recreatingIndexGroup.value ? 0.7 : 1};`}
+                        >
+                          <LuGitBranch style="width:0.85rem;height:0.85rem;" />
+                          <span>
+                            {recreatingIndexGroup.value !== null
+                              ? "Creating Indexes…"
+                              : `Create Missing (${missingInTabCount} · ${currentTab.label})`}
+                          </span>
+                        </button>
+                      )}
                     </div>
 
                     {filteredList.length === 0 ? (
@@ -527,6 +614,7 @@ export default component$(() => {
                               <th style="text-align:left;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Module</th>
                               <th style="text-align:left;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Table</th>
                               <th style="text-align:center;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;width:6rem;">Status</th>
+                              <th style="text-align:right;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Action</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -539,6 +627,25 @@ export default component$(() => {
                                   {idx.exists 
                                     ? <span style="color:var(--success,#10B981);font-size:0.85rem;">✓</span>
                                     : <span style="color:var(--error,#EF4444);font-size:0.85rem;">✗ Missing</span>}
+                                </td>
+                                <td style="padding:0.4rem 1.5rem;text-align:right;">
+                                  {!idx.exists ? (
+                                    <button
+                                      disabled={recreatingSingleIdx.value === idx.name}
+                                      onClick$={() => runRecreateSingleIndex(idx.name)}
+                                      style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.25rem 0.75rem;border-radius:4px;cursor:pointer;font-size:0.8rem;"
+                                    >
+                                      {recreatingSingleIdx.value === idx.name ? "..." : "Create Index"}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      disabled={recreatingSingleIdx.value === idx.name}
+                                      onClick$={() => runRecreateSingleIndex(idx.name)}
+                                      style="background:transparent;color:var(--text-secondary);border:1px solid var(--border);padding:0.25rem 0.75rem;border-radius:4px;cursor:pointer;font-size:0.8rem;transition:all 0.15s;"
+                                    >
+                                      {recreatingSingleIdx.value === idx.name ? "..." : "Recreate"}
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             ))}

@@ -87,6 +87,11 @@ pub fn resolve_canonical_action_name(action: &str) -> String {
         "content.update" => "content_update",
         "pages.publish" => "page_publish",
         "domains.list_expiring" => "domain_list_expiring",
+        "inbox.primary_brief" => "inbox_run_primary_brief",
+        "inbox.daily_digest" => "inbox_run_daily_digest",
+        "inbox.run_triage" => "inbox_run_triage",
+        "crm.run_proactive" => "crm_run_proactive",
+        "social.run_triage" => "social_run_triage",
         "system.capabilities" => "system_get_capabilities",
         other => other,
     }
@@ -110,6 +115,116 @@ pub fn is_send_class_action(action: &str) -> bool {
             | "email.send_template"
             | "inbox.send_template"
     )
+}
+
+async fn execute_canonical_action(
+    canonical: &str,
+    args: Value,
+    ctx: &ToolCtx<'_>,
+) -> Result<Value, String> {
+    match canonical {
+        "inbox_run_primary_brief" => {
+            let hours = args.get("hours").and_then(Value::as_i64);
+            let res = crate::commands::inbox::agent::build_and_save_primary_brief_internal(
+                ctx.user_db,
+                &ctx.profile_id,
+                hours,
+            )
+            .await?;
+            Ok(json!({
+                "id": res.id,
+                "title": res.title,
+                "thread_count": res.thread_count,
+                "used_ai": res.used_ai,
+                "output": res.output,
+            }))
+        }
+        "inbox_run_daily_digest" => {
+            let item = crate::commands::inbox::agent::build_and_save_daily_digest_internal(
+                ctx.user_db,
+                &ctx.profile_id,
+                true,
+            )
+            .await?;
+            Ok(json!({ "digest": item }))
+        }
+        "inbox_run_triage" => {
+            let triage = crate::commands::inbox::agent::run_triage_pass_internal(
+                ctx.user_db,
+                &ctx.profile_id,
+            )
+            .await?;
+            let drafted = if args.get("auto_draft").and_then(Value::as_bool).unwrap_or(false) {
+                crate::commands::inbox::agent::auto_draft_clean_threads(ctx.user_db, &ctx.profile_id)
+                    .await
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let stale_nudges = if args.get("stale_nudges").and_then(Value::as_bool).unwrap_or(false) {
+                crate::commands::inbox::agent::detect_stale_awaiting_threads(
+                    ctx.user_db,
+                    &ctx.profile_id,
+                )
+                .await
+                .unwrap_or(0)
+            } else {
+                0
+            };
+            let proposals = if args.get("extract_proposals").and_then(Value::as_bool).unwrap_or(false) {
+                crate::commands::inbox::agent::extract_cross_domain_proposals(
+                    ctx.user_db,
+                    &ctx.profile_id,
+                    None,
+                )
+                .await
+                .ok()
+            } else {
+                None
+            };
+            Ok(json!({
+                "triage": triage,
+                "drafted": drafted,
+                "stale_nudges": stale_nudges,
+                "proposals": proposals,
+            }))
+        }
+        "crm_run_proactive" => {
+            let job = args.get("job").and_then(Value::as_str).unwrap_or("all");
+            let summary = crate::commands::crm_agent::run_crm_job_internal(
+                ctx.user_db,
+                &ctx.profile_id,
+                job,
+            )
+            .await?;
+            Ok(serde_json::to_value(summary).unwrap_or_else(|_| json!({})))
+        }
+        "social_run_triage" => {
+            let triage = crate::commands::social::agent::run_social_triage_internal(
+                ctx.user_db,
+                &ctx.profile_id,
+                None,
+            )
+            .await?;
+            let brief = if args.get("daily_brief").and_then(Value::as_bool).unwrap_or(false) {
+                let now = chrono::Utc::now().timestamp();
+                let today_str = chrono::Utc::now().format("%Y-%m-%d").to_string();
+                crate::commands::social::agent::build_social_daily_brief_internal(
+                    ctx.user_db,
+                    &ctx.profile_id,
+                    now,
+                    &today_str,
+                )
+                .await
+                .ok()
+                .flatten()
+            } else {
+                None
+            };
+            Ok(json!({ "triage": triage, "daily_brief": brief }))
+        }
+        _ => tools::execute(canonical, args, ctx).await,
+    }
 }
 
 fn is_action_allowlisted(action: &str, args: &Value, trigger_config: &Value) -> bool {
@@ -1013,7 +1128,7 @@ fn execute_step_slice<'a>(
                     media_attachment_id: None,
                     media_attachment_url: None,
                 };
-                let res = tools::execute(&canonical, resolved_args, &ctx).await?;
+                let res = execute_canonical_action(&canonical, resolved_args, &ctx).await?;
                 let ms = t0.elapsed().as_millis() as u64;
                 scope.steps.insert(step_id.clone(), res.clone());
                 logs.push(StepLogEntry {
@@ -1363,11 +1478,22 @@ pub async fn resolve_local_flow_approval(
     approve: bool,
     reason: Option<String>,
 ) -> Result<Option<Value>, String> {
+    let now = chrono::Utc::now().timestamp();
     let mut rows = conn
         .query(
-            "SELECT agent_id, input, output FROM agent_tasks \
-             WHERE id = ?1 AND profile_id = ?2 AND status = 'awaiting_approval' LIMIT 1",
-            crate::turso_params![task_id.to_string(), profile_id.to_string()],
+            "UPDATE agent_tasks \
+             SET status = CASE WHEN ?3 = 1 THEN 'running' ELSE status END, \
+                 updated_at = ?4 \
+             WHERE id = ?1 AND profile_id = ?2 \
+               AND status = 'awaiting_approval' \
+               AND input LIKE '%local_flow_resume%' \
+             RETURNING agent_id, input, output",
+            crate::turso_params![
+                task_id.to_string(),
+                profile_id.to_string(),
+                if approve { 1i64 } else { 0i64 },
+                now
+            ],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1387,11 +1513,18 @@ pub async fn resolve_local_flow_approval(
 
     let input_val: Value = serde_json::from_str(&input_raw).unwrap_or_else(|_| json!({}));
     if input_val.get("kind").and_then(Value::as_str) != Some("local_flow_resume") {
+        if approve {
+            let _ = conn
+                .execute(
+                    "UPDATE agent_tasks SET status = 'awaiting_approval' WHERE id = ?1 AND profile_id = ?2 AND status = 'running'",
+                    crate::turso_params![task_id.to_string(), profile_id.to_string()],
+                )
+                .await;
+        }
         return Ok(None);
     }
 
     let mut logs: Vec<StepLogEntry> = serde_json::from_str(&output_raw).unwrap_or_default();
-    let now = chrono::Utc::now().timestamp();
 
     if !approve {
         let reject_reason = reason.unwrap_or_else(|| "Rejected by human".into());
@@ -1493,7 +1626,7 @@ pub async fn resolve_local_flow_approval(
             media_attachment_id: None,
             media_attachment_url: None,
         };
-        let res = tools::execute(action_name, action_args, &ctx).await?;
+        let res = execute_canonical_action(action_name, action_args, &ctx).await?;
         scope.steps.insert(step_id, res.clone());
         logs.push(StepLogEntry {
             id: step_name,
@@ -2753,6 +2886,12 @@ mod tests {
         for stmt in crate::db::schema::social::SCHEMA_SQL {
             let _ = conn.execute(*stmt, crate::turso_params![]).await;
         }
+        for stmt in crate::db::schema::shop::SHOP_SCHEMA {
+            let _ = conn.execute(*stmt, crate::turso_params![]).await;
+        }
+        for stmt in crate::db::schema::shop_ops::SHOP_OPS_SCHEMA {
+            let _ = conn.execute(*stmt, crate::turso_params![]).await;
+        }
 
         let pid = format!("prof_p2_{label}");
         let now = chrono::Utc::now().timestamp();
@@ -2831,11 +2970,44 @@ mod tests {
         }
         assert_eq!(total_claims, 1, "[{label}] Multiple missed slots must collapse into 1 catch-up run");
 
-        // 3. Scheduled Inbox email > 2 hours late goes to approval (never auto-sends)
+        // 3. Scheduled Inbox email > 2 hours late goes to approval (never auto-sends), then approve once
+        let email_sends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let email_sends_srv = email_sends.clone();
+        let email_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let email_addr = email_listener.local_addr().unwrap();
+        let email_srv_handle = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            loop {
+                let Ok((mut sock, _)) = email_listener.accept().await else {
+                    break;
+                };
+                let sc = email_sends_srv.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let _ = sock.read(&mut buf).await;
+                    let n = sc.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    let body = format!("{{\"success\":true,\"result\":{{\"id\":\"cf_late_ok_{n}\"}}}}");
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        let cf_extra = json!({ "account_id": format!("test_http::acc_p2::http://{email_addr}") }).to_string();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, name, service, access_token, extra, is_active, created_at, updated_at) \
+             VALUES ('conn_cf_p2', ?1, 'CF P2', 'cloudflare', 'tok_p2', ?2, 1, ?3, ?3)",
+            crate::turso_params![pid.clone(), cf_extra, now],
+        )
+        .await
+        .unwrap();
         conn.execute(
             "INSERT INTO inbox_mailboxes \
-             (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, send_provider, daily_send_cap, is_active, created_at, updated_at) \
-             VALUES ('mb_p2', ?1, 'hosted', 'general', 'draft', 'open', 'open', 'owner@acme.test', 'cf_email', 50, 1, ?2, ?2)",
+             (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, send_provider, send_connection_id, daily_send_cap, is_active, created_at, updated_at) \
+             VALUES ('mb_p2', ?1, 'hosted', 'general', 'draft', 'open', 'open', 'owner@acme.test', 'cf_email', 'conn_cf_p2', 50, 1, ?2, ?2)",
             crate::turso_params![pid.clone(), now],
         )
         .await
@@ -2851,8 +3023,83 @@ mod tests {
         .unwrap();
         let sent_late = crate::commands::inbox::provider::inbox_flush_scheduled_internal(&conn, &pid).await.unwrap();
         assert_eq!(sent_late, 0, "[{label}] Email > 2h late must NOT send automatically");
+        assert_eq!(email_sends.load(std::sync::atomic::Ordering::SeqCst), 0);
 
-        // 4. Scheduled Social post > 2 hours late goes to approval (never auto-publishes)
+        // Approve late email -> sends ONCE and never returns to approval
+        let email_task_id: String = conn
+            .query(
+                "SELECT id FROM agent_tasks WHERE profile_id = ?1 AND agent_id = 'inbox' AND source_id = 'msg_late_2h' AND status = 'awaiting_approval' LIMIT 1",
+                crate::turso_params![pid.clone()],
+            )
+            .await
+            .unwrap()
+            .next()
+            .await
+            .unwrap()
+            .unwrap()
+            .get(0)
+            .unwrap();
+        let inb_res = crate::commands::inbox::agent::resolve_inbox_approval_internal(&conn, &pid, &email_task_id, true, None)
+            .await
+            .unwrap();
+        assert_eq!(inb_res["result"]["ready_to_send"], json!(true));
+        let sent_msg = crate::commands::inbox::provider::inbox_send_by_id_internal(&conn, &pid, "msg_late_2h", None)
+            .await
+            .unwrap();
+        assert_eq!(sent_msg.send_status.as_deref(), Some("sent"));
+        assert_eq!(email_sends.load(std::sync::atomic::Ordering::SeqCst), 1, "[{label}] Approved late email must send exactly ONCE");
+        assert_eq!(crate::commands::inbox::provider::inbox_flush_scheduled_internal(&conn, &pid).await.unwrap(), 0);
+        assert!(crate::commands::inbox::agent::resolve_inbox_approval_internal(&conn, &pid, &email_task_id, true, None).await.is_err());
+        email_srv_handle.abort();
+
+        // 4. Scheduled Social post > 2 hours late goes to approval (never auto-publishes), then approve once
+        let social_posts_sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let social_posts_srv = social_posts_sent.clone();
+        let social_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let social_addr = social_listener.local_addr().unwrap();
+        let social_srv_handle = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            loop {
+                let Ok((mut sock, _)) = social_listener.accept().await else {
+                    break;
+                };
+                let sc = social_posts_srv.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let _ = sock.read(&mut buf).await;
+                    let n = sc.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                    let body = format!("{{\"ok\":true,\"id\":\"tw_{n}\"}}");
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, name, service, access_token, is_active, created_at, updated_at) \
+             VALUES ('conn_comp_p2', ?1, 'Composio P2', 'composio', 'comp_tok_p2', 1, ?2, ?2)",
+            crate::turso_params![pid.clone(), now],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO social_accounts (id, profile_id, platform, platform_username, is_connected, is_active, created_at, updated_at) \
+             VALUES ('acc_tw', ?1, 'twitter', 'acme', 1, 1, ?2, ?2)",
+            crate::turso_params![pid.clone(), now],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO social_account_connections (social_account_id, connection_id, external_account_id, is_primary, created_at) \
+             VALUES ('acc_tw', 'conn_comp_p2', ?1, 1, ?2)",
+            crate::turso_params![format!("test_http::http://{social_addr}/publish"), now],
+        )
+        .await
+        .unwrap();
+
         let late_post_ts = now - 8_000;
         conn.execute(
             "INSERT INTO social_posts \
@@ -2864,8 +3111,39 @@ mod tests {
         .unwrap();
         let (pub_cnt, appr_cnt) = crate::commands::social::agent::tick_scheduled_composio_social_posts(&conn, &pid, now).await;
         assert_eq!((pub_cnt, appr_cnt), (0, 1), "[{label}] Social post > 2h late must move to approval");
+        assert_eq!(social_posts_sent.load(std::sync::atomic::Ordering::SeqCst), 0);
 
-        // 5. Delayed automation > 2 hours late with send-class step goes to approval even when approval_mode='auto'
+        let social_task_id: String = conn
+            .query(
+                "SELECT id FROM agent_tasks WHERE profile_id = ?1 AND agent_id = 'social' AND source_id = 'sp_late_2h' AND status = 'awaiting_approval' LIMIT 1",
+                crate::turso_params![pid.clone()],
+            )
+            .await
+            .unwrap()
+            .next()
+            .await
+            .unwrap()
+            .unwrap()
+            .get(0)
+            .unwrap();
+        let soc_res = crate::commands::social::agent::resolve_social_approval_internal(&conn, &pid, &social_task_id, true, None)
+            .await
+            .unwrap();
+        assert_eq!(soc_res["status"], json!("approved"));
+        assert_eq!(soc_res["result"]["status"], json!("published"));
+        assert_eq!(social_posts_sent.load(std::sync::atomic::Ordering::SeqCst), 1, "[{label}] Approved late social post must publish exactly ONCE");
+        assert_eq!(crate::commands::social::agent::tick_scheduled_composio_social_posts(&conn, &pid, now).await, (0, 0));
+        assert!(crate::commands::social::agent::resolve_social_approval_internal(&conn, &pid, &social_task_id, true, None).await.is_err());
+        social_srv_handle.abort();
+
+        // 5. Delayed automation > 2 hours late with send-class step goes to approval even when approval_mode='auto', then approve once
+        conn.execute(
+            "INSERT INTO shop_documents (id, profile_id, doc_type, doc_number, status, grand_total, created_at, updated_at) \
+             VALUES ('inv_late_1', ?1, 'invoice', 'INV-9001', 'draft', 150.0, ?2, ?2)",
+            crate::turso_params![pid.clone(), now],
+        )
+        .await
+        .unwrap();
         conn.execute(
             "INSERT INTO agents (id, profile_id, name, role, domain, mode, provider, model, approval_mode, \
              trigger_type, is_active, is_published, is_archived, is_bot) \
@@ -2904,7 +3182,34 @@ mod tests {
         let ld_in: Value = serde_json::from_str(&ld_row.get::<String>(2).unwrap()).unwrap();
         assert_eq!(ld_in["lateSend"], json!(true));
 
+        // Approve concurrently twice -> only ONE executes `invoice_send`, status becomes completed, never returns to approval
+        let (ap_a, ap_b) = tokio::join!(
+            resolve_local_flow_approval(&conn, &pid, "task_late_delay", true, None),
+            resolve_local_flow_approval(&conn, &pid, "task_late_delay", true, None)
+        );
+        let ap_wins = [ap_a.unwrap(), ap_b.unwrap()].into_iter().flatten().count();
+        assert_eq!(ap_wins, 1, "[{label}] Concurrent approval of late automation send must win only once");
+        assert_eq!(tick_due_delayed_local_tasks(&conn, &pid).await, 0);
+
+        let inv_status: String = conn
+            .query("SELECT status FROM shop_documents WHERE id = 'inv_late_1'", crate::turso_params![])
+            .await
+            .unwrap()
+            .next()
+            .await
+            .unwrap()
+            .unwrap()
+            .get(0)
+            .unwrap();
+        assert_eq!(inv_status, "sent");
+
         // Print rows for verification audit
+        println!(
+            "=== [{label}] Phase 2 send counts: email_send_count={} social_post_count={} inv_status={} ===",
+            email_sends.load(std::sync::atomic::Ordering::SeqCst),
+            social_posts_sent.load(std::sync::atomic::Ordering::SeqCst),
+            inv_status,
+        );
         println!("=== [{label}] Phase 2 agents rows ===");
         let mut ag_q = conn
             .query("SELECT id, next_run_at FROM agents WHERE profile_id = ?1 ORDER BY id", crate::turso_params![pid.clone()])
@@ -2961,5 +3266,171 @@ mod tests {
         } else {
             panic!("Real Turso server (turso dev or TURSO_TEST_DATABASE_URL) is required for Phase 2 verification");
         }
+    }
+
+    #[tokio::test]
+    async fn test_opt_in_starter_canonical_actions_execute_e2e() {
+        let (_user_db, conn, _srv) = setup_provisioned_user_db("prof_optin_actions", "optin-actions").await;
+        for stmt in crate::db::schema::social::SCHEMA_SQL {
+            let _ = conn.execute(*stmt, crate::turso_params![]).await;
+        }
+        let ctx = ToolCtx {
+            user_db: &conn,
+            profile_id: "prof_optin_actions".to_string(),
+            agent_user_id: "automation".to_string(),
+            agent_name: "Starter Flow".to_string(),
+            media_attachment_id: None,
+            media_attachment_url: None,
+        };
+
+        assert_eq!(resolve_canonical_action_name("inbox.primary_brief"), "inbox_run_primary_brief");
+        assert_eq!(resolve_canonical_action_name("inbox.daily_digest"), "inbox_run_daily_digest");
+        assert_eq!(resolve_canonical_action_name("inbox.run_triage"), "inbox_run_triage");
+        assert_eq!(resolve_canonical_action_name("crm.run_proactive"), "crm_run_proactive");
+        assert_eq!(resolve_canonical_action_name("social.run_triage"), "social_run_triage");
+
+        let brief_res = execute_canonical_action(
+            &resolve_canonical_action_name("inbox.primary_brief"),
+            json!({ "hours": 24 }),
+            &ctx,
+        )
+        .await
+        .expect("inbox.primary_brief should execute cleanly");
+        assert_eq!(brief_res["thread_count"], json!(0));
+
+        let digest_res = execute_canonical_action(
+            &resolve_canonical_action_name("inbox.daily_digest"),
+            json!({}),
+            &ctx,
+        )
+        .await
+        .expect("inbox.daily_digest should execute even when background digest opt-in is false");
+        assert!(digest_res.get("digest").is_some());
+
+        let triage_res = execute_canonical_action(
+            &resolve_canonical_action_name("inbox.run_triage"),
+            json!({ "auto_draft": false, "stale_nudges": false, "extract_proposals": false }),
+            &ctx,
+        )
+        .await
+        .expect("inbox.run_triage should execute cleanly");
+        assert!(triage_res.get("triage").is_some());
+
+        let crm_res = execute_canonical_action(
+            &resolve_canonical_action_name("crm.run_proactive"),
+            json!({ "job": "all" }),
+            &ctx,
+        )
+        .await
+        .expect("crm.run_proactive should execute cleanly");
+        assert_eq!(crm_res["job"], json!("all"));
+
+        let social_res = execute_canonical_action(
+            &resolve_canonical_action_name("social.run_triage"),
+            json!({ "daily_brief": false }),
+            &ctx,
+        )
+        .await
+        .expect("social.run_triage should execute cleanly");
+        assert!(social_res.get("triage").is_some());
+    }
+
+    #[tokio::test]
+    async fn test_opt_in_config_defaults_and_automation_local_trigger_output_e2e() {
+        let (_user_db, conn, _srv) = setup_provisioned_user_db("prof_optin_e2e", "optin-e2e").await;
+        let pid = "prof_optin_e2e";
+        for stmt in crate::db::schema::domains::MY_DOMAINS_SCHEMA {
+            let _ = conn.execute(*stmt, crate::turso_params![]).await;
+        }
+        let now = chrono::Utc::now().timestamp();
+        conn.execute(
+            "INSERT INTO my_domains (id, profile_id, domain, tld, expires_at, auto_renew, created_at, updated_at)
+             VALUES ('dom_1', ?1, 'expiring.example.com', 'com', ?2, 0, ?3, ?3)",
+            crate::turso_params![pid.to_string(), now + 10 * 86_400, now],
+        )
+        .await
+        .unwrap();
+
+        // 1. Verify all proactive AI / digest background keys default to opt-in (false)
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "crm.proactive_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "inbox.digest_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "inbox.ai_triage_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "inbox.auto_draft_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "inbox.stale_nudges_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "inbox.proposals_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "social.triage_enabled").await);
+        assert!(!crate::commands::crm_agent::is_opt_in_enabled(&conn, pid, "social.daily_brief_enabled").await);
+
+        let crm_cfg = crate::commands::crm_agent::load_crm_config(&conn, pid).await;
+        assert!(!crm_cfg.proactive_enabled);
+
+        // 2. Insert an App + Cloud automation with allowed_tools and canonical starter step
+        let steps = json!([
+            {
+                "id": "s1",
+                "type": "action",
+                "label": "Check expiring domains",
+                "action": "domains.list_expiring",
+                "args": { "within_days": 30 }
+            }
+        ]);
+        let tools_json = r#"["crm_search_contacts","contact_create"]"#;
+        conn.execute(
+            "INSERT INTO agents (id, profile_id, name, description, role, domain, mode, provider, model, \
+             allowed_tools, approval_mode, max_steps, handoff_targets, flow_steps, trigger_type, \
+             schedule_cron, schedule_tz, trigger_config, is_active, is_published, is_archived, created_at, updated_at) \
+             VALUES ('auto_dom_e2e', ?1, 'Expiring Domain Alert', 'Check expiring domains', 'Automation', 'domains', 'chat', \
+                     'openrouter', 'google/gemini-2.5-flash', ?2, 'auto', 8, '[]', ?3, 'cron', '0 9 * * 1', 'UTC', \
+                     '{\"runner\":\"cloud\"}', 1, 1, 0, unixepoch(), unixepoch())",
+            crate::turso_params![pid.to_string(), tools_json.to_string(), steps.to_string()],
+        )
+        .await
+        .unwrap();
+
+        let mut agent_rows = conn
+            .query(
+                &format!("SELECT {AGENT_SELECT_COLS} FROM agents WHERE id = 'auto_dom_e2e' AND profile_id = ?1"),
+                crate::turso_params![pid.to_string()],
+            )
+            .await
+            .unwrap();
+        let agent_row = agent_rows.next().await.unwrap().unwrap();
+        let agent = agent_from_row(&agent_row).unwrap();
+        assert!(agent.is_active);
+        assert!(agent.is_published);
+        assert_eq!(agent.allowed_tools, tools_json);
+
+        // 3. Execute locally (App-only test run path) even though is_published = true,
+        //    and assert agent_tasks.output stores JSON StepLogEntry[] readable by RunHistorySlideOver.
+        let (task_id, status, logs) = run_local_automation_now(
+            &conn,
+            pid,
+            &agent,
+            json!({ "kind": "manual", "source": "ui_test" }),
+        )
+        .await
+        .expect("local trigger should run even when is_published is true");
+
+        assert_eq!(status, "completed");
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].action.as_deref(), Some("domain_list_expiring"));
+
+        let mut t_rows = conn
+            .query(
+                "SELECT status, output FROM agent_tasks WHERE id = ?1 AND profile_id = ?2",
+                crate::turso_params![task_id, pid.to_string()],
+            )
+            .await
+            .unwrap();
+        let t_row = t_rows.next().await.unwrap().unwrap();
+        let db_status: String = t_row.get(0).unwrap();
+        let db_output: String = t_row.get(1).unwrap();
+        assert_eq!(db_status, "completed");
+        let parsed_out: Value = serde_json::from_str(&db_output).unwrap();
+        let arr = parsed_out.as_array().expect("agent_tasks.output must be a JSON array of step logs");
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["status"], json!("completed"));
+        let summary_str = arr[0].get("summary").and_then(Value::as_str).unwrap_or("");
+        assert!(summary_str.contains("expiring.example.com"), "expected domain in summary: {summary_str}");
     }
 }

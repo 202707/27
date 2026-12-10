@@ -64,43 +64,105 @@ The Shop card displays an **INSTALLED** badge with an **Open** button, and the s
 - [Categories, Brands and Collections](/docs/shop/categories-brands-collections): Group and classify items in your inventory.
 - [Invoices and Sales Orders](/docs/shop/invoices-sales-orders): Start creating retail bills and sales orders.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Installing the Shop application provisions all billing registers, customer tables, shift ledgers, and inventory matrices directly into your profile database.</p>
-<div class="info-card" data-variant="tip">
-  <div class="info-card-title">Provisioning Integrity</div>
-  <p>Installation executes local SQLite DDL migrations safely in a transactional boundary without overwriting existing product or account records.</p>
+<p>Install the Shop application into your profile database to enable retail checkout, inventory management, price lists, and shift tracking.</p>
+
+<h2>Requirements</h2>
+
+<ul>
+  <li>An active profile open in BusinessKit</li>
+  <li>A Pro or Business plan license allocated to your organization or profile</li>
+  <li>Active connection to your profile's Turso database</li>
+</ul>
+
+<h2>Install the App</h2>
+
+<p>Shop is available in the Business &amp; POS section of the application catalog.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. In the left navigation sidebar</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the left navigation sidebar, select <strong>Apps</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Locate the Shop card under</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the <strong>Shop</strong> card under the <strong>Business &amp; POS</strong> category.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. If the card displays Upgrade</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If the card displays <strong>Upgrade</strong>, assign a Pro license seat to this profile in <strong>Settings</strong> &gt; <strong>Organizations</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Select Install</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Install</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. BusinessKit runs DDL commands to establish</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>BusinessKit runs DDL commands to establish the required billing and operations tables in your database.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Once installation completes</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Once installation completes, the app routes automatically to <code>/dashboard/shop</code>.</p>
+    </div>
+  </div>
 </div>
-<h2>Installation Sequence</h2>
-<div class="steps">
-  <div class="step-item">
-    <div class="step-num">1</div>
-    <div class="step-body">
-      <strong>Open App Store</strong>
-      <p>Navigate to <em>Apps</em> from the primary desktop sidebar and locate the <strong>Shop</strong> card.</p>
+
+<h2>Open Shop After Installation</h2>
+
+<p>Once installed, Shop integrates into your main navigation flow.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open the left sidebar and select</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open the left sidebar and select <strong>Shop</strong>.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">2</div>
-    <div class="step-body">
-      <strong>Run Schema Migration</strong>
-      <p>Click <strong>Install</strong> to provision <code>shop_bills</code>, <code>shop_items</code>, <code>shop_shifts</code>, and related tables.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Alternatively</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Alternatively, select <strong>Open</strong> on the Shop card in the Apps catalog.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">3</div>
-    <div class="step-body">
-      <strong>Verify Workspace Access</strong>
-      <p>The <em>Shop</em> launcher immediately activates in your dashboard and navigation drawer.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. The landing screen displays quick links</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The landing screen displays quick links to Products &amp; Inventory, Restaurant &amp; Café, Hotel &amp; Stays, Customers, and Price Lists.</p>
     </div>
   </div>
 </div>
-<div class="faq-section">
-  <h2>Frequently Asked Questions</h2>
-  <details class="accordion-item">
-    <summary class="accordion-summary"><strong>Does installing Shop alter my existing Link in Bio or Store items?</strong></summary>
-    <div class="accordion-content">
-      <p>No. Shop shares the core product catalog and extends it with wholesale price lists, batches, and shift registers.</p>
+
+<h2>Check It Worked</h2>
+
+<p>The Shop card displays an <strong>INSTALLED</strong> badge with an <strong>Open</strong> button, and the sidebar exposes Shop routes and POS shortcuts.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What database tables are created when Shop installs?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Installing Shop provisions 8 core billing tables and 35 retail operations tables covering products, shifts, price lists, customer wallets, and restaurant layouts.</p>
     </div>
-  </details>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Do I need a separate license for Restaurant or Hotel features?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No. The Shop installation includes the complete suite, including restaurant floor management and hotel guest folios.</p>
+    </div>
+  </div>
 </div>
 ```

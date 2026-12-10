@@ -77,29 +77,161 @@ The invoice appears on your billing ledger marked with a green **Paid** badge, c
 - [POS Shifts and Cash Counting](/docs/shop/pos-shifts-cash-counting): Reconcile the day's cash receipts at shift close.
 - [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Handle accounts for customers who pay on invoice terms.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">A complete step-by-step cashier guide to ringing up walk-in retail purchases, scanning barcodes, taking payment, and printing receipts.</p>
-<h2>Checkout Execution Steps</h2>
-<div class="steps">
-  <div class="step-item">
-    <div class="step-num">1</div>
-    <div class="step-body">
-      <strong>Scan or Select Items</strong>
-      <p>Point barcode scanner at item tags or tap items from the visual catalog grid.</p>
+<p>Follow this walk-through recipe to ring up items for an anonymous retail counter customer, collect payment, and output a paper receipt in under a minute.</p>
+
+<h2>Requirements</h2>
+
+<ul>
+  <li>An active POS shift opened by your cashier</li>
+  <li>Items registered with prices in your product catalog</li>
+  <li>A connected receipt printer (USB, network, or Bluetooth)</li>
+</ul>
+
+<h2>Step 1: Open a New Bill</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. On your keyboard</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>On your keyboard, press <kbd class="tech-kbd">Cmd</kbd> + <kbd class="tech-kbd">N</kbd> (macOS) or <kbd class="tech-kbd">Ctrl</kbd> + <kbd class="tech-kbd">N</kbd> (Windows/Linux), or select <strong>New Bill</strong> on the Shop dashboard.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">2</div>
-    <div class="step-body">
-      <strong>Apply Discounts or Coupons</strong>
-      <p>Enter promo codes or select cashier discount presets if applicable.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. The checkout interface opens with Walk-in</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The checkout interface opens with <strong>Walk-in Customer</strong> pre-selected.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">3</div>
-    <div class="step-body">
-      <strong>Collect Payment & Print</strong>
-      <p>Select Cash or UPI, enter amount, and press <em>Pay & Print</em> to trigger thermal receipt output.</p>
+</div>
+
+<h2>Step 2: Add Items to the Cart</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Focus the product search field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Focus the product search field.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Scan the physical barcode</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Scan the physical barcode on the product, or type the item name or SKU.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. The item adds to the invoice</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The item adds to the invoice lines.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. If the customer buys multiples</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If the customer buys multiples, enter the quantity in the <strong>Qty</strong> box.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Repeat for all customer items</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Repeat for all customer items.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Step 3: Collect Payment</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Review the computed subtotal</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Review the computed subtotal, itemized taxes, and <strong>Grand Total</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Collect Payment</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Collect Payment</strong> (or press Enter).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. If the customer pays in cash</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If the customer pays in cash:</p>
+      <ul>
+        <li>Select <strong>Cash</strong>.</li>
+        <li>Enter the tendered banknote amount in the cash input.</li>
+        <li>The screen shows the exact change due to hand back to the customer.</li>
+      </ul>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. If the customer pays via card</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If the customer pays via card or UPI:</p>
+      <ul>
+        <li>Select <strong>Card</strong> or <strong>UPI</strong>.</li>
+        <li>Process the card terminal or present the counter QR code.</li>
+      </ul>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Select Complete Sale</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Complete Sale</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Step 4: Print the Receipt</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. When the sale completes</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>When the sale completes, the <strong>Print Preview</strong> modal displays automatically.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Verify the layout format is set</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Verify the layout format is set to <strong>Thermal (80mm)</strong> or <strong>Thermal (58mm)</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Select Print Receipt</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Print Receipt</strong> (or press Enter).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. The printer feeds the paper slip</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The printer feeds the paper slip and your cash drawer kicks open.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Check It Worked</h2>
+
+<p>The invoice appears on your billing ledger marked with a green <strong>Paid</strong> badge, cash totals credit to your active shift register, and product inventory quantities decrement by the billed count.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Do I have to register a walk-in customer's name?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No. Leaving the customer selector on Walk-in Customer allows immediate counter checkout without capturing contact or phone details.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I use hotkeys to speed up counter billing?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Press Cmd+N or Ctrl+N to open a new bill, scan barcodes directly into the search bar, and press Enter to complete payment.</p>
     </div>
   </div>
 </div>

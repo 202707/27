@@ -79,16 +79,16 @@ export const CategorySidebar = component$<Props>(
     });
 
     const isCollapsed = collapsed.value;
-    const w           = isCollapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded;
-    const ToggleIcon  = isCollapsed ? LuPanelRightClose : LuPanelLeftClose;
+    const w = isCollapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded;
+    const ToggleIcon = isCollapsed ? LuPanelRightClose : LuPanelLeftClose;
 
     // Style atoms — exact match of web
-    const r           = "0.5rem";
-    const baseRow     = `display:flex;width:100%;align-items:center;gap:0.75rem;padding:0.5rem;border-radius:${r};transition:background-color 0.15s ease;`;
-    const activeRow   = `${baseRow}background-color:var(--accent-soft);color:var(--text-primary);`;
-    const iconWrap    = `padding:0.5rem;border-radius:${r};transition:background-color 0.15s ease;`;
-    const iconActive  = `${iconWrap}background-color:var(--accent-soft);color:var(--text-primary);`;
-    const muted       = "color:var(--text-secondary);text-decoration:none;display:block;";
+    const r = "0.5rem";
+    const baseRow = `display:flex;width:100%;align-items:center;gap:0.75rem;padding:0.5rem;border-radius:${r};transition:background-color 0.15s ease;`;
+    const activeRow = `${baseRow}background-color:var(--accent-soft);color:var(--text-primary);`;
+    const iconWrap = `padding:0.5rem;border-radius:${r};transition:background-color 0.15s ease;`;
+    const iconActive = `${iconWrap}background-color:var(--accent-soft);color:var(--text-primary);`;
+    const muted = "color:var(--text-secondary);text-decoration:none;display:block;";
 
     const isActive = (path: string) =>
       loc.url.pathname === path || loc.url.pathname.startsWith(path + "/");
@@ -129,7 +129,7 @@ export const CategorySidebar = component$<Props>(
         `}>
           {!isCollapsed && (
             <h1 style="color:var(--text-primary);font-size:1.125rem;font-weight:600;margin:0;">
-              Links + CMS
+              Links
             </h1>
           )}
           <button
@@ -148,11 +148,11 @@ export const CategorySidebar = component$<Props>(
 
             {/* ── Enabled category links ── */}
             {sortedEnabled.value.map((slug) => {
-              const Icon    = CATEGORY_ICONS[slug] ?? LuLink;
-              const count   = linkCounts.value[slug] ?? 0;
-              const href    = categoryRoute(slug);
-              const active  = isActive(href);
-              const label   = slug === "feed" ? "Feed (Social)" : slug.charAt(0).toUpperCase() + slug.slice(1);
+              const Icon = CATEGORY_ICONS[slug] ?? LuLink;
+              const count = linkCounts.value[slug] ?? 0;
+              const href = categoryRoute(slug);
+              const active = isActive(href);
+              const label = slug === "feed" ? "Feed (Social)" : slug.charAt(0).toUpperCase() + slug.slice(1);
 
               return (
                 <RouterLink key={slug} href={href} style={muted} title={label}>

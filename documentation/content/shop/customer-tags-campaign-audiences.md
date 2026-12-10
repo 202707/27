@@ -71,12 +71,135 @@ When viewing the customer table or searching for clients during point of sale ch
 - [Vendors and Vendor Items](/docs/shop/vendors-vendor-items): Maintain your supplier catalog and purchase records.
 - [Price Lists and Customer Pricing](/docs/shop/price-lists-customer-pricing): Connect pricing rules to customer segments.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Tag and segment customer profiles by purchasing frequency, high-value status, or product interests to target promotional campaigns.</p>
-<h2>Segmentation Examples</h2>
+<p>Segment your customer directory into targeted audiences using custom tags to filter accounts, deliver tailored promotions, and identify key commercial buyers.</p>
+
+<h2>Requirements</h2>
+
 <ul>
-  <li><code>VIP</code>: High-volume or wholesale account buyers eligible for priority service.</li>
-  <li><code>Wholesale</code>: Contracted buyers with access to dedicated wholesale price tiers.</li>
-  <li><code>Inactive-60d</code>: Past customers who haven't placed an order in over 60 days.</li>
+  <li>An active profile with the <strong>Shop</strong> app installed</li>
+  <li>Access to the Customers management screen</li>
 </ul>
+
+<h2>Create and Assign Customer Tags</h2>
+
+<p>Tags act as flexible labels that you can attach to customer accounts.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Customers</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Customers</strong> (<code>/dashboard/shop/customers</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select any customer to open their</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select any customer to open their <strong>Customer Details</strong> slideout.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Locate the Tags section</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the <strong>Tags</strong> section in the details panel.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Type a new tag name</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Type a new tag name (such as <code>VIP</code>, <code>Wholesale</code>, <code>Local Regular</code>, or <code>Event Sponsor</code>) and press Enter to create it.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Alternatively</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Alternatively, select existing tags from the suggestions dropdown to attach them.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Select Save Preferences</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Save Preferences</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Filter Customers by Audience</h2>
+
+<p>Use tags to isolate specific groups for sales follow-ups or marketing campaigns.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. On the Shop Customers directory</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>On the <strong>Shop Customers</strong> directory, locate the tag filter bar at the top of the table.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select one or more tags</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select one or more tags (for example, <code>Wholesale</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. The directory updates in real time</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The directory updates in real time to display only customers assigned those tags.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Review aggregate statistics</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Review aggregate statistics, outstanding balances, and contact details for the filtered segment.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Manage Tag Taxonomy</h2>
+
+<p>Maintain a clean set of tags to keep your customer segmentation organized across your team.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. In the customer slideout or tag</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the customer slideout or tag settings, inspect existing tags.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Remove outdated tags from accounts</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Remove outdated tags from accounts by clicking the remove (<strong>X</strong>) indicator on the tag badge.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. When tags are deleted across all</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>When tags are deleted across all accounts, they retire from active suggestions.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Check It Worked</h2>
+
+<p>When viewing the customer table or searching for clients during point of sale checkout, customer names display their associated colored tag badges alongside their contact info.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can a customer have multiple tags simultaneously?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. You can assign as many tags as needed to a single customer profile, such as VIP, Wholesale, and Newsletter Subscriber.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I filter the customer directory by tag?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Selecting a tag filter on the customer table restricts the view to only accounts bearing that label.</p>
+    </div>
+  </div>
+</div>
 ```

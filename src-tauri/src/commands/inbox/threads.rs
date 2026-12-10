@@ -265,6 +265,7 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
         latest_snippet: Option<String>,
         latest_screen_status: Option<String>,
         latest_send_status: Option<String>,
+        has_sent: bool,
         fallback_name: Option<String>,
         fallback_email: Option<String>,
         inbound_name: Option<String>,
@@ -305,7 +306,10 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
                 agg.latest_set = true;
                 agg.latest_snippet = snippet;
                 agg.latest_screen_status = screen_status;
-                agg.latest_send_status = send_status;
+                agg.latest_send_status = send_status.clone();
+            }
+            if direction == "out" && send_status.as_deref() == Some("sent") {
+                agg.has_sent = true;
             }
 
             let parsed_from_email = extract_email_addr(&from_addr);
@@ -355,6 +359,13 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
             th.sender_email = agg.inbound_email.or(agg.fallback_email);
             th.sender_name = agg.inbound_name.or(agg.fallback_name);
             th.participant_emails = agg.participants;
+            if agg.has_sent {
+                let mut labels: Vec<String> = serde_json::from_str(&th.labels_json).unwrap_or_default();
+                if !labels.iter().any(|l| l.eq_ignore_ascii_case("SENT")) {
+                    labels.push("SENT".to_string());
+                    th.labels_json = serde_json::to_string(&labels).unwrap_or_else(|_| th.labels_json.clone());
+                }
+            }
         }
 
         // Match CRM contact: explicit thread link first, then sender_email, then participants
@@ -384,6 +395,83 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
     }
 }
 
+async fn backfill_orphan_outbound_threads(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) {
+    let mut rows = match conn
+        .query(
+            "SELECT id, mailbox_id, user_id, staff_id, replied_by, subject, send_status, received_at
+             FROM inbox_messages
+             WHERE profile_id = ?1
+               AND (thread_id IS NULL OR thread_id = '')
+               AND direction = 'out'
+               AND send_status IN ('sent', 'draft', 'scheduled')
+             ORDER BY received_at DESC
+             LIMIT 50",
+            crate::turso_params![profile_id.to_string()],
+        )
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+
+    while let Ok(Some(r)) = rows.next().await {
+        let msg_id = r.get::<String>(0).unwrap_or_default();
+        let mb_id = r.get::<String>(1).unwrap_or_default();
+        if msg_id.is_empty() || mb_id.is_empty() {
+            continue;
+        }
+        let user_id = r.get::<Option<String>>(2).unwrap_or(None);
+        let staff_id = r.get::<Option<String>>(3).unwrap_or(None);
+        let replied_by = r.get::<Option<String>>(4).unwrap_or(None);
+        let subject = r.get::<Option<String>>(5).unwrap_or(None);
+        let send_status = r.get::<Option<String>>(6).unwrap_or(None);
+        let received_at = r.get::<i64>(7).unwrap_or_else(|_| Utc::now().timestamp());
+
+        let is_sent = send_status.as_deref() == Some("sent");
+        let tid = uuid::Uuid::new_v4().to_string();
+        let thread_key = format!("local-{}", msg_id);
+        let state = if is_sent { "awaiting" } else { "none" };
+        let labels_json = if is_sent { "[\"SENT\"]" } else { "[\"DRAFT\"]" };
+        let replied_at = if is_sent { Some(received_at) } else { None };
+
+        if conn
+            .execute(
+                "INSERT INTO inbox_threads
+                 (id, profile_id, mailbox_id, user_id, staff_id, replied_by, replied_at,
+                  thread_key, subject, last_message_at, message_count, is_unread, state,
+                  labels_json, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, 0, ?11, ?12, ?10, ?10)",
+                crate::turso_params![
+                    tid.clone(),
+                    profile_id.to_string(),
+                    mb_id,
+                    user_id,
+                    staff_id,
+                    replied_by,
+                    replied_at,
+                    thread_key,
+                    subject,
+                    received_at,
+                    state,
+                    labels_json
+                ],
+            )
+            .await
+            .is_ok()
+        {
+            let _ = conn
+                .execute(
+                    "UPDATE inbox_messages SET thread_id = ?1 WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![tid, msg_id, profile_id.to_string()],
+                )
+                .await;
+        }
+    }
+}
+
 // ── inbox_list_threads ────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -397,6 +485,8 @@ pub async fn inbox_list_threads(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    backfill_orphan_outbound_threads(&conn, &profile_id).await;
 
     let cap = limit.unwrap_or(50).min(200);
 
@@ -472,12 +562,32 @@ pub async fn inbox_update_thread(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
+    let prev_labels: Option<String> = if data.labels_json.is_some() {
+        if let Ok(mut r) = conn
+            .query(
+                "SELECT COALESCE(labels_json, '[]') FROM inbox_threads WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                crate::turso_params![thread_id.clone(), profile_id.clone()],
+            )
+            .await
+        {
+            if let Ok(Some(row)) = r.next().await {
+                row.get::<String>(0).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut sets: Vec<&'static str> = Vec::new();
     let mut params: Vec<TursoParam> = Vec::new();
 
     sets.push("updated_at = ?");
     params.push(now.into());
 
+    let next_labels_for_sync = data.labels_json.clone();
     if let Some(v) = data.state             { sets.push("state = ?");              params.push(v.into()); }
     if let Some(v) = data.category          { sets.push("category = ?");           params.push(v.into()); }
     if let Some(v) = data.is_unread         { sets.push("is_unread = ?");          params.push(v.into()); }
@@ -500,6 +610,28 @@ pub async fn inbox_update_thread(
         sets.join(", ")
     );
     conn.execute(&sql, params).await.map_err(|e| e.to_string())?;
+
+    if let Some(ref prev) = prev_labels {
+        let had_inbox = serde_json::from_str::<Vec<String>>(prev)
+            .unwrap_or_default()
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case("INBOX"));
+        if let Some(ref next_json) = next_labels_for_sync {
+            let has_inbox = serde_json::from_str::<Vec<String>>(next_json)
+                .unwrap_or_default()
+                .iter()
+                .any(|l| l.eq_ignore_ascii_case("INBOX"));
+            if had_inbox != has_inbox {
+                let _ = super::provider::propagate_thread_inbox_label_remote(
+                    &conn,
+                    &profile_id,
+                    &thread_id,
+                    !has_inbox,
+                )
+                .await;
+            }
+        }
+    }
 
     let sel = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_THREAD);
     let mut rows = conn

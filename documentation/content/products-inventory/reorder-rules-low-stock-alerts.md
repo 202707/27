@@ -63,16 +63,136 @@ When on-hand balances fall below minimum quantities, items automatically appear 
 
 To follow a practical operational recipe for managing safety stocks, read [reorder stock before it runs out](/docs/products-inventory/reorder-stock-before-it-runs-out).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Prevent stockouts with automated reorder rules, threshold alerts, and suggested purchase quantities based on lead times and historical sales velocity.</p>
-<div class="info-card" data-variant="tip">
-  <div class="info-card-title">Automated Reorder Suggestions</div>
-  <p>When stock drops below the minimum threshold, BusinessKit generates one-click purchase order drafts grouped by primary supplier.</p>
+<p>Reorder rules protect your business from running out of top-selling products by <strong>automatically flagging merchandise when quantities breach minimum safe thresholds</strong>. BusinessKit monitors stock movements continuously and displays active warnings across inventory dashboards and purchase workflows.</p>
+
+<p>Reorder alerts track on-hand balances reported under <a href="/docs/products-inventory/stock-levels-by-warehouse">stock levels by warehouse</a>.</p>
+
+<h2>How Reorder Rules Function</h2>
+
+<p>BusinessKit defines reorder rules within <code>shop_reorder_rules</code> using a unique composite index of <code>(item_id, warehouse_id)</code>. This structure lets you assign high safety stocks to high-volume downtown stores and lower buffers to peripheral depots configured under <a href="/docs/shop/warehouses">warehouses</a>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Parameter</th>
+      <th>Function</th>
+      <th>Example Setting</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Minimum Quantity</strong> (<code>min_qty</code>)</td>
+      <td>Threshold at which low-stock warnings trigger</td>
+      <td><code>15 units</code></td>
+    </tr>
+    <tr>
+      <td><strong>Reorder Quantity</strong> (<code>reorder_qty</code>)</td>
+      <td>Suggested replenishment order size</td>
+      <td><code>50 units</code></td>
+    </tr>
+    <tr>
+      <td><strong>Triggered Alert</strong></td>
+      <td>Visual flag raised when <code>on_hand &lt;= min_qty</code></td>
+      <td>Amber warning badge</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Configuring a Reorder Rule</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Products and select</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Shop</strong> &gt; <strong>Products</strong> and select <strong>Reorder</strong> from the sub-navigation.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Click Set Reorder Alert to open</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Set Reorder Alert</strong> to open the rule configuration drawer.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Select the target product and warehouse</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the target product and warehouse facility.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Set the Minimum Quantity representing your</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Set the <strong>Minimum Quantity</strong> representing your safety buffer.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Set the Reorder Quantity representing your</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Set the <strong>Reorder Quantity</strong> representing your standard supplier order quantity.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Click Save Rule to activate monitoring</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Save Rule</strong> to activate monitoring.</p>
+    </div>
+  </div>
 </div>
-<h2>Threshold Parameters</h2>
-<ul>
-  <li><strong>Min Stock Level:</strong> The safety floor trigger that generates low-stock warning banners.</li>
-  <li><strong>Reorder Point (ROP):</strong> Calculated threshold accounting for supplier delivery lead times.</li>
-  <li><strong>Max Stock Level:</strong> Prevents overstocking and excessive capital lockup.</li>
-</ul>
+
+<pre><code class="language-plaintext">Shop &gt; Products &gt; Reorder
+  ├── Tab 1: Triggered Alerts (Items currently &lt;= Min Qty)
+  └── Tab 2: All Rules (Manage and adjust all configured thresholds)</code></pre>
+
+<h2>Managing Triggered Alerts</h2>
+
+<p>When on-hand balances fall below minimum quantities, items automatically appear in the <strong>Triggered Alerts</strong> tab:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Review Deficits</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Review Deficits</strong>: View the current on-hand balance alongside the defined safety minimum and recommended replenishment volume.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Inline Rule Edits</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Inline Rule Edits</strong>: Store managers can modify threshold values directly within the table cells without reopening the slide-over modal.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Generate Purchase Orders</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Generate Purchase Orders</strong>: Use the flagged item count to create supplier intake lines under <a href="/docs/products-inventory/goods-receipts">goods receipts (purchases)</a>.</p>
+    </div>
+  </div>
+</div>
+
+<p>To follow a practical operational recipe for managing safety stocks, read <a href="/docs/products-inventory/reorder-stock-before-it-runs-out">reorder stock before it runs out</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can an item have different reorder thresholds in different warehouses?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, reorder rules in BusinessKit are stored as unique pairs of item ID and warehouse ID, allowing distinct thresholds per retail or storage location.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">When does an item trigger a low-stock alert?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>An alert triggers whenever the total on-hand quantity derived from stock ledger transactions drops to or below the configured minimum quantity.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What is the recommended reorder quantity field used for?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>The reorder quantity specifies the standard batch size or economic order quantity recommended when raising a new purchase order with your supplier.</p>
+    </div>
+  </div>
+</div>
 ```

@@ -172,12 +172,12 @@ pub(crate) async fn is_social_jobs_enabled(conn: &TursoConn, profile_id: &str) -
 async fn read_social_config_internal(conn: &TursoConn, profile_id: &str) -> SocialAgentConfig {
     let jobs_enabled = is_social_jobs_enabled(conn, profile_id).await;
     let auto_draft_replies = match get_crm_config_val(conn, profile_id, "social.auto_draft_replies").await {
-        Some(v) if v == "false" || v == "0" => false,
-        _ => true,
+        Some(v) if v == "true" || v == "1" => true,
+        _ => false,
     };
     let auto_repurpose = match get_crm_config_val(conn, profile_id, "social.auto_repurpose").await {
-        Some(v) if v == "false" || v == "0" => false,
-        _ => true,
+        Some(v) if v == "true" || v == "1" => true,
+        _ => false,
     };
     let daily_llm_cap = get_crm_config_val(conn, profile_id, "social.daily_llm_cap")
         .await
@@ -871,7 +871,7 @@ pub async fn social_approve_post_draft(
     conn.execute(
         "UPDATE social_posts
          SET content = ?1, scheduled_for = ?2, approval_status = 'approved',
-             approved_at = ?3, approved_by = ?4, updated_at = ?3
+             error = NULL, approved_at = ?3, approved_by = ?4, updated_at = ?3
          WHERE id = ?5 AND profile_id = ?6",
         turso_params![
             final_content.clone(),
@@ -887,6 +887,14 @@ pub async fn social_approve_post_draft(
 
     if effective_mode == "publish" {
         let post = publish_social_post_by_id(&conn, &profile_id, &post_id).await?;
+        let _ = conn
+            .execute(
+                "UPDATE agent_tasks
+                 SET status = 'completed', output = '{\"published\":true}', completed_at = ?1, is_read = 1, updated_at = ?1
+                 WHERE profile_id = ?2 AND agent_id = 'social' AND task_type = 'social_post_approval' AND source_id = ?3 AND status = 'awaiting_approval'",
+                turso_params![now, profile_id.clone(), post_id.clone()],
+            )
+            .await;
         return Ok(json!({
             "approved": true,
             "mode": "publish",
@@ -1370,10 +1378,19 @@ pub async fn resolve_social_approval_internal(
 ) -> Result<Value, String> {
     let mut rows = conn
         .query(
-            "SELECT task_type, source_id, input FROM agent_tasks
+            "UPDATE agent_tasks
+             SET status = CASE WHEN ?3 = 1 THEN 'running' ELSE 'rejected' END,
+                 error = CASE WHEN ?3 = 1 THEN error ELSE ?4 END,
+                 is_read = CASE WHEN ?3 = 1 THEN is_read ELSE 1 END,
+                 updated_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2 AND agent_id = 'social' AND status = 'awaiting_approval'
-             LIMIT 1",
-            turso_params![approval_id.to_string(), profile_id.to_string()],
+             RETURNING task_type, source_id, input",
+            turso_params![
+                approval_id.to_string(),
+                profile_id.to_string(),
+                if approve { 1i64 } else { 0i64 },
+                reason.clone().unwrap_or_else(|| "Rejected by human".into())
+            ],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1392,17 +1409,16 @@ pub async fn resolve_social_approval_internal(
         .unwrap_or_else(|| json!({}));
 
     if !approve {
-        conn.execute(
-            "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, updated_at = unixepoch()
-             WHERE id = ?2 AND profile_id = ?3",
-            turso_params![
-                reason.unwrap_or_else(|| "Rejected by human".into()),
-                approval_id.to_string(),
-                profile_id.to_string()
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+        if task_type == "social_post_approval" {
+            if let Some(ref pid) = source_id {
+                let _ = conn
+                    .execute(
+                        "UPDATE social_posts SET approval_status = 'rejected', error = NULL, updated_at = unixepoch() WHERE id = ?1 AND profile_id = ?2",
+                        turso_params![pid.clone(), profile_id.to_string()],
+                    )
+                    .await;
+            }
+        }
         let cd_key = format!(
             "social_task_reject:{}:{}",
             task_type,
@@ -1413,6 +1429,31 @@ pub async fn resolve_social_approval_internal(
     }
 
     let exec_result = match task_type.as_str() {
+        "social_post_approval" => {
+            let post_id = payload
+                .get("post_id")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or(source_id.clone())
+                .ok_or("Missing post_id in social_post_approval proposal")?;
+            conn.execute(
+                "UPDATE social_posts
+                 SET approval_status = 'approved',
+                     approved_at = unixepoch(),
+                     error = NULL,
+                     updated_at = unixepoch()
+                 WHERE id = ?1 AND profile_id = ?2",
+                turso_params![post_id.clone(), profile_id.to_string()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            let published = publish_social_post_by_id(conn, profile_id, &post_id).await?;
+            json!({
+                "post_id": post_id,
+                "status": published.status,
+                "platform_post_id": published.platform_post_id,
+            })
+        }
         "crm_lead" => {
             let conv_id = payload
                 .get("conversation_id")
@@ -2185,26 +2226,119 @@ pub(crate) async fn tick_scheduled_composio_social_posts(
     (published, moved_to_approval)
 }
 
-/// 5-minute app-open background tick invoked alongside CRM & Inbox ticks in `lib.rs`.
-pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
-    if !is_social_jobs_enabled(conn, profile_id).await {
-        return;
+async fn has_social_background_work(conn: &TursoConn, profile_id: &str) -> bool {
+    match conn
+        .query(
+            "SELECT 1 WHERE \
+             EXISTS (SELECT 1 FROM social_accounts WHERE profile_id = ?1) \
+             OR EXISTS (SELECT 1 FROM social_posts WHERE profile_id = ?1) \
+             OR EXISTS (SELECT 1 FROM social_conversations WHERE profile_id = ?1) \
+             OR EXISTS (SELECT 1 FROM social_sequences WHERE profile_id = ?1 AND is_active = 1) \
+             OR EXISTS (SELECT 1 FROM social_automations WHERE profile_id = ?1 AND is_active = 1)",
+            turso_params![profile_id.to_string()],
+        )
+        .await
+    {
+        Ok(mut rows) => rows.next().await.ok().flatten().is_some(),
+        Err(_) => false,
+    }
+}
+
+pub(crate) async fn build_social_daily_brief_internal(
+    conn: &TursoConn,
+    profile_id: &str,
+    now: i64,
+    today_date: &str,
+) -> Result<Option<String>, String> {
+    let summary = social_get_today_internal(conn, profile_id).await?;
+    let activity = summary.pending_post_drafts
+        + summary.pending_reply_drafts
+        + summary.pending_agent_tasks
+        + summary.unread_conversations
+        + summary.unhealthy_accounts;
+    if activity == 0 {
+        return Ok(None);
     }
 
+    let top_post_line = if let Ok(mut tp) = conn
+        .query(
+            "SELECT p.platform, SUBSTR(p.content, 1, 90), COALESCE(pa.saves, 0) + COALESCE(pa.shares, 0) AS ss, COALESCE(pa.engagement_rate, 0)
+             FROM social_posts p
+             LEFT JOIN social_post_analytics pa ON pa.post_id = p.id
+             WHERE p.profile_id = ?1 AND p.status = 'published' AND COALESCE(p.hidden, 0) = 0
+               AND COALESCE(p.published_at, p.created_at) >= ?2
+             ORDER BY ss DESC, COALESCE(pa.engagement_rate, 0) DESC
+             LIMIT 1",
+            turso_params![profile_id.to_string(), now - 7 * 86_400],
+        )
+        .await
+    {
+        if let Ok(Some(r)) = tp.next().await {
+            format!(
+                " Top 7d post ({}): \"{}\" ({} saves+shares).",
+                r.get::<String>(0).unwrap_or_default(),
+                r.get::<String>(1).unwrap_or_default(),
+                r.get::<i64>(2).unwrap_or(0)
+            )
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+
+    let brief_txt = format!(
+        "Social Daily Brief ({today_date}): {} pending post draft(s), {} pending reply draft(s), {} pending proposal(s), {} unread thread(s), {} unhealthy account(s).{}",
+        summary.pending_post_drafts,
+        summary.pending_reply_drafts,
+        summary.pending_agent_tasks,
+        summary.unread_conversations,
+        summary.unhealthy_accounts,
+        top_post_line
+    );
+    let brief_id = new_id("sbrief");
+    let idem_key = format!("social_daily_brief:{today_date}:{profile_id}");
+    let _ = conn
+        .execute(
+            "INSERT OR IGNORE INTO agent_tasks (id, agent_id, profile_id, title, output, status, task_type, idempotency_key, is_read, completed_at, created_at, updated_at)
+             VALUES (?1, 'social', ?2, ?3, ?4, 'completed', 'daily_brief', ?5, 0, ?6, ?6, ?6)",
+            turso_params![
+                brief_id,
+                profile_id.to_string(),
+                format!("Social Daily Brief — {today_date}"),
+                brief_txt.clone(),
+                idem_key,
+                now
+            ],
+        )
+        .await;
+    Ok(Some(brief_txt))
+}
+
+/// 15-minute app-open background tick invoked alongside CRM & Inbox ticks in `lib.rs`.
+pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
     let now = now_ts();
+    if crate::commands::crm_agent::is_bg_domain_idle_cached(profile_id, "social", now).await {
+        return;
+    }
+    if !is_social_jobs_enabled(conn, profile_id).await || !has_social_background_work(conn, profile_id).await {
+        crate::commands::crm_agent::mark_bg_domain_idle(profile_id, "social", now, 900).await;
+        return;
+    }
 
     // 1. Flush Composio-only scheduled posts due now (Zernio handles its own server-side schedule)
     let _ = tick_scheduled_composio_social_posts(conn, profile_id, now).await;
 
-    // 2. Proactive inbox triage + capped AI reply drafts (CAS lease prevents multi-device overlap)
-    if crate::commands::crm_agent::try_claim_interval_lease(
-        conn,
-        profile_id,
-        "social.triage_last_run_at",
-        270,
-        now,
-    )
-    .await
+    // 2. Proactive inbox triage + capped AI reply drafts (opt-in via social.triage_enabled or Automations)
+    if crate::commands::crm_agent::is_opt_in_enabled(conn, profile_id, "social.triage_enabled").await
+        && crate::commands::crm_agent::try_claim_interval_lease(
+            conn,
+            profile_id,
+            "social.triage_last_run_at",
+            270,
+            now,
+        )
+        .await
     {
         let _ = run_social_triage_internal(conn, profile_id, None).await;
     }
@@ -2309,72 +2443,14 @@ pub async fn tick_social_jobs_if_due(conn: &TursoConn, profile_id: &str) {
         }
     }
 
-    // 6. Daily Social Brief notification (silent when zero pending/unread/unhealthy activity)
-    let today_date = Utc::now().format("%Y-%m-%d").to_string();
-    let last_brief_date = get_crm_config_val(conn, profile_id, "social.last_brief_date")
-        .await
-        .unwrap_or_default();
-    if last_brief_date != today_date {
-        if let Ok(summary) = social_get_today_internal(conn, profile_id).await {
-            let activity = summary.pending_post_drafts
-                + summary.pending_reply_drafts
-                + summary.pending_agent_tasks
-                + summary.unread_conversations
-                + summary.unhealthy_accounts;
-            if activity > 0 {
-                let top_post_line = if let Ok(mut tp) = conn
-                    .query(
-                        "SELECT p.platform, SUBSTR(p.content, 1, 90), COALESCE(pa.saves, 0) + COALESCE(pa.shares, 0) AS ss, COALESCE(pa.engagement_rate, 0)
-                         FROM social_posts p
-                         LEFT JOIN social_post_analytics pa ON pa.post_id = p.id
-                         WHERE p.profile_id = ?1 AND p.status = 'published' AND COALESCE(p.hidden, 0) = 0
-                           AND COALESCE(p.published_at, p.created_at) >= ?2
-                         ORDER BY ss DESC, COALESCE(pa.engagement_rate, 0) DESC
-                         LIMIT 1",
-                        turso_params![profile_id.to_string(), now - 7 * 86_400],
-                    )
-                    .await
-                {
-                    if let Ok(Some(r)) = tp.next().await {
-                        format!(
-                            " Top 7d post ({}): \"{}\" ({} saves+shares).",
-                            r.get::<String>(0).unwrap_or_default(),
-                            r.get::<String>(1).unwrap_or_default(),
-                            r.get::<i64>(2).unwrap_or(0)
-                        )
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                };
-
-                let brief_txt = format!(
-                    "Social Daily Brief ({today_date}): {} pending post draft(s), {} pending reply draft(s), {} pending proposal(s), {} unread thread(s), {} unhealthy account(s).{}",
-                    summary.pending_post_drafts,
-                    summary.pending_reply_drafts,
-                    summary.pending_agent_tasks,
-                    summary.unread_conversations,
-                    summary.unhealthy_accounts,
-                    top_post_line
-                );
-                let brief_id = new_id("sbrief");
-                let idem_key = format!("social_daily_brief:{today_date}:{profile_id}");
-                let _ = conn
-                    .execute(
-                        "INSERT OR IGNORE INTO agent_tasks (id, agent_id, profile_id, title, output, status, task_type, idempotency_key, is_read, completed_at, created_at, updated_at)
-                         VALUES (?1, 'social', ?2, ?3, ?4, 'completed', 'daily_brief', ?5, 0, ?6, ?6, ?6)",
-                        turso_params![
-                            brief_id,
-                            profile_id.to_string(),
-                            format!("Social Daily Brief — {today_date}"),
-                            brief_txt,
-                            idem_key,
-                            now
-                        ],
-                    )
-                    .await;
-            }
+    // 6. Daily Social Brief notification (opt-in via social.daily_brief_enabled or Automations; silent when activity == 0)
+    if crate::commands::crm_agent::is_opt_in_enabled(conn, profile_id, "social.daily_brief_enabled").await {
+        let today_date = Utc::now().format("%Y-%m-%d").to_string();
+        let last_brief_date = get_crm_config_val(conn, profile_id, "social.last_brief_date")
+            .await
+            .unwrap_or_default();
+        if last_brief_date != today_date {
+            let _ = build_social_daily_brief_internal(conn, profile_id, now, &today_date).await;
             let _ = set_crm_config_val(conn, profile_id, "social.last_brief_date", &today_date).await;
         }
     }
@@ -2576,6 +2652,12 @@ mod tests {
         assert_eq!(res["status"], "approved");
         assert!(res["result"]["linked_crm_contact_id"].as_str().is_some());
 
+        // Default opt-in off: tick does not create unsolicited daily brief unless opted in
+        tick_social_jobs_if_due(&conn, &profile).await;
+        assert!(social_get_today_internal(&conn, &profile).await.unwrap().latest_brief.is_none());
+
+        // Opt-in / Automation mode: daily brief created
+        set_crm_config_val(&conn, &profile, "social.daily_brief_enabled", "true").await.unwrap();
         tick_social_jobs_if_due(&conn, &profile).await;
         let after_tick = social_get_today_internal(&conn, &profile).await.unwrap();
         assert!(after_tick.latest_brief.is_some());
@@ -2794,7 +2876,8 @@ mod tests {
         assert_eq!(bc["status"], "draft");
         assert_eq!(social_tool_list_sequences(json!({}), &ctx).await.unwrap()["broadcasts_count"], 1);
 
-        // 5. Run full tick & verify labeling, sequence step advance, daily brief, analytics & today payload
+        // 5. Run full tick (with opt-in social.daily_brief_enabled) & verify labeling, sequence step advance, daily brief, analytics & today payload
+        set_crm_config_val(&conn, &profile, "social.daily_brief_enabled", "true").await.unwrap();
         tick_social_jobs_if_due(&conn, &profile).await;
         // Analytics was just synced inside tick_social_jobs_if_due (<15m cache), then sync=true forces refresh
         let analytics_cached = social_tool_get_analytics(json!({ "days": 30 }), &ctx).await.unwrap();

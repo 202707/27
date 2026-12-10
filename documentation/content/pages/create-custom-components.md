@@ -20,8 +20,9 @@ When native sections don't fit a specific design requirement, build bespoke bloc
 3. **Structured Button Wrapping**: Wrap buttons with `<a href="#" data-field="btnUrl" data-element-type="link"><button data-field="btn" data-element-type="button">Text</button></a>`.
 4. **Field Schema**: Provide an array of editable fields (texts, colors, links) so the visual editor renders custom property controls.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Authoring Custom Blocks</h2>
 <p>Custom components are stored in the <code>user_components</code> table and instantly become available in the visual builder drawer.</p>
 <div data-type="info-card" class="tech-callout tech-callout--info" role="note">
@@ -52,10 +53,11 @@ When native sections don't fit a specific design requirement, build bespoke bloc
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">How do I embed a custom component on a page?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How do I embed a custom component on a page?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>In the editor, open the section drawer and select your component from the Custom tab. Programmatically, add <code>{ type: "custom", component_id: "comp_xxx" }</code> to the page's section list.</p>
     </div>
   </div>
 </div>
+```

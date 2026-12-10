@@ -24,10 +24,13 @@ export interface ComposeModalProps {
   open: boolean;
   mailboxes: InboxMailbox[];
   defaultMailboxId?: string;
+  draftId?: string;
   replyThreadId?: string;
   replySubject?: string;
   replyTo?: string;
+  initialCc?: string;
   initialBodyHtml?: string;
+  initialAttachments?: DraftAttachment[];
   onSend$: PropFunction<(data: {
     mailboxId: string;
     to: string;
@@ -35,11 +38,12 @@ export interface ComposeModalProps {
     subject: string;
     body: string;
     bodyHtml?: string;
+    draftId?: string;
     threadId?: string;
     mode?: "send" | "draft" | "schedule";
     sendAfter?: number;
     attachments?: DraftAttachment[];
-  }) => void>;
+  }) => void | Promise<void>>;
   onClose$: PropFunction<() => void>;
 }
 
@@ -212,27 +216,37 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
   const subject = useSignal("");
   const expanded = useSignal(false);
   const formError = useSignal("");
+  const sending = useSignal(false);
 
-  // Sync defaults whenever the composer opens or reply props change
+  // Sync defaults whenever the composer opens or mailboxes finish loading
   useTask$(({ track }) => {
     const isOpen = track(() => props.open);
     const defMb = track(() => props.defaultMailboxId);
+    const mbCount = track(() => props.mailboxes.length);
+    const dId = track(() => props.draftId);
     const rTo = track(() => props.replyTo);
+    const rCc = track(() => props.initialCc);
     const rSubj = track(() => props.replySubject);
     if (!isOpen) {
       formError.value = "";
+      sending.value = false;
       return;
     }
-    mailboxId.value = defMb || props.mailboxes[0]?.id || "";
+    if (mbCount > 0 && !mailboxId.value) {
+      mailboxId.value = defMb || props.mailboxes[0]?.id || "";
+    } else {
+      mailboxId.value = defMb || props.mailboxes[0]?.id || mailboxId.value || "";
+    }
     to.value = rTo ?? "";
     subject.value = rSubj
-      ? rSubj.startsWith("Re:") ? rSubj : `Re: ${rSubj}`
+      ? dId || rSubj.startsWith("Re:") ? rSubj : `Re: ${rSubj}`
       : "";
-    cc.value = "";
+    cc.value = rCc ?? "";
     bcc.value = "";
-    showCc.value = false;
+    showCc.value = Boolean(rCc && rCc.trim());
     showBcc.value = false;
     formError.value = "";
+    sending.value = false;
   });
 
   return (
@@ -240,7 +254,7 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
       <div class="composer" data-expanded={expanded.value ? "true" : "false"}>
         <div class="composer-header">
           <h2 class="composer-title">
-            {props.replyThreadId ? "Reply" : "New Message"}
+            {props.draftId ? "Edit Draft" : props.replyThreadId ? "Reply" : "New Message"}
           </h2>
           <div class="header-actions">
             <button
@@ -272,8 +286,8 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
             <select
               class="field-select"
               value={mailboxId.value}
-              onChange$={(e) => {
-                mailboxId.value = (e.currentTarget as HTMLSelectElement).value;
+              onChange$={(_, el) => {
+                mailboxId.value = el.value;
               }}
             >
               {props.mailboxes.map((mb) => (
@@ -289,8 +303,8 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
               type="email"
               placeholder="Recipients"
               value={to.value}
-              onInput$={(e) => {
-                to.value = (e.currentTarget as HTMLInputElement).value;
+              onInput$={(_, el) => {
+                to.value = el.value;
                 formError.value = "";
               }}
             />
@@ -324,7 +338,7 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
                 type="text"
                 placeholder="Comma-separated emails"
                 value={cc.value}
-                onInput$={(e) => { cc.value = (e.currentTarget as HTMLInputElement).value; }}
+                onInput$={(_, el) => { cc.value = el.value; }}
               />
             </div>
           )}
@@ -337,7 +351,7 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
                 type="text"
                 placeholder="Comma-separated emails"
                 value={bcc.value}
-                onInput$={(e) => { bcc.value = (e.currentTarget as HTMLInputElement).value; }}
+                onInput$={(_, el) => { bcc.value = el.value; }}
               />
             </div>
           )}
@@ -349,8 +363,8 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
               type="text"
               placeholder="Subject"
               value={subject.value}
-              onInput$={(e) => {
-                subject.value = (e.currentTarget as HTMLInputElement).value;
+              onInput$={(_, el) => {
+                subject.value = el.value;
               }}
             />
           </div>
@@ -362,29 +376,42 @@ export const ComposeModal = component$<ComposeModalProps>((props) => {
           <EmailRichEditor
             placeholder="Write your email…"
             initialHtml={props.initialBodyHtml}
-            sendLabel="Send"
+            initialAttachments={props.initialAttachments}
+            sendLabel={sending.value ? "Sending…" : "Send"}
+            busy={sending.value}
             onDiscard$={props.onClose$}
-            onSubmit$={(payload) => {
-              if (!to.value.trim()) {
-                formError.value = "Recipient address is required.";
-                return;
-              }
+            onSubmit$={async (payload) => {
               if (!mailboxId.value) {
                 formError.value = "Select a From mailbox.";
-                return;
+                return false;
               }
-              props.onSend$({
-                mailboxId: mailboxId.value,
-                to: to.value.trim(),
-                cc: cc.value.trim() || undefined,
-                subject: subject.value,
-                body: payload.text,
-                bodyHtml: payload.html,
-                threadId: props.replyThreadId,
-                mode: payload.mode,
-                sendAfter: payload.sendAfter,
-                attachments: payload.attachments,
-              });
+              if (payload.mode !== "draft" && !to.value.trim()) {
+                formError.value = "Recipient address is required.";
+                return false;
+              }
+              sending.value = true;
+              formError.value = "";
+              try {
+                await props.onSend$({
+                  mailboxId: mailboxId.value,
+                  to: to.value.trim(),
+                  cc: cc.value.trim() || undefined,
+                  subject: subject.value,
+                  body: payload.text,
+                  bodyHtml: payload.html,
+                  draftId: props.draftId,
+                  threadId: props.replyThreadId,
+                  mode: payload.mode,
+                  sendAfter: payload.sendAfter,
+                  attachments: payload.attachments,
+                });
+                return true;
+              } catch (e: any) {
+                formError.value = typeof e === "string" ? e : (e?.message || "Failed to process email.");
+                return false;
+              } finally {
+                sending.value = false;
+              }
             }}
           />
         </div>

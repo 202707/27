@@ -402,6 +402,47 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     }
   });
 
+  // Close open popovers (domain, model, effort, auto) when clicking outside or pressing Escape
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const anyOpen = track(
+      () =>
+        isOpen &&
+        (domainDropdownOpen.value ||
+          modelSwitcherOpen.value ||
+          autoMenuOpen.value ||
+          effortMenuOpen.value)
+    );
+    if (!anyOpen) return;
+
+    const handleOutsidePointerDown = (ev: Event) => {
+      const target = ev.target as Element | null;
+      if (!target) return;
+      if (target.closest('[data-agent-popover="true"]')) return;
+      if (target.closest('[data-agent-trigger="true"]')) return;
+      domainDropdownOpen.value = false;
+      modelSwitcherOpen.value = false;
+      autoMenuOpen.value = false;
+      effortMenuOpen.value = false;
+    };
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        domainDropdownOpen.value = false;
+        modelSwitcherOpen.value = false;
+        autoMenuOpen.value = false;
+        effortMenuOpen.value = false;
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    cleanup(() => {
+      document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown);
+    });
+  });
+
   // Setup Tauri event listeners for real-time streaming
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ cleanup }) => {
@@ -775,9 +816,12 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
               <div class="relative">
                 <button
                   type="button"
+                  data-agent-trigger="true"
                   onClick$={() => {
                     domainDropdownOpen.value = !domainDropdownOpen.value;
                     modelSwitcherOpen.value = false;
+                    effortMenuOpen.value = false;
+                    autoMenuOpen.value = false;
                   }}
                   class="h-7 px-2.5 rounded-lg bg-transparent border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
                   title="Filter agent domain"
@@ -796,7 +840,10 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                 </button>
 
                 {domainDropdownOpen.value && (
-                  <div class="absolute right-0 top-[calc(100%+6px)] w-44 bg-[var(--surface-2)] border border-[var(--border)] rounded-lg shadow-xl z-50 p-1 flex flex-col gap-0.5 animate-fadeIn">
+                  <div
+                    data-agent-popover="true"
+                    class="absolute right-0 top-[calc(100%+6px)] w-44 bg-[var(--surface-2)] border border-[var(--border)] rounded-lg shadow-xl z-50 p-1 flex flex-col gap-0.5 animate-fadeIn"
+                  >
                     {MODAL_DOMAIN_OPTIONS.map((d) => {
                       const isSelected = d.id === selectedDomain.value;
                       const Icon = getModalDomainIcon(d.id);
@@ -963,6 +1010,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
           {/* Model Switcher Popover (Opens Bottom-Up Above Model Pill) */}
           {modelSwitcherOpen.value && (
             <div
+              data-agent-popover="true"
               class="absolute left-4 bottom-[72px] w-80 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col animate-fadeIn"
             >
               {/* Active Selected Provider Top Header */}
@@ -1314,6 +1362,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   {/* Model Selector Pill with Crisp Provider Icon */}
                   <button
                     type="button"
+                    data-agent-trigger="true"
                     onClick$={() => {
                       modelSwitcherOpen.value = !modelSwitcherOpen.value;
                       autoMenuOpen.value = false;
@@ -1345,6 +1394,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   {modelSupportsReasoning(selectedModel.value, selectedProvider.value) && (
                     <button
                       type="button"
+                      data-agent-trigger="true"
                       onClick$={() => {
                         effortMenuOpen.value = !effortMenuOpen.value;
                         modelSwitcherOpen.value = false;
@@ -1373,6 +1423,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   {/* Auto Tools Dropdown */}
                   <button
                     type="button"
+                    data-agent-trigger="true"
                     onClick$={() => {
                       autoMenuOpen.value = !autoMenuOpen.value;
                       modelSwitcherOpen.value = false;

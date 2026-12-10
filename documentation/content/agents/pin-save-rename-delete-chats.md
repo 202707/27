@@ -98,6 +98,198 @@ To delete a conversation thread:
 - [Stop a Running Reply](/docs/agents/stop-running-reply): Canceling active token generation.
 - [How Long Chat History Is Kept](/docs/agents/how-long-chat-history-is-kept): Retention policies and auto-pruning.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Pin high-value strategy discussions, rename threads with descriptive topics, and export conversations for team documentation.</p>
+<p><strong>You can organize, protect, and prune your agent conversations using thread management tools in the Agent Hub history drawer.</strong> Pinning keeps active workflows at the top of your sidebar, saving protects critical conversations from automated 90-day cleanup cycles, and renaming ensures complex projects remain identifiable across your team.</p>
+
+<h2>Session Management Actions</h2>
+
+<p>The history drawer in the Agent Hub exposes controls for every thread stored in <code>agent_chat_sessions</code>:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Action</th>
+      <th>Function</th>
+      <th>Storage Effect</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Pin Chat</strong></td>
+      <td>Keeps the conversation at the top of the history list</td>
+      <td>Sets <code>is_pinned = 1</code> in <code>agent_chat_sessions</code></td>
+    </tr>
+    <tr>
+      <td><strong>Save Chat</strong></td>
+      <td>Marks conversation as a permanent record</td>
+      <td>Sets <code>is_saved = 1</code>, exempting it from 90-day pruning</td>
+    </tr>
+    <tr>
+      <td><strong>Rename Chat</strong></td>
+      <td>Replaces automated summary with a custom title</td>
+      <td>Updates the <code>title</code> column in the session record</td>
+    </tr>
+    <tr>
+      <td><strong>Delete Chat</strong></td>
+      <td>Purges conversation history permanently</td>
+      <td>Deletes session and linked records in <code>agent_chat_messages</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<pre><code class="language-plaintext">Agent History Drawer
+  ├── PINNED SESSIONS
+  │     ├── 📌 Weekly Supplier Restock Workflow (Pinned)
+  │     └── 📌 Monthly Financial Close Checklist (Pinned &amp; Saved)
+  └── RECENT CHATS
+        ├── Invoice Batch for Sarah Jenkins
+        ├── Inventory Discrepancy Investigation
+        └── [Hover thread: Rename ✏️ | Pin 📌 | Save 💾 | Delete 🗑️]</code></pre>
+
+<h2>How to Manage Your Chats</h2>
+
+<h3>1. Pinning a Thread</h3>
+
+<p>To keep recurring operational workflows easily accessible:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open the Agent Hub and expand</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open the <a href="/docs/agents/open-agent-hub">Agent Hub</a> and expand the left history drawer.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Hover over the conversation thread you</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Hover over the conversation thread you want to prioritize.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Click the Pin icon</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the <strong>Pin (Thumbtack)</strong> icon.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. The thread moves immediately</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The thread moves immediately into the <strong>Pinned Sessions</strong> group at the top of the drawer.</p>
+    </div>
+  </div>
+</div>
+
+<h3>2. Saving a Thread from Auto-Pruning</h3>
+
+<p>BusinessKit automatically aggregates token costs and prunes non-saved conversation messages older than 90 days. To keep a conversation permanently:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Hover over the conversation thread</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Hover over the conversation thread in the drawer.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Click the Save icon</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the <strong>Save (Bookmark)</strong> icon.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. The conversation is marked</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The conversation is marked with a protected badge and will never be purged during automated cleanup routines.</p>
+    </div>
+  </div>
+</div>
+
+<p>Learn more about pruning rules in <a href="/docs/agents/how-long-chat-history-is-kept">How Long Chat History Is Kept</a>.</p>
+
+<h3>3. Renaming a Conversation</h3>
+
+<p>When starting a new conversation, BusinessKit generates a short summary title based on your opening prompt. To rename it:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Click the More Options icon next</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the <strong>More Options (...)</strong> icon next to the thread title.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Rename</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Rename</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Type a descriptive name</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Type a descriptive name (e.g., <code>Q3 Vendor Negotiations</code> or <code>Custom Theme Refactoring</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Press Enter or click the checkmark</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Press <kbd class="tech-kbd">Enter</kbd> or click the checkmark to save.</p>
+    </div>
+  </div>
+</div>
+
+<h3>4. Deleting Obsolete Conversations</h3>
+
+<p>To delete a conversation thread:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Click the More Options icon next</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the <strong>More Options (...)</strong> icon next to the target thread.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Delete Chat</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Delete Chat</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. In the confirmation dialog</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the confirmation dialog, click <strong>Confirm Delete</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. The thread and its messages are</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The thread and its messages are wiped from <code>agent_chat_sessions</code> and <code>agent_chat_messages</code>. Operational invoices, catalog items, and stock counts created during the session are preserved.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What is the difference between pinning and saving a chat?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Pinning keeps a thread fixed at the top of your history list for quick access. Saving marks it as an exempt record that bypasses 90-day auto-pruning.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does deleting a chat thread delete the invoices or records created during that chat?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No. Deleting a chat thread deletes only the message transcript; business records created in your profile database remain intact.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I rename an automated chat title generated by BusinessKit?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Click the thread options menu in the history sidebar and select Rename to enter a descriptive title for your workflow.</p>
+    </div>
+  </div>
+</div>
 ```

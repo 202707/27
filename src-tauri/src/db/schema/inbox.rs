@@ -16,6 +16,40 @@
 
 use super::Migration;
 
+pub const INBOX_RULE_EXECUTIONS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS inbox_rule_executions (
+  id           TEXT PRIMARY KEY,
+  profile_id   TEXT NOT NULL,
+  rule_id      TEXT NOT NULL,
+  rule_name    TEXT,
+  thread_id    TEXT NOT NULL,
+  message_id   TEXT,
+  subject      TEXT,
+  from_addr    TEXT,
+  matched      INTEGER NOT NULL DEFAULT 0 CHECK (matched IN (0, 1)),
+  is_dry_run   INTEGER NOT NULL DEFAULT 0 CHECK (is_dry_run IN (0, 1)),
+  reason       TEXT,
+  actions_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(actions_json)),
+  status       TEXT NOT NULL DEFAULT 'completed'
+               CHECK (status IN ('completed', 'skipped', 'failed', 'fixed')),
+  fix_note     TEXT,
+  created_at   INTEGER NOT NULL
+)"#;
+
+pub const INBOX_RULE_EXECUTIONS_INDEX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_inbox_rule_exec_profile
+  ON inbox_rule_executions (profile_id, created_at DESC)"#;
+
+pub const INBOX_RULE_EXECUTIONS_THREAD_INDEX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_inbox_rule_exec_thread
+  ON inbox_rule_executions (profile_id, thread_id, created_at DESC)"#;
+
+pub const INBOX_RULE_EXECUTIONS_RULE_INDEX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_inbox_rule_exec_rule
+  ON inbox_rule_executions (profile_id, rule_id, created_at DESC)"#;
+
+pub const INBOX_RULES_CONDITIONS_MIGRATION_SQL: &str =
+    "ALTER TABLE inbox_rules ADD COLUMN conditions_json TEXT NOT NULL DEFAULT '{}'";
+
+pub const INBOX_RULES_LEARNED_MIGRATION_SQL: &str =
+    "ALTER TABLE inbox_rules ADD COLUMN learned_patterns_json TEXT NOT NULL DEFAULT '{}'";
+
 pub const INBOX_SCHEMA: &[&str] = &[
     // ── inbox_mailboxes ───────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS inbox_mailboxes (
@@ -207,22 +241,30 @@ pub const INBOX_SCHEMA: &[&str] = &[
 
     // ── inbox_rules ───────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS inbox_rules (
-  id           TEXT PRIMARY KEY,
-  profile_id   TEXT NOT NULL,
-  user_id      TEXT,
-  staff_id     TEXT,
-  updated_by   TEXT,
-  mailbox_id   TEXT REFERENCES inbox_mailboxes(id) ON DELETE CASCADE,
-  name         TEXT,
-  prompt       TEXT NOT NULL,
-  actions_json TEXT NOT NULL CHECK (json_valid(actions_json)),
-  is_enabled   INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
-  sort_order   INTEGER NOT NULL DEFAULT 0,
-  created_at   INTEGER NOT NULL,
-  updated_at   INTEGER NOT NULL
+  id                    TEXT PRIMARY KEY,
+  profile_id            TEXT NOT NULL,
+  user_id               TEXT,
+  staff_id              TEXT,
+  updated_by            TEXT,
+  mailbox_id            TEXT REFERENCES inbox_mailboxes(id) ON DELETE CASCADE,
+  name                  TEXT,
+  prompt                TEXT NOT NULL,
+  actions_json          TEXT NOT NULL CHECK (json_valid(actions_json)),
+  conditions_json       TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(conditions_json)),
+  learned_patterns_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(learned_patterns_json)),
+  is_enabled            INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+  sort_order            INTEGER NOT NULL DEFAULT 0,
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL
 )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_inbox_rules_profile
   ON inbox_rules (profile_id, is_enabled, sort_order)"#,
+
+    // ── inbox_rule_executions ─────────────────────────────────────────────────
+    INBOX_RULE_EXECUTIONS_CREATE_SQL,
+    INBOX_RULE_EXECUTIONS_INDEX_SQL,
+    INBOX_RULE_EXECUTIONS_THREAD_INDEX_SQL,
+    INBOX_RULE_EXECUTIONS_RULE_INDEX_SQL,
 
     // ── inbox_address_rules ───────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS inbox_address_rules (
@@ -287,7 +329,7 @@ pub const MIGRATIONS_SQL: &[Migration] = &[
     Migration {
         id: "inbox_rules_table_v1",
         table: "inbox_rules",
-        sql: "CREATE TABLE IF NOT EXISTS inbox_rules (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, mailbox_id TEXT, name TEXT, prompt TEXT NOT NULL, actions_json TEXT NOT NULL, is_enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+        sql: "CREATE TABLE IF NOT EXISTS inbox_rules (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, mailbox_id TEXT, name TEXT, prompt TEXT NOT NULL, actions_json TEXT NOT NULL, conditions_json TEXT NOT NULL DEFAULT '{}', learned_patterns_json TEXT NOT NULL DEFAULT '{}', is_enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
     },
     Migration {
         id: "inbox_address_rules_table_v1",

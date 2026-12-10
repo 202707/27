@@ -9,7 +9,7 @@ use super::super::tools::content::{canonical_cms_by_id_or_slug, normalize_conten
 /// Compact base content prompt shared across turns: universal TipTap HTML blocks without catalog bloat.
 pub fn content_domain_prompt() -> &'static str {
     "=== WRITING & PUBLISHING (BLOG, NEWSLETTER, DOCS, GUIDES) ===\n\
-     - TOOLS: `blog_post_create`, `content_list`, `content_get`, `content_update`.\n\
+     - TOOLS: `blog_post_create`, `content_list`, `content_get`, `content_update`, `content_delete`, `content_reorder`, `collection_list`, `collection_create`, `collection_update`, `collection_reorder`, `collection_delete`.\n\
      - CORE HUBS (`content_type`): `blog` (Blog), `n` (Newsletter), `docs` (Docs), `guides` (Guides) — plus any user-created hub slug or `cms_id` (refer to hubs by name like Blog/Docs/Guides, never say \"CMS\" to users).\n\
      - HTML CONTRACT: Write clean semantic HTML in `body_html` — NEVER Markdown (`##`, ``` ``` ```, `- `, `|col|`), NEVER emit `<h1>` (`title` renders as `<h1>`), NEVER use `<details>` or inline `<svg>` in callouts, and HTML-escape `&`, `<`, `>` inside `<code>`.\n\
      - SUPPORTED HTML BLOCKS & INLINE STYLING (ALL HUBS):\n\
@@ -73,7 +73,7 @@ pub fn target_blueprint_for_cms_slug(slug: &str, cms_title: Option<&str>) -> Str
         "n" => NEWSLETTER_BLUEPRINT.to_string(),
         "docs" => DOCS_BLUEPRINT.to_string(),
         "guides" => GUIDE_BLUEPRINT.to_string(),
-        "notes" => NOTES_BLUEPRINT.to_string(),
+        "notes" | "changelog" => NOTES_BLUEPRINT.to_string(),
         "compare" | "alternative" => COMPARE_BLUEPRINT.to_string(),
         "prompt" | "skills" | "tools" | "ai-tools" => PROMPT_TEMPLATE_BLUEPRINT.to_string(),
         "podcast" | "videos" | "courses" | "events" | "webinars" => MEDIA_EVENT_BLUEPRINT.to_string(),

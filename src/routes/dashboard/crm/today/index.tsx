@@ -21,7 +21,6 @@ const STYLES = `
   .today-page {
     flex: 1;
     width: 100%;
-    padding: 2rem;
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -66,7 +65,6 @@ const STYLES = `
   }
   @media (max-width: 1024px) {
     .today-grid { grid-template-columns: 1fr; }
-    .today-page { padding: 1.25rem; }
   }
   .section-card {
     background: var(--surface-2);

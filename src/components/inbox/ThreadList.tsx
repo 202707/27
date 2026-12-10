@@ -436,9 +436,9 @@ const STYLES = `
 export const ThreadList = component$<ThreadListProps>((props) => {
   useStylesScoped$(STYLES);
   const categoryTab = useSignal<CategoryTabKey>("primary");
-  const showCats = props.showCategories !== false;
 
   const filtered = useComputed$(() => {
+    const showCats = props.showCategories !== false;
     const cTab = showCats ? categoryTab.value : "all";
     return props.threads.filter((th) => matchesInboxCategory(th, cTab));
   });
@@ -448,7 +448,7 @@ export const ThreadList = component$<ThreadListProps>((props) => {
       {/* Gmail Category Tabs + Active Contact Pill */}
       <div class="tabs-bar">
         <div class="tabs">
-          {showCats ? (
+          {props.showCategories !== false ? (
             CATEGORY_TABS.map((tb) => {
               const count = props.threads.filter((th) => matchesInboxCategory(th, tb.key)).length;
               const canDrop = tb.key !== "all";

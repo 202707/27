@@ -82,33 +82,167 @@ If discrepancies occur due to manual adjustments, inspect individual transaction
 
 To perform a complete financial reconciliation before generating final statements, follow [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Generate statutory financial statements including Trial Balance, Profit & Loss Statement (Income Statement), and Balance Sheet for tax filings and investor reviews.</p>
-<h2>Standard Reports Summary</h2>
+<p>Financial reports transform hundreds of isolated sales, expenses, and banking transactions into coherent summaries of business profitability and solvency. In BusinessKit, the reports engine <strong>computes Profit &amp; Loss, Balance Sheet, and Trial Balance statements dynamically from journal lines</strong>, providing instant financial insights without month-end batch delays.</p>
+
+<p>All report rows reflect account groupings established in the <a href="/docs/accounts/chart-accounts">chart of accounts</a>.</p>
+
+<h2>The Three Core Financial Statements</h2>
+
+<p>BusinessKit provides three fundamental accounting statements:</p>
+
 <table>
   <thead>
     <tr>
       <th>Report</th>
-      <th>Financial Scope</th>
-      <th>Core Equation</th>
+      <th>Timeframe</th>
+      <th>Core Accounting Formula</th>
+      <th>Primary Purpose</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td><strong>Profit & Loss (P&L)</strong></td>
-      <td>Operating performance over a date range</td>
-      <td>Revenue - Expenses = Net Profit</td>
+      <td><strong>Profit &amp; Loss (Income Statement)</strong></td>
+      <td>Date range (e.g. Month, Quarter, Year)</td>
+      <td>$\text{Revenue} - \text{COGS} - \text{Expenses} = \text{Net Profit}$</td>
+      <td>Evaluates operational performance and profitability margins</td>
     </tr>
     <tr>
       <td><strong>Balance Sheet</strong></td>
-      <td>Financial snapshot at a specific point in time</td>
-      <td>Assets = Liabilities + Equity</td>
+      <td>As-of specific date (e.g. As of Dec 31)</td>
+      <td>$\text{Assets} = \text{Liabilities} + \text{Equity}$</td>
+      <td>Evaluates net worth, liquidity, and debt solvency</td>
     </tr>
     <tr>
       <td><strong>Trial Balance</strong></td>
-      <td>Audits mathematical parity across all ledger accounts</td>
-      <td>Total Debits = Total Credits</td>
+      <td>As-of specific date</td>
+      <td>$\sum \text{Debit Balances} = \sum \text{Credit Balances}$</td>
+      <td>Verifies mathematical equilibrium across all ledger accounts</td>
     </tr>
   </tbody>
 </table>
+
+<p>Automated transaction journalizing is explained in <a href="/docs/accounts/how-invoices-post-ledger">how invoices post to the ledger</a>.</p>
+
+<h2>1. Profit &amp; Loss (Income Statement)</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Accounts &gt; Reports</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Accounts</strong> &gt; <strong>Reports</strong> and select <strong>Profit &amp; Loss</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select your reporting period</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select your reporting period (<code>This Month</code>, <code>Last Quarter</code>, <code>Year to Date</code>, or <code>Custom</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. BusinessKit computes live totals</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>BusinessKit computes live totals:</p>
+      <ul>
+        <li><strong>Gross Revenue</strong>: All sales from catalog merchandise and service fees.</li>
+        <li><strong>Cost of Goods Sold (COGS)</strong>: Raw materials and purchase costs of sold goods.</li>
+        <li><strong>Gross Profit</strong>: Revenue minus COGS, along with gross margin percentage.</li>
+        <li><strong>Operating Expenses</strong>: Rent, salaries, utilities, marketing, and software.</li>
+        <li><strong>Net Profit</strong>: Final bottom-line earnings before income taxes.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<pre><code class="language-plaintext">Profit &amp; Loss Summary (Oct 1 - Oct 31, 2026)
+  Total Revenue:                         $85,000.00
+  Less Cost of Goods Sold (COGS):       -$42,000.00
+  Gross Profit:                          $43,000.00 (Margin: 50.6%)
+  Less Operating Expenses:              -$18,500.00
+  Net Profit:                            $24,500.00</code></pre>
+
+<h2>2. Balance Sheet</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. In the Reports workspace</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the Reports workspace, click <strong>Balance Sheet</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select the As-of Date</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the <strong>As-of Date</strong> (for example, <code>2026-10-31</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. The report presents assets on one</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The report presents assets on one side and liabilities plus equity on the other:</p>
+      <ul>
+        <li><strong>Current Assets</strong>: Cash, bank balances, accounts receivable, and inventory on hand.</li>
+        <li><strong>Fixed Assets</strong>: Equipment, display fixtures, vehicles (less accumulated depreciation).</li>
+        <li><strong>Liabilities</strong>: Accounts payable, GST/tax obligations, customer deposits.</li>
+        <li><strong>Equity</strong>: Owner's capital, retained earnings, and current period net earnings.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<h2>3. Trial Balance</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Select Trial Balance from the reports</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Trial Balance</strong> from the reports menu.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Review every active account displaying its</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Review every active account displaying its net debit or credit balance.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Verify the summary row</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Verify the summary row at the bottom:</p>
+      <ul>
+        <li>Total Debits must equal Total Credits.</li>
+        <li>The status badge displays <strong>Balanced (Green)</strong>.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<p>If discrepancies occur due to manual adjustments, inspect individual transactions via <a href="/docs/accounts/journal-entries-corrections">journal entries and corrections</a>.</p>
+
+<p>To perform a complete financial reconciliation before generating final statements, follow <a href="/docs/accounts/close-month-reconcile-bank-gateway-payments">close the month: reconcile bank and gateway payments</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Are financial reports generated from static snapshots or live journal data?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>All financial reports in BusinessKit compute dynamically in real time from confirmed rows in fin_journal_lines, reflecting updates immediately.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What does an unbalanced Trial Balance indicate?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>A Trial Balance where debits do not equal credits indicates a data corruption issue, since double-entry posting rules require exact balance matching.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can you export financial statements for external tax accountants?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, you can export the Profit &amp; Loss statement, Balance Sheet, and Trial Balance in CSV, PDF, or Excel formats for external audit review.</p>
+    </div>
+  </div>
+</div>
 ```

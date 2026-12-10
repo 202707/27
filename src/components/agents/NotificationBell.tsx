@@ -20,6 +20,7 @@ import {
   resolveAgentApproval,
 } from "~/lib/ipc";
 import type { AgentNotificationItem, InboxMessage, InboxTodayPayload } from "~/lib/types";
+import { formatNotificationOutput, formatSendErrorWarning } from "~/lib/send-warning";
 
 const STYLES = `
   .nb-wrap {
@@ -75,7 +76,7 @@ const STYLES = `
     top: calc(100% + 0.45rem);
     right: 0;
     width: 352px;
-    max-width: calc(100vw - 1.25rem);
+    max-width: calc(100vw - var(--agent-panel-width, 0px) - 7.5rem);
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 0.625rem;
@@ -84,11 +85,13 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    box-sizing: border-box;
   }
   .nb-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.65rem 0.85rem;
     border-bottom: 1px solid var(--border);
@@ -98,6 +101,7 @@ const STYLES = `
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+    min-width: 0;
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-primary);
@@ -234,6 +238,9 @@ const STYLES = `
     font-weight: 500;
     color: var(--text-primary);
     line-height: 1.35;
+    min-width: 0;
+    word-break: break-word;
+    overflow-wrap: anywhere;
   }
   .nb-item.is-unread .nb-item-title {
     font-weight: 600;
@@ -246,11 +253,15 @@ const STYLES = `
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    min-width: 0;
+    word-break: break-word;
+    overflow-wrap: anywhere;
   }
   .nb-actions {
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 0.4rem;
     margin-top: 0.25rem;
   }
@@ -314,6 +325,22 @@ const STYLES = `
   .nb-footer-link:hover {
     color: var(--text-primary);
   }
+  @media (max-width: 768px) {
+    .nb-popover {
+      position: fixed;
+      top: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px) + 0.45rem);
+      left: 0.75rem;
+      right: 0.75rem;
+      width: auto;
+      max-width: none;
+      max-height: calc(80dvh - var(--header-box-height, 3.4rem) - env(safe-area-inset-top, 0px) - 0.45rem);
+    }
+    .nb-list {
+      max-height: none;
+      flex: 1;
+      min-height: 0;
+    }
+  }
 `;
 
 function formatRelTime(ts: number): string {
@@ -333,6 +360,7 @@ export const NotificationBell = component$(() => {
   const activeTab = useSignal<"agents" | "inbox">("agents");
   const loading = useSignal(false);
   const busyId = useSignal<string | null>(null);
+  const actionError = useSignal<string | null>(null);
   const unreadCount = useSignal(0);
   const pendingApprovals = useSignal(0);
   const items = useSignal<AgentNotificationItem[]>([]);
@@ -369,7 +397,7 @@ export const NotificationBell = component$(() => {
     const onRefresh = () => {
       loadNotifications();
     };
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: Event) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest("[data-notif-popover]") || target?.closest("[data-notif-trigger]")) {
         return;
@@ -382,7 +410,7 @@ export const NotificationBell = component$(() => {
 
     window.addEventListener("agent-notifications-updated", onRefresh);
     window.addEventListener("crm-today-refresh", onRefresh);
-    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
 
     let unlistenInbox: UnlistenFn | undefined;
@@ -394,14 +422,14 @@ export const NotificationBell = component$(() => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         loadNotifications();
       }
-    }, 60_000);
+    }, 300_000);
 
     cleanup(() => {
       clearInterval(timer);
       unlistenInbox?.();
       window.removeEventListener("agent-notifications-updated", onRefresh);
       window.removeEventListener("crm-today-refresh", onRefresh);
-      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     });
   });
@@ -453,6 +481,7 @@ export const NotificationBell = component$(() => {
   const handleInboxDraftAction = $(async (id: string, approve: boolean) => {
     if (busyId.value) return;
     busyId.value = id;
+    actionError.value = null;
     try {
       if (approve) {
         await safeInvoke("inbox_approve_draft", { messageId: id }, undefined, 5000);
@@ -464,6 +493,8 @@ export const NotificationBell = component$(() => {
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
       }
+    } catch (err: any) {
+      actionError.value = typeof err === "string" ? err : err?.message || "Failed to process draft action.";
     } finally {
       busyId.value = null;
     }
@@ -472,12 +503,15 @@ export const NotificationBell = component$(() => {
   const handleInboxApprovalAction = $(async (id: string, approve: boolean) => {
     if (busyId.value) return;
     busyId.value = id;
+    actionError.value = null;
     try {
       await inboxResolveApproval(id, approve, approve ? undefined : "Rejected in notification bell");
       await loadNotifications();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
       }
+    } catch (err: any) {
+      actionError.value = typeof err === "string" ? err : err?.message || "Failed to resolve approval.";
     } finally {
       busyId.value = null;
     }
@@ -486,9 +520,12 @@ export const NotificationBell = component$(() => {
   const handleInboxRelease = $(async (messageId: string) => {
     if (busyId.value) return;
     busyId.value = messageId;
+    actionError.value = null;
     try {
       await inboxReleaseHeld(messageId);
       await loadNotifications();
+    } catch (err: any) {
+      actionError.value = typeof err === "string" ? err : err?.message || "Failed to release held message.";
     } finally {
       busyId.value = null;
     }
@@ -561,6 +598,11 @@ export const NotificationBell = component$(() => {
           </div>
 
           <div class="nb-list">
+            {actionError.value && (
+              <div style="margin:0.5rem 0.65rem 0;padding:0.45rem 0.6rem;border-radius:0.375rem;border:1px solid rgba(239,68,68,0.35);background:rgba(239,68,68,0.08);color:#ef4444;font-size:0.72rem;line-height:1.35;">
+                {actionError.value}
+              </div>
+            )}
             {activeTab.value === "inbox" ? (
               inboxTotal === 0 ? (
                 <div class="nb-empty">No pending Inbox drafts, approvals, or held items.</div>
@@ -699,9 +741,14 @@ export const NotificationBell = component$(() => {
 
                     <div class="nb-item-title">{item.title}</div>
 
-                    {(item.reason || item.error) && (
-                      <div class="nb-item-reason">{item.reason || item.error}</div>
-                    )}
+                    {(() => {
+                      const raw =
+                        item.reason ||
+                        formatNotificationOutput(item.output, item.title) ||
+                        item.error;
+                      const formatted = formatSendErrorWarning(raw);
+                      return formatted ? <div class="nb-item-reason">{formatted}</div> : null;
+                    })()}
 
                     {isApproval ? (
                       <div class="nb-actions">

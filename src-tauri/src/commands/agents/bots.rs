@@ -1554,18 +1554,92 @@ pub(crate) fn can_claim_local_routine_agent(agent: &AgentRow, has_app: bool, is_
 
 static LOCAL_ROUTINE_TICK_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
 
+async fn profile_has_local_routine_work(conn: &TursoConn, profile_id: &str) -> bool {
+    match conn
+        .query(
+            "SELECT 1 FROM agents \
+             WHERE profile_id = ?1 \
+               AND is_active = 1 \
+               AND is_archived = 0 \
+               AND COALESCE(is_published, 0) = 0 \
+               AND trigger_type = 'cron' \
+             LIMIT 1",
+            crate::turso_params![profile_id.to_string()],
+        )
+        .await
+    {
+        Ok(mut rows) => {
+            if rows.next().await.ok().flatten().is_some() {
+                return true;
+            }
+        }
+        Err(e) => {
+            let msg = e.to_string().to_ascii_lowercase();
+            if msg.contains("no such table") {
+                return false;
+            }
+            if msg.contains("no such column") {
+                if let Ok(mut r) = conn
+                    .query(
+                        "SELECT 1 FROM agents WHERE profile_id = ?1 LIMIT 1",
+                        crate::turso_params![profile_id.to_string()],
+                    )
+                    .await
+                {
+                    if r.next().await.ok().flatten().is_some() {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return false;
+        }
+    }
+
+    match conn
+        .query(
+            "SELECT 1 FROM agent_tasks \
+             WHERE profile_id = ?1 \
+               AND ( \
+                 (status = 'running' AND (workflow_instance_id LIKE 'local%' OR workflow_instance_id LIKE 'cron:%' OR input LIKE '%local_flow%')) \
+                 OR (status = 'delayed' AND input LIKE '%local_flow_delay%') \
+               ) \
+             LIMIT 1",
+            crate::turso_params![profile_id.to_string()],
+        )
+        .await
+    {
+        Ok(mut rows) => rows.next().await.ok().flatten().is_some(),
+        Err(_) => false,
+    }
+}
+
 /// Runs due local (`COALESCE(is_published, 0) = 0`) cron routines across ALL accessible
 /// organizations and projects/profiles while the desktop or mobile app is open.
 pub async fn tick_local_agent_routines_if_due(
     app: Option<&tauri::AppHandle>,
     state: &Arc<AppState>,
 ) {
+    tick_local_agent_routines_if_due_scoped(app, state, false).await;
+}
+
+/// Scoped local routine tick: when `active_only` is true (used on initial boot),
+/// checks only the currently active profile without enumerating other org DBs.
+pub async fn tick_local_agent_routines_if_due_scoped(
+    app: Option<&tauri::AppHandle>,
+    state: &Arc<AppState>,
+    active_only: bool,
+) {
     let lock = LOCAL_ROUTINE_TICK_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
     let Ok(_guard) = lock.try_lock() else {
         return;
     };
 
-    let targets = crate::commands::onboarding::resolve_all_user_profile_dbs(state).await;
+    let targets = if active_only {
+        crate::commands::onboarding::resolve_active_profile_db(state).await
+    } else {
+        crate::commands::onboarding::resolve_all_user_profile_dbs(state).await
+    };
     if targets.is_empty() {
         return;
     }
@@ -1574,10 +1648,23 @@ pub async fn tick_local_agent_routines_if_due(
     let now = chrono::Utc::now().timestamp();
 
     for (profile_id, db) in targets {
+        if !active_only
+            && !crate::commands::onboarding::should_sweep_bg_profile(state, "routine", &profile_id, 1800).await
+        {
+            continue;
+        }
+        if crate::commands::crm_agent::is_bg_domain_idle_cached(&profile_id, "routine", now).await {
+            continue;
+        }
         let Ok(conn) = db.conn() else {
             continue;
         };
+        if !profile_has_local_routine_work(&conn, &profile_id).await {
+            crate::commands::crm_agent::mark_bg_domain_idle(&profile_id, "routine", now, 900).await;
+            continue;
+        }
         ensure_agents_bot_schema(&conn).await;
+        super::tasks::prune_expired_agent_tasks_if_due(&conn, &profile_id).await;
 
         // 1. Expire stale interrupted `running` tasks safely before launching new work
         super::local_runner::expire_stale_local_running_tasks(&conn, &profile_id).await;

@@ -712,3 +712,113 @@ export function setCachedStaffLookup(map: Record<string, string>): void {
   cachedStaffLookup = map;
 }
 
+let cachedBotsByProfile: Record<string, any[]> = {};
+let cachedActiveBotIdByProfile: Record<string, string> = {};
+let cachedBotSessionsByBotId: Record<string, any[]> = {};
+let cachedBotActiveSessionByBotId: Record<string, any> = {};
+let cachedBotPtyByProfile: Record<
+  string,
+  { tabs: any[]; activeTabId: string; sessionId: string }
+> = {};
+
+export function getCachedBotsList(profileId = "default"): any[] | null {
+  return cachedBotsByProfile[profileId || "default"] || null;
+}
+
+export function setCachedBotsList(profileId: string, list: any[] | null): void {
+  const pid = profileId || "default";
+  if (list) {
+    cachedBotsByProfile[pid] = list;
+  } else {
+    delete cachedBotsByProfile[pid];
+  }
+}
+
+export function getCachedActiveBotId(profileId = "default"): string {
+  return cachedActiveBotIdByProfile[profileId || "default"] || "";
+}
+
+export function setCachedActiveBotId(profileId: string, id: string | null): void {
+  const pid = profileId || "default";
+  if (id) {
+    cachedActiveBotIdByProfile[pid] = id;
+  } else {
+    delete cachedActiveBotIdByProfile[pid];
+  }
+}
+
+export function getCachedBotSessions(botId: string): any[] | null {
+  if (!botId) return null;
+  return cachedBotSessionsByBotId[botId] || null;
+}
+
+export function setCachedBotSessions(botId: string, list: any[] | null): void {
+  if (!botId) return;
+  if (list) {
+    cachedBotSessionsByBotId[botId] = list;
+  } else {
+    delete cachedBotSessionsByBotId[botId];
+  }
+}
+
+export function getCachedBotActiveSession(botId: string): any | null {
+  if (!botId) return null;
+  return cachedBotActiveSessionByBotId[botId] || null;
+}
+
+export function setCachedBotActiveSession(botId: string, sess: any | null): void {
+  if (!botId) return;
+  if (sess) {
+    cachedBotActiveSessionByBotId[botId] = sess;
+  } else {
+    delete cachedBotActiveSessionByBotId[botId];
+  }
+}
+
+export function getCachedBotPtyState(
+  profileId = "default",
+): { tabs: any[]; activeTabId: string; sessionId: string } | null {
+  return cachedBotPtyByProfile[profileId || "default"] || null;
+}
+
+export function setCachedBotPtyState(
+  profileId: string,
+  state: { tabs: any[]; activeTabId: string; sessionId: string } | null,
+): void {
+  const pid = profileId || "default";
+  if (state) {
+    cachedBotPtyByProfile[pid] = state;
+  } else {
+    delete cachedBotPtyByProfile[pid];
+  }
+}
+
+export function mapBotHistoryMessages(hist: any[]): any[] {
+  return (hist || []).map((m: any) => {
+    let toolActions: any[] = [];
+    if (m.tool_calls_json) {
+      try {
+        const arr = JSON.parse(m.tool_calls_json);
+        if (Array.isArray(arr)) {
+          toolActions = arr.map((t: any, i: number) => ({
+            id: t.id || `tc_${i}`,
+            tool: t.tool || t.tool_name || "tool",
+            args: t.args,
+            result: t.result,
+            status: t.status || "completed",
+          }));
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return {
+      id: m.id,
+      role: m.role === "user" || m.role === "system" ? m.role : "assistant",
+      content: m.content,
+      toolActions,
+      created_at: m.created_at,
+    };
+  });
+}
+

@@ -28,7 +28,6 @@ import {
   LuCheck,
   LuRefreshCw,
   LuKeyRound,
-  LuGlobe,
   LuCornerUpRight,
   LuArrowRight,
   LuArrowLeft,
@@ -599,6 +598,8 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
   const selectedGmailAliasConnId = useSignal<string>("");
   const aliasSetupCfRule = useSignal<boolean>(true);
   const onboardCfSending = useSignal<boolean>(true);
+  const startWarmup14d = useSignal<boolean>(false);
+  const existingMailboxes = useSignal<InboxMailbox[]>([]);
   const hostedSetupStatus = useSignal<{
     zone_found: boolean;
     email_routing_enabled: boolean;
@@ -719,11 +720,13 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
   const loadConnections$ = $(async () => {
     loadingConns.value = true;
     try {
-      const [list, dep] = await Promise.all([
+      const [list, dep, mbList] = await Promise.all([
         safeInvoke<any[]>("list_connections", {}, [], 2000),
         safeInvoke<any>("get_deployment_status", {}, null as any, 2000),
+        safeInvoke<InboxMailbox[]>("inbox_list_mailboxes", {}, [], 2000),
       ]);
       connections.value = Array.isArray(list) ? list : [];
+      existingMailboxes.value = Array.isArray(mbList) ? mbList : [];
       if (dep?.worker_name) {
         deployedWorkerName.value = dep.worker_name;
       } else if (dep?.deployment_id) {
@@ -1353,6 +1356,16 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
       return;
     }
 
+    if (startWarmup14d.value) {
+      await safeInvoke<void>(
+        "inbox_set_warmup_schedule",
+        { mailboxId: result.id, startCap: 5, maxCap: 30, rampPerDay: 2 },
+        undefined,
+        2000
+      ).catch(() => { /* ignore optional warmup error */ });
+    }
+
+    startWarmup14d.value = false;
     await reset$();
     props.onSuccess$(result);
   });
@@ -1398,6 +1411,13 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
     if (!selectedZoneName.value) return "";
     const sub = cfSubdomain.value.trim().replace(/^\.+|\.+$/g, "");
     return sub ? `${sub}.${selectedZoneName.value}` : selectedZoneName.value;
+  });
+  const domainMailboxCount = useComputed$(() => {
+    const dom = (effectiveEmailDomain.value || address.value.split("@")[1] || "").trim().toLowerCase();
+    if (!dom) return 0;
+    return existingMailboxes.value.filter(
+      (m) => (m.address.split("@")[1] || "").trim().toLowerCase() === dom
+    ).length;
   });
   const workerOptions = useComputed$(() => {
     const pref = deployedWorkerName.value;
@@ -1480,7 +1500,7 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
                         ) : p.kind === "gmail_imap" ? (
                           <LuKeyRound style="width:1rem;height:1rem;" stroke-width="1" />
                         ) : p.kind === "hosted" ? (
-                          <LuGlobe style="width:1rem;height:1rem;" stroke-width="1" />
+                          <span style="width:1.15rem;height:1.15rem;display:block;" dangerouslySetInnerHTML={CF_SVG} />
                         ) : p.kind === "custom_imap" ? (
                           <LuServer style="width:1rem;height:1rem;" stroke-width="1" />
                         ) : (
@@ -1615,20 +1635,29 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
                         2. Custom Email Address <span style="color:var(--error);">*</span>
                       </label>
                       {effectiveEmailDomain.value ? (
-                        <div class="email-compose-row">
-                          <input
-                            class="email-local-input"
-                            type="text"
-                            placeholder="hello"
-                            value={localPart.value}
-                            onInput$={(e) => {
-                              localPart.value = (e.target as HTMLInputElement).value.replace(/\s+/g, "");
-                            }}
-                          />
-                          <span class="email-domain-tag" title={`@${effectiveEmailDomain.value}`}>
-                            @{effectiveEmailDomain.value}
+                        <>
+                          <div class="email-compose-row">
+                            <input
+                              class="email-local-input"
+                              type="text"
+                              placeholder="hello"
+                              value={localPart.value}
+                              onInput$={(e) => {
+                                localPart.value = (e.target as HTMLInputElement).value.replace(/\s+/g, "");
+                              }}
+                            />
+                            <span class="email-domain-tag" title={`@${effectiveEmailDomain.value}`}>
+                              @{effectiveEmailDomain.value}
+                            </span>
+                          </div>
+                          <span
+                            style={`font-size:0.72rem;margin-top:0.2rem;display:block;color:${domainMailboxCount.value >= 3 ? "#f59e0b" : "var(--text-secondary)"};`}
+                          >
+                            {domainMailboxCount.value >= 3
+                              ? `SOP-01 warning: ${domainMailboxCount.value}/3 mailboxes already on ${effectiveEmailDomain.value} (use another domain to protect deliverability).`
+                              : `${domainMailboxCount.value}/3 mailboxes on ${effectiveEmailDomain.value} (SOP-01 limit: max 3 per domain).`}
                           </span>
-                        </div>
+                        </>
                       ) : (
                         <input
                           class="field-input"
@@ -2573,6 +2602,20 @@ export const MailboxSetupWizard = component$<MailboxSetupWizardProps>((props) =>
                     </div>
                   </div>
                 )}
+
+                <label style="display:flex;align-items:flex-start;gap:0.5rem;padding:0.6rem 0.75rem;border:1px solid var(--border);border-radius:0.5rem;background:var(--surface-2);font-size:0.76rem;color:var(--text-primary);cursor:pointer;">
+                  <input
+                    type="checkbox"
+                    checked={startWarmup14d.value}
+                    onChange$={(e) => {
+                      startWarmup14d.value = (e.target as HTMLInputElement).checked;
+                    }}
+                    style="margin-top:0.15rem;"
+                  />
+                  <span>
+                    Start with <strong>14-day warmup ramp</strong> (SOP-01: 5 → 30/day, +2/day) instead of full cap immediately
+                  </span>
+                </label>
 
                 {hostedSetupStatus.value?.notes && (
                   <div class="empty-box" style="text-align:left;">

@@ -32,6 +32,8 @@ pub struct InboxRule {
     pub name: Option<String>,
     pub prompt: String,
     pub actions_json: String,
+    pub conditions_json: String,
+    pub learned_patterns_json: String,
     pub is_enabled: i64,
     pub sort_order: i64,
     pub created_at: i64,
@@ -44,6 +46,8 @@ pub struct CreateRuleData {
     pub name: Option<String>,
     pub prompt: String,
     pub actions_json: String,
+    pub conditions_json: Option<String>,
+    pub learned_patterns_json: Option<String>,
     pub user_id: Option<String>,
     pub staff_id: Option<String>,
 }
@@ -53,6 +57,8 @@ pub struct UpdateRuleData {
     pub name: Option<String>,
     pub prompt: Option<String>,
     pub actions_json: Option<String>,
+    pub conditions_json: Option<String>,
+    pub learned_patterns_json: Option<String>,
     pub is_enabled: Option<i64>,
     pub sort_order: Option<i64>,
     pub updated_by: Option<String>,
@@ -60,27 +66,66 @@ pub struct UpdateRuleData {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/// Validates rule actions against safety tiers:
+/// - Permanently forbids `delete` and `notify_sender`
+/// - Forbids AI template variables (`{{ ... }}`) in `send`, `forward`, or `webhook` actions.
+pub(crate) fn validate_rule_actions_json(actions_json: &str) -> Result<(), String> {
+    let val: serde_json::Value = serde_json::from_str(actions_json)
+        .map_err(|e| format!("Invalid actions_json: {e}"))?;
+    let arr = val
+        .as_array()
+        .ok_or_else(|| "actions_json must be a JSON array".to_string())?;
+    for entry in arr {
+        let act = entry
+            .get("action")
+            .or_else(|| entry.get("type"))
+            .or_else(|| entry.get("tool"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if act == "delete" || act == "trash" || act == "permanent_delete" {
+            return Err("Action 'delete' is disabled for automated Inbox rules".to_string());
+        }
+        if act == "notify_sender" || act == "auto_reply_sender" {
+            return Err("Action 'notify_sender' is disabled for safety".to_string());
+        }
+        if matches!(act.as_str(), "send" | "forward" | "webhook") {
+            let serialized = entry.to_string();
+            if serialized.contains("{{") || serialized.contains("}}") {
+                return Err(format!(
+                    "Action '{act}' requires fixed values — AI template placeholders ({{{{ }}}}) are not permitted"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn row_to_rule(row: &TursoRow) -> InboxRule {
     InboxRule {
-        id:           row.get::<String>(0).unwrap_or_default(),
-        profile_id:   row.get::<String>(1).unwrap_or_default(),
-        user_id:      row.get::<Option<String>>(2).unwrap_or(None),
-        staff_id:     row.get::<Option<String>>(3).unwrap_or(None),
-        updated_by:   row.get::<Option<String>>(4).unwrap_or(None),
-        mailbox_id:   row.get::<Option<String>>(5).unwrap_or(None),
-        name:         row.get::<Option<String>>(6).unwrap_or(None),
-        prompt:       row.get::<String>(7).unwrap_or_default(),
-        actions_json: row.get::<String>(8).unwrap_or_else(|_| "[]".into()),
-        is_enabled:   row.get::<i64>(9).unwrap_or(1),
-        sort_order:   row.get::<i64>(10).unwrap_or(0),
-        created_at:   row.get::<i64>(11).unwrap_or(0),
-        updated_at:   row.get::<i64>(12).unwrap_or(0),
+        id:                    row.get::<String>(0).unwrap_or_default(),
+        profile_id:            row.get::<String>(1).unwrap_or_default(),
+        user_id:               row.get::<Option<String>>(2).unwrap_or(None),
+        staff_id:              row.get::<Option<String>>(3).unwrap_or(None),
+        updated_by:            row.get::<Option<String>>(4).unwrap_or(None),
+        mailbox_id:            row.get::<Option<String>>(5).unwrap_or(None),
+        name:                  row.get::<Option<String>>(6).unwrap_or(None),
+        prompt:                row.get::<String>(7).unwrap_or_default(),
+        actions_json:          row.get::<String>(8).unwrap_or_else(|_| "[]".into()),
+        conditions_json:       row.get::<String>(9).unwrap_or_else(|_| "{}".into()),
+        learned_patterns_json: row.get::<String>(10).unwrap_or_else(|_| "{}".into()),
+        is_enabled:            row.get::<i64>(11).unwrap_or(1),
+        sort_order:            row.get::<i64>(12).unwrap_or(0),
+        created_at:            row.get::<i64>(13).unwrap_or(0),
+        updated_at:            row.get::<i64>(14).unwrap_or(0),
     }
 }
 
 const SELECT_RULE: &str =
     "SELECT id, profile_id, user_id, staff_id, updated_by, mailbox_id, name,
-            prompt, actions_json, is_enabled, sort_order, created_at, updated_at
+            prompt, actions_json, COALESCE(conditions_json, '{}'),
+            COALESCE(learned_patterns_json, '{}'), is_enabled, sort_order, created_at, updated_at
      FROM inbox_rules";
 
 // ── inbox_list_rules ──────────────────────────────────────────────────────────
@@ -128,14 +173,25 @@ pub async fn inbox_create_rule(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    validate_rule_actions_json(&data.actions_json)?;
+    let conditions_json = data
+        .conditions_json
+        .filter(|s| serde_json::from_str::<serde_json::Value>(s).is_ok())
+        .unwrap_or_else(|| "{}".to_string());
+    let learned_json = data
+        .learned_patterns_json
+        .filter(|s| serde_json::from_str::<serde_json::Value>(s).is_ok())
+        .unwrap_or_else(|| "{}".to_string());
+
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now().timestamp();
 
     conn.execute(
         "INSERT INTO inbox_rules
              (id, profile_id, user_id, staff_id, mailbox_id, name,
-              prompt, actions_json, is_enabled, sort_order, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,1,0,?,?)",
+              prompt, actions_json, conditions_json, learned_patterns_json,
+              is_enabled, sort_order, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,1,0,?,?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -145,6 +201,8 @@ pub async fn inbox_create_rule(
             data.name,
             data.prompt,
             data.actions_json,
+            conditions_json,
+            learned_json,
             now,
             now
         ],
@@ -176,6 +234,10 @@ pub async fn inbox_update_rule(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    if let Some(ref aj) = data.actions_json {
+        validate_rule_actions_json(aj)?;
+    }
+
     let now = Utc::now().timestamp();
     let mut sets: Vec<&'static str> = Vec::new();
     let mut params: Vec<TursoParam> = Vec::new();
@@ -183,12 +245,14 @@ pub async fn inbox_update_rule(
     sets.push("updated_at = ?");
     params.push(now.into());
 
-    if let Some(v) = data.name         { sets.push("name = ?");         params.push(v.into()); }
-    if let Some(v) = data.prompt       { sets.push("prompt = ?");       params.push(v.into()); }
-    if let Some(v) = data.actions_json { sets.push("actions_json = ?"); params.push(v.into()); }
-    if let Some(v) = data.is_enabled   { sets.push("is_enabled = ?");   params.push(v.into()); }
-    if let Some(v) = data.sort_order   { sets.push("sort_order = ?");   params.push(v.into()); }
-    if let Some(v) = data.updated_by   { sets.push("updated_by = ?");   params.push(v.into()); }
+    if let Some(v) = data.name                  { sets.push("name = ?");                  params.push(v.into()); }
+    if let Some(v) = data.prompt                { sets.push("prompt = ?");                params.push(v.into()); }
+    if let Some(v) = data.actions_json          { sets.push("actions_json = ?");          params.push(v.into()); }
+    if let Some(v) = data.conditions_json       { sets.push("conditions_json = ?");       params.push(v.into()); }
+    if let Some(v) = data.learned_patterns_json { sets.push("learned_patterns_json = ?"); params.push(v.into()); }
+    if let Some(v) = data.is_enabled            { sets.push("is_enabled = ?");            params.push(v.into()); }
+    if let Some(v) = data.sort_order            { sets.push("sort_order = ?");            params.push(v.into()); }
+    if let Some(v) = data.updated_by            { sets.push("updated_by = ?");            params.push(v.into()); }
 
     params.push(rule_id.clone().into());
     params.push(profile_id.clone().into());

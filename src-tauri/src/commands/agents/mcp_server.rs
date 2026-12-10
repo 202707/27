@@ -125,7 +125,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         },
                         "serverInfo": {
                             "name": "businesskit",
-                            "version": "0.0.28"
+                            "version": "0.0.29"
                         }
                     }
                 });
@@ -392,6 +392,12 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     "contact_update",
                     "blog_post_create",
                     "content_update",
+                    "content_delete",
+                    "content_reorder",
+                    "collection_create",
+                    "collection_update",
+                    "collection_reorder",
+                    "collection_delete",
                     "inbox_tool_send",
                     "inbox_tool_schedule_send",
                     "inbox_tool_propose_send",
@@ -403,6 +409,10 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     "inbox_tool_add_address_rule",
                     "inbox_tool_archive",
                     "inbox_tool_save_attachments",
+                    "agent_bot_create",
+                    "agent_bot_update",
+                    "agent_command_create",
+                    "agent_command_update",
                 ];
                 if WRITE_TOOLS.contains(&clean_name) && !target_profile_id.is_empty() {
                     let ts = chrono::Utc::now().to_rfc3339();
@@ -562,7 +572,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 108);
+        assert_eq!(mcp_tools.len(), 126);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());

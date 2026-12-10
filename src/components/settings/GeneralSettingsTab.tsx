@@ -2,9 +2,10 @@
 //
 // General business/site settings tab panel (site title, tagline, branding, locale, currencies).
 
-import { component$, useSignal, useTask$, useStylesScoped$ } from "@builder.io/qwik";
+import { component$, useSignal, useTask$, useVisibleTask$, useStylesScoped$ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { LuCheckCircle2, LuAlertCircle, LuSave } from "@qwikest/icons/lucide";
+import { detectDesktopEnvironment } from "~/lib/app-tabs";
 import { TimezoneSelect } from "~/components/TimezoneSelect";
 import { CountrySelect } from "~/components/common/Country";
 import { CountryCurrencySelect, SupportedCurrenciesPicker } from "~/components/common/CountryCurrency";
@@ -31,6 +32,22 @@ export const GeneralSettingsTab = component$<GeneralSettingsTabProps>((props) =>
   const language = useSignal("en");
   const isSaving = useSignal(false);
   const saveMessage = useSignal<{ type: "success" | "error"; text: string } | null>(null);
+  const keepRunningInBg = useSignal(false);
+  const isDesktopApp = useSignal(false);
+  const savingBgPref = useSignal(false);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    const { isDesktop } = detectDesktopEnvironment();
+    isDesktopApp.value = isDesktop;
+    if (!isDesktop) return;
+    try {
+      const enabled = await invoke<boolean>("get_keep_running_in_background");
+      keepRunningInBg.value = Boolean(enabled);
+    } catch {
+      // ignore on non-Tauri web preview
+    }
+  });
 
   useTask$(({ track }) => {
     const s = track(() => props.settings);
@@ -267,6 +284,49 @@ export const GeneralSettingsTab = component$<GeneralSettingsTabProps>((props) =>
             </button>
           </div>
         </form>
+
+        {isDesktopApp.value && (
+          <div
+            style={{
+              marginTop: "1.5rem",
+              paddingTop: "1.25rem",
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "1rem",
+            }}
+          >
+            <div>
+              <div class="field-label" style={{ marginBottom: "0.2rem" }}>
+                Keep running in background
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                Hide the app in the menu bar / system tray when closing the last window so local automations keep running. Use Quit from the tray or menu bar to exit.
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Keep running in background"
+              checked={keepRunningInBg.value}
+              disabled={savingBgPref.value}
+              style={{ width: "1.1rem", height: "1.1rem", cursor: "pointer", flexShrink: 0 }}
+              onChange$={async (_, el) => {
+                const next = el.checked;
+                savingBgPref.value = true;
+                try {
+                  await invoke("set_keep_running_in_background", { enabled: next });
+                  keepRunningInBg.value = next;
+                } catch (e: any) {
+                  el.checked = !next;
+                  saveMessage.value = { type: "error", text: String(e) };
+                } finally {
+                  savingBgPref.value = false;
+                }
+              }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

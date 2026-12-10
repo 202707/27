@@ -1,7 +1,7 @@
 // src/components/automations/templates.ts
 //
-// WHAT: Starter templates 1-8, P2 vertical packs (Restaurant & Retail), fixed action
-//       catalog, cron presets, and pure UI helpers for Cloud Automations.
+// WHAT: Starter templates 1-13, vertical packs, fixed action catalog, cron presets,
+//       and pure UI helpers for Cloud Automations.
 // HOW:  Matches businesskit-web/src/automation/actions.ts & runner.ts P1/P2 schemas.
 
 import type { AutomationApprovalMode, AutomationTriggerType, FlowStep } from "~/lib/types";
@@ -11,6 +11,8 @@ export interface AutomationActionDef {
   label: string;
   description: string;
   sendClass?: boolean;
+  localOnly?: boolean;
+  usesAi?: boolean;
   defaultArgs: Record<string, any>;
   hint: string;
 }
@@ -90,6 +92,50 @@ export const AUTOMATION_ACTIONS: ReadonlyArray<AutomationActionDef> = [
     hint: "Args: draft_id",
   },
   {
+    id: "inbox.primary_brief",
+    label: "Inbox: Primary Email Brief",
+    description: "Generate a summary brief of recent Primary-tab email threads (skips Promotions/Updates/Forums).",
+    localOnly: true,
+    usesAi: true,
+    defaultArgs: { hours: 24 },
+    hint: "Args: hours? (1..168, default 24) · App only",
+  },
+  {
+    id: "inbox.daily_digest",
+    label: "Inbox: Daily Inbox Digest",
+    description: "Generate the daily inbox count & triage summary notification.",
+    localOnly: true,
+    defaultArgs: {},
+    hint: "Args: none · App only",
+  },
+  {
+    id: "inbox.run_triage",
+    label: "Inbox: AI Triage & Auto-Draft",
+    description: "Run AI inbox triage plus optional auto-drafting, stale awaiting nudges, and CRM/task proposals.",
+    localOnly: true,
+    usesAi: true,
+    defaultArgs: { auto_draft: true, stale_nudges: true, extract_proposals: true },
+    hint: "Args: auto_draft?, stale_nudges?, extract_proposals? · App only",
+  },
+  {
+    id: "crm.run_proactive",
+    label: "CRM: Proactive Follow-ups & Weekly Digest",
+    description: "Run Primary-email contact/deal proposals, follow-ups, gone-quiet nudges, payment chases, and digest.",
+    localOnly: true,
+    usesAi: true,
+    defaultArgs: { job: "all" },
+    hint: "Args: job? (all|capture|followups|gone_quiet|payment_chase|digest) · App only",
+  },
+  {
+    id: "social.run_triage",
+    label: "Social: AI Triage & Daily Brief",
+    description: "Run AI reply/repurpose triage for social mentions and optionally post a daily social brief.",
+    localOnly: true,
+    usesAi: true,
+    defaultArgs: { daily_brief: true },
+    hint: "Args: daily_brief? · App only",
+  },
+  {
     id: "domains.list_expiring",
     label: "Domains: List Expiring Domains",
     description: "Check registered domains expiring within N days.",
@@ -158,6 +204,7 @@ export interface AutomationTemplate {
   description: string;
   domain: string;
   usesAi?: boolean;
+  localOnly?: boolean;
   triggerType: AutomationTriggerType;
   scheduleCron?: string;
   eventName?: string;
@@ -168,7 +215,7 @@ export interface AutomationTemplate {
 export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   {
     id: "low-stock-reorder-task",
-    name: "1. Low Stock Reorder Alert",
+    name: "Low Stock Reorder Alert",
     description: "When shop stock hits reorder minimum, check live levels and create a high-priority task.",
     domain: "shop",
     triggerType: "event",
@@ -191,7 +238,7 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "overdue-invoice-followup",
-    name: "2. Unpaid Invoice Follow-up",
+    name: "Unpaid Invoice Follow-up",
     description: "When an invoice has balance due, wait 3 days, ask approval, and draft a payment chase email.",
     domain: "crm",
     triggerType: "event",
@@ -212,7 +259,7 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "new-form-lead-nurture",
-    name: "3. New Form Lead Nurture",
+    name: "New Form Lead Nurture",
     description: "When a public form is submitted, save CRM contact, tag as lead, and draft a welcome follow-up.",
     domain: "crm",
     triggerType: "event",
@@ -244,7 +291,7 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "daily-sales-inventory-digest",
-    name: "4. Daily 9 PM Digest",
+    name: "Daily 9 PM Digest",
     description: "Runs daily at 9:00 PM in your profile timezone to snapshot stock levels and log a daily check.",
     domain: "shop",
     triggerType: "cron",
@@ -257,7 +304,7 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "inbox-enquiry-triage",
-    name: "5. Inbound Enquiry AI Triage",
+    name: "Inbound Enquiry AI Triage",
     description: "When a hosted email arrives, AI classifies the enquiry, creates a CRM contact, and saves a reply draft.",
     domain: "inbox",
     usesAi: true,
@@ -276,7 +323,7 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "hotel-checkout-review",
-    name: "6. Guest Check-out Review Request",
+    name: "Guest Check-out Review Request",
     description: "When a guest checks out, wait 1 day, ask approval, and create a follow-up task / draft.",
     domain: "crm",
     triggerType: "event",
@@ -296,9 +343,9 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "domain-expiry-reminder",
-    name: "7. Expiring Domain Alert",
+    name: "Expiring Domain Alert",
     description: "Weekly check for domains expiring in 30 days and log a renewal reminder task.",
-    domain: "general",
+    domain: "domains",
     triggerType: "cron",
     scheduleCron: "0 9 * * 1",
     approvalMode: "auto",
@@ -315,7 +362,7 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
   },
   {
     id: "weekly-brand-blog-draft",
-    name: "8. Weekly Brand Blog Draft",
+    name: "Weekly Brand Blog Draft",
     description: "Every Monday morning, AI drafts an educational blog post from your Brand Foundation and queues publish approval.",
     domain: "content",
     usesAi: true,
@@ -331,6 +378,82 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
         allowedTools: ["blog_post_create"],
       },
       { id: "s2", type: "approval_gate", label: "Approve draft review", reason: "Review generated blog post draft in Content before publishing." },
+    ],
+  },
+  {
+    id: "daily-primary-email-brief",
+    name: "Daily Primary Email Brief",
+    description: "Every morning at 8:00 AM, summarize the last 24h of Primary inbox threads into one digest notification (skips Promotions & Updates).",
+    domain: "inbox",
+    usesAi: true,
+    localOnly: true,
+    triggerType: "cron",
+    scheduleCron: "0 8 * * *",
+    approvalMode: "auto",
+    steps: [
+      { id: "s1", type: "action", label: "Generate Primary email brief", action: "inbox.primary_brief", args: { hours: 24 } },
+    ],
+  },
+  {
+    id: "daily-inbox-digest",
+    name: "Daily Inbox Digest",
+    description: "Every weekday morning at 9:00 AM, post the Inbox counts & awaiting-reply digest.",
+    domain: "inbox",
+    usesAi: false,
+    localOnly: true,
+    triggerType: "cron",
+    scheduleCron: "0 9 * * 1-5",
+    approvalMode: "auto",
+    steps: [
+      { id: "s1", type: "action", label: "Generate daily inbox digest", action: "inbox.daily_digest", args: {} },
+    ],
+  },
+  {
+    id: "inbox-ai-triage-auto-draft",
+    name: "Hourly Inbox AI Triage & Auto-Draft",
+    description: "Every hour, classify untriaged Primary threads with AI, prepare reply drafts, surface stale awaiting threads, and propose CRM contacts/tasks.",
+    domain: "inbox",
+    usesAi: true,
+    localOnly: true,
+    triggerType: "cron",
+    scheduleCron: "0 * * * *",
+    approvalMode: "ask",
+    steps: [
+      {
+        id: "s1",
+        type: "action",
+        label: "Run Inbox AI triage & drafts",
+        action: "inbox.run_triage",
+        args: { auto_draft: true, stale_nudges: true, extract_proposals: true },
+      },
+    ],
+  },
+  {
+    id: "crm-proactive-followups",
+    name: "Daily CRM Follow-ups & Lead Proposals",
+    description: "Every weekday at 9:30 AM, run Primary-only new contact/deal proposals, follow-ups, gone-quiet nudges, and unpaid invoice chases.",
+    domain: "crm",
+    usesAi: true,
+    localOnly: true,
+    triggerType: "cron",
+    scheduleCron: "30 9 * * 1-5",
+    approvalMode: "ask",
+    steps: [
+      { id: "s1", type: "action", label: "Run proactive CRM jobs", action: "crm.run_proactive", args: { job: "all" } },
+    ],
+  },
+  {
+    id: "social-ai-triage-digest",
+    name: "Social AI Triage & Daily Brief",
+    description: "Every morning at 10:00 AM, triage unread social mentions/DMs, queue AI reply drafts, and post a Social Daily Brief.",
+    domain: "social",
+    usesAi: true,
+    localOnly: true,
+    triggerType: "cron",
+    scheduleCron: "0 10 * * *",
+    approvalMode: "ask",
+    steps: [
+      { id: "s1", type: "action", label: "Run Social triage & daily brief", action: "social.run_triage", args: { daily_brief: true } },
     ],
   },
 ];
@@ -387,6 +510,81 @@ export function parseTriggerConfig(raw: string | null | undefined): Record<strin
   } catch {
     return {};
   }
+}
+
+export const LOCAL_ONLY_ACTION_NAMES = new Set<string>([
+  "inbox.primary_brief",
+  "inbox_run_primary_brief",
+  "inbox.daily_digest",
+  "inbox_run_daily_digest",
+  "inbox.run_triage",
+  "inbox_run_triage",
+  "crm.run_proactive",
+  "crm_run_proactive",
+  "social.run_triage",
+  "social_run_triage",
+]);
+
+export function isLocalOnlyActionUi(action: string | null | undefined): boolean {
+  if (!action) return false;
+  const trimmed = action.trim();
+  if (LOCAL_ONLY_ACTION_NAMES.has(trimmed)) return true;
+  const def = AUTOMATION_ACTIONS.find((a) => a.id === trimmed);
+  return Boolean(def?.localOnly);
+}
+
+export function hasLocalOnlyFlowSteps(
+  rawOrSteps: string | ReadonlyArray<FlowStep> | null | undefined,
+): boolean {
+  const steps = typeof rawOrSteps === "string" ? parseFlowSteps(rawOrSteps) : rawOrSteps;
+  if (!Array.isArray(steps) || steps.length === 0) return false;
+  for (const step of steps) {
+    if (!step || typeof step !== "object") continue;
+    if (step.type === "action" && isLocalOnlyActionUi(step.action)) return true;
+    if (step.type === "branch") {
+      if (hasLocalOnlyFlowSteps(step.thenSteps) || hasLocalOnlyFlowSteps(step.elseSteps)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export const AI_USING_ACTION_NAMES = new Set<string>([
+  "inbox.primary_brief",
+  "inbox_run_primary_brief",
+  "inbox.run_triage",
+  "inbox_run_triage",
+  "crm.run_proactive",
+  "crm_run_proactive",
+  "social.run_triage",
+  "social_run_triage",
+]);
+
+export function usesAiActionUi(action: string | null | undefined): boolean {
+  if (!action) return false;
+  const trimmed = action.trim();
+  if (AI_USING_ACTION_NAMES.has(trimmed)) return true;
+  const def = AUTOMATION_ACTIONS.find((a) => a.id === trimmed);
+  return Boolean(def?.usesAi);
+}
+
+export function usesAiFlowSteps(
+  rawOrSteps: string | ReadonlyArray<FlowStep> | null | undefined,
+): boolean {
+  const steps = typeof rawOrSteps === "string" ? parseFlowSteps(rawOrSteps) : rawOrSteps;
+  if (!Array.isArray(steps) || steps.length === 0) return false;
+  for (const step of steps) {
+    if (!step || typeof step !== "object") continue;
+    if (step.type === "ai") return true;
+    if (step.type === "action" && usesAiActionUi(step.action)) return true;
+    if (step.type === "branch") {
+      if (usesAiFlowSteps(step.thenSteps) || usesAiFlowSteps(step.elseSteps)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function isSendClassActionUi(action: string | undefined): boolean {

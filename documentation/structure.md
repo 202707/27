@@ -189,7 +189,8 @@ Folder: `website/` · Source: src-tauri/src/commands/deploy.rs; src/routes/dashb
 | 3 | Publish | Connect Cloudflare | `connect-cloudflare` | ready |
 | 4 | Publish | Deploy Your Site | `deploy-site` | ready |
 | 5 | Publish | Check Deployment Status | `check-deployment-status` | ready |
-| 6 | Analytics | Page Analytics | `page-analytics` | needs-confirmation |
+| 6 | Publish | Cloudflare Edge Caching | `cloudflare-edge-caching` | ready |
+| 7 | Analytics | Page Analytics | `page-analytics` | needs-confirmation |
 
 ## CRM
 
@@ -344,6 +345,49 @@ Folder: `agents/` · Source: src-tauri/src/commands/agents/; src/components/agen
 | 36 | Recipes | Check What Your Agents Cost This Month | `check-what-agents-cost-this-month` | ready |
 | 37 | Help | Fix a Missing Terminal on Mobile | `fix-missing-terminal-on-mobile` | ready |
 | 38 | Help | Fix a CLI Agent That Won't Start | `fix-cli-agent-that-wont-start` | needs-confirmation |
+| 39 | Bots | What Are Bots | `what-are-bots` | ready |
+| 40 | Bots | Create Custom Bots | `create-configure-bots` | ready |
+| 41 | Bots | Bot Memory | `bot-memory-and-approvals` | ready |
+| 42 | Bots | Bot Routines | `bot-routines-and-tools` | ready |
+
+## Artifacts
+
+Folder: `artifacts/` · Source: src/routes/dashboard/artifacts/; src/components/artifacts/; src-tauri/src/commands/artifacts.rs
+
+| # | Collection | Title | Slug | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Get Started | What Is Artifacts | `what-is-artifacts` | ready |
+| 2 | Create | Reports and Slides | `create-reports-and-slides` | ready |
+| 3 | Create | Social Carousels | `build-social-carousels` | ready |
+| 4 | Create | Video Compositions | `create-video-compositions` | ready |
+| 5 | Edit & Export | Edit and Export | `edit-comment-export-artifacts` | ready |
+| 6 | Publish & Share | Publish and Share | `publish-share-artifacts` | ready |
+
+## Automations
+
+Folder: `automations/` · Source: src/routes/dashboard/automations/; src/components/automations/; src-tauri/src/commands/agents/automations.rs
+
+| # | Collection | Title | Slug | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Get Started | What Is Automations | `what-is-automations` | ready |
+| 2 | Setup | Cloudflare Worker Setup | `connect-cloudflare-automation-worker` | ready |
+| 3 | Templates | Templates and Packs | `use-templates-and-packs` | ready |
+| 4 | Workflows | Build Step Workflows | `build-step-workflows` | ready |
+| 5 | Run & Monitor | Activate and Runs | `review-activate-run-history` | ready |
+
+## Inbox
+
+Folder: `inbox/` · Source: src/routes/dashboard/inbox/; src/components/inbox/; src-tauri/src/commands/inbox/
+
+| # | Collection | Title | Slug | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Get Started | What Is Inbox | `what-is-inbox` | ready |
+| 2 | Mailboxes | Connect Mailboxes | `connect-mailboxes` | ready |
+| 3 | Messages | Triage and States | `triage-folders-states` | ready |
+| 4 | Reply Zero | Reply Zero Review | `reply-zero-review-queue` | ready |
+| 5 | Rules | Inbox Rules | `inbox-rules-and-filters` | ready |
+| 6 | Rules | Address Rules | `address-allow-and-block` | ready |
+| 7 | Cleanup | Unsubscriber and Blocker | `unsubscriber-and-cold-blocker` | ready |
 
 ## Forms
 

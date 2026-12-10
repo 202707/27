@@ -12,7 +12,7 @@
 import { component$, useStyles$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
-  LuInbox, LuMailbox, LuSlidersHorizontal, LuShieldCheck, LuCheckSquare,
+  LuInbox, LuMailbox, LuSlidersHorizontal, LuShieldCheck, LuMailMinus, LuCheckSquare,
 } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 
@@ -31,11 +31,12 @@ const TAB_STYLES = `
 `;
 
 const TABS = [
-  { label: "Inbox",        href: "/dashboard/inbox/",         icon: LuInbox },
-  { label: "Mailboxes",    href: "/dashboard/inbox/mailboxes/", icon: LuMailbox },
-  { label: "Rules",        href: "/dashboard/inbox/rules/",    icon: LuSlidersHorizontal },
+  { label: "Inbox",        href: "/dashboard/inbox/",             icon: LuInbox },
+  { label: "Mailboxes",    href: "/dashboard/inbox/mailboxes/",   icon: LuMailbox },
+  { label: "Rules",        href: "/dashboard/inbox/rules/",       icon: LuSlidersHorizontal },
+  { label: "Unsubscriber", href: "/dashboard/inbox/unsubscriber/", icon: LuMailMinus },
   { label: "Address Rules",href: "/dashboard/inbox/address-rules/", icon: LuShieldCheck },
-  { label: "Review",       href: "/dashboard/inbox/review/",   icon: LuCheckSquare },
+  { label: "Review",       href: "/dashboard/inbox/review/",      icon: LuCheckSquare },
 ];
 
 const tabStyle = (isActive: boolean) =>

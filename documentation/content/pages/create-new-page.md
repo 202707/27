@@ -18,8 +18,9 @@ Adding a new page creates a dedicated URL route and canvas inside your workspace
 1. **Dashboard Form**: Navigate to `/dashboard/pages` and click **New Page**. Specify page title, slug, and optional excerpt.
 2. **AI Slash Command**: In any agent chat session, type `/create-page [topic]` to create a complete page with tailored copy.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Page Setup Workflow</h2>
 <p>Creating a page establishes its primary database record, default layout settings, and unique URL path.</p>
 <div data-type="steps" class="tech-steps">
@@ -49,10 +50,11 @@ Adding a new page creates a dedicated URL route and canvas inside your workspace
 </ul>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">Can I change a page slug after creating it?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I change a page slug after creating it?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Yes. Slugs can be edited in the page settings modal. Remember to update any external links pointing to the previous URL.</p>
     </div>
   </div>
 </div>
+```

@@ -546,6 +546,9 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000049', 'Membership', 'Membership groups and tiers', 'membership', 'cat_49')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000050', 'Subscription', 'Subscription products and plans', 'subscription', 'cat_50')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000051', 'AI Tools', 'AI tools and software', 'ai-tools', 'cat_51')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000052', 'Changelog', 'Product updates and release notes', 'changelog', 'cat_52')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000053', 'Use Cases', 'Real-world use cases and workflows', 'use-cases', 'cat_53')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000054', 'Solutions', 'Industry and role-based solutions', 'solutions', 'cat_54')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000006', 'Shop', 'Shop List', 'shop', 'cat_6')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000005', 'Store', 'Store List', 'store', 'cat_5')"#,
 ];

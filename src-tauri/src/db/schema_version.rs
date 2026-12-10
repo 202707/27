@@ -1,8 +1,14 @@
 use crate::db::schema::artifacts::ARTIFACTS_CREATE_SQL;
+use crate::db::schema::inbox::{
+    INBOX_RULES_CONDITIONS_MIGRATION_SQL, INBOX_RULES_LEARNED_MIGRATION_SQL,
+    INBOX_RULE_EXECUTIONS_CREATE_SQL, INBOX_RULE_EXECUTIONS_INDEX_SQL,
+    INBOX_RULE_EXECUTIONS_RULE_INDEX_SQL, INBOX_RULE_EXECUTIONS_THREAD_INDEX_SQL,
+};
 use crate::db::schema::Migration;
 
-/// Current app-coupled schema version (matches `Cargo.toml` / `tauri.conf.json` version).
-pub const SCHEMA_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Current schema version maintained independently of the app binary version (`Cargo.toml`).
+/// Bump this only when adding a new `VersionMigrations` bucket below.
+pub const SCHEMA_VERSION: &str = "0.0.29";
 
 #[derive(Clone, Copy)]
 pub struct VersionMigrations {
@@ -31,6 +37,106 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
             table: "artifacts",
             sql: ARTIFACTS_CREATE_SQL,
         }],
+    },
+    VersionMigrations {
+        version: "0.0.28",
+        migrations: &[
+            Migration {
+                id: "inbox_rules_conditions_v2",
+                table: "inbox_rules",
+                sql: INBOX_RULES_CONDITIONS_MIGRATION_SQL,
+            },
+            Migration {
+                id: "inbox_rules_learned_v2",
+                table: "inbox_rules",
+                sql: INBOX_RULES_LEARNED_MIGRATION_SQL,
+            },
+            Migration {
+                id: "inbox_rule_executions_v1",
+                table: "inbox_rule_executions",
+                sql: INBOX_RULE_EXECUTIONS_CREATE_SQL,
+            },
+            Migration {
+                id: "inbox_rule_executions_idx_v1",
+                table: "inbox_rule_executions",
+                sql: INBOX_RULE_EXECUTIONS_INDEX_SQL,
+            },
+            Migration {
+                id: "inbox_rule_executions_thread_idx_v1",
+                table: "inbox_rule_executions",
+                sql: INBOX_RULE_EXECUTIONS_THREAD_INDEX_SQL,
+            },
+            Migration {
+                id: "inbox_rule_executions_rule_idx_v1",
+                table: "inbox_rule_executions",
+                sql: INBOX_RULE_EXECUTIONS_RULE_INDEX_SQL,
+            },
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.29",
+        migrations: &[
+            Migration {
+                id: "categories_cat_49_membership_v1",
+                table: "categories",
+                sql: "INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_49', 'Membership', 'membership', 'Membership groups and tiers', 49)",
+            },
+            Migration {
+                id: "categories_cat_50_subscription_v1",
+                table: "categories",
+                sql: "INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_50', 'Subscription', 'subscription', 'Subscription groups and tiers', 50)",
+            },
+            Migration {
+                id: "categories_cat_51_ai_tools_v1",
+                table: "categories",
+                sql: "INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_51', 'AI Tools', 'ai-tools', 'AI Tools and resources', 51)",
+            },
+            Migration {
+                id: "categories_cat_52_changelog_v1",
+                table: "categories",
+                sql: "INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_52', 'Changelog', 'changelog', 'Product updates and release notes', 52)",
+            },
+            Migration {
+                id: "categories_cat_53_use_cases_v1",
+                table: "categories",
+                sql: "INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_53', 'Use Cases', 'use-cases', 'Real-world use cases and workflows', 53)",
+            },
+            Migration {
+                id: "categories_cat_54_solutions_v1",
+                table: "categories",
+                sql: "INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_54', 'Solutions', 'solutions', 'Industry and role-based solutions', 54)",
+            },
+            Migration {
+                id: "cms_hub_49_membership_v1",
+                table: "cms",
+                sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000049', 'Membership', 'Membership groups and tiers', 'membership', 'cat_49')",
+            },
+            Migration {
+                id: "cms_hub_50_subscription_v1",
+                table: "cms",
+                sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000050', 'Subscription', 'Subscription products and plans', 'subscription', 'cat_50')",
+            },
+            Migration {
+                id: "cms_hub_51_ai_tools_v1",
+                table: "cms",
+                sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000051', 'AI Tools', 'AI tools and software', 'ai-tools', 'cat_51')",
+            },
+            Migration {
+                id: "cms_hub_52_changelog_v1",
+                table: "cms",
+                sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000052', 'Changelog', 'Product updates and release notes', 'changelog', 'cat_52')",
+            },
+            Migration {
+                id: "cms_hub_53_use_cases_v1",
+                table: "cms",
+                sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000053', 'Use Cases', 'Real-world use cases and workflows', 'use-cases', 'cat_53')",
+            },
+            Migration {
+                id: "cms_hub_54_solutions_v1",
+                table: "cms",
+                sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000054', 'Solutions', 'Industry and role-based solutions', 'solutions', 'cat_54')",
+            },
+        ],
     },
 ];
 
@@ -61,6 +167,51 @@ pub fn should_run_migrations(db_version: &str, app_version: &str) -> bool {
     let db = parse_semver(db_version).unwrap_or((0, 0, 0));
     let app = parse_semver(app_version).unwrap_or((0, 0, 0));
     db < app
+}
+
+/// Returns true strictly when `db_version > app_version` (e.g., DB stamped `"0.0.27"` while
+/// this device is on `"0.0.25"`). Higher DB versions must be ignored so older clients never
+/// overwrite `schema_version` down or fight newer devices.
+pub fn is_db_ahead(db_version: &str, app_version: &str) -> bool {
+    match (parse_semver(db_version), parse_semver(app_version)) {
+        (Some(db), Some(app)) => db > app,
+        _ => false,
+    }
+}
+
+/// Collects all `(bucket_version, migration)` entries in `VERSIONED_MIGRATIONS` where `bucket_version <= to_app_version`.
+pub fn versioned_migrations_up_to(to_app_version: &str) -> Vec<(&'static str, &'static Migration)> {
+    let to = match parse_semver(to_app_version) {
+        Some(v) => v,
+        None => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for bucket in VERSIONED_MIGRATIONS {
+        if let Some(bucket_ver) = parse_semver(bucket.version) {
+            if bucket_ver <= to {
+                for m in bucket.migrations {
+                    out.push((bucket.version, m));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Module-level additive `ALTER TABLE` / core `CREATE INDEX` migrations defined outside `VERSIONED_MIGRATIONS`.
+pub fn module_migrations() -> Vec<(&'static str, &'static Migration)> {
+    let slices: &[&[Migration]] = &[
+        crate::db::schema::accounts::MIGRATIONS_SQL,
+        crate::db::schema::artifacts::MIGRATIONS_SQL,
+        crate::db::schema::content::MIGRATIONS_SQL,
+    ];
+    let mut out = Vec::new();
+    for slice in slices {
+        for m in *slice {
+            out.push(("module", m));
+        }
+    }
+    out
 }
 
 /// Collects migrations from `buckets` where `from_db_version < bucket.version <= to_app_version`.
@@ -97,12 +248,22 @@ pub fn migrations_for_upgrade(
     filter_migrations_for_upgrade(VERSIONED_MIGRATIONS, from_db_version, to_app_version)
 }
 
-/// Returns all migrations across every version bucket (used for fresh provision & manual repair).
+/// Returns all migrations across every version bucket plus module-level additive migrations
+/// (used for fresh provision, missing-migration detection, and manual repair).
 pub fn all_migrations() -> Vec<&'static Migration> {
-    VERSIONED_MIGRATIONS
-        .iter()
-        .flat_map(|b| b.migrations.iter())
-        .collect()
+    let mut out: Vec<&'static Migration> = Vec::new();
+    let mut seen: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
+    for m in VERSIONED_MIGRATIONS.iter().flat_map(|b| b.migrations.iter()) {
+        if seen.insert(m.id) {
+            out.push(m);
+        }
+    }
+    for (_, m) in module_migrations() {
+        if seen.insert(m.id) {
+            out.push(m);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -125,6 +286,27 @@ mod tests {
         assert!(should_run_migrations("", "0.0.25"));
         assert!(!should_run_migrations("0.0.25", "0.0.25"));
         assert!(!should_run_migrations("0.0.27", "0.0.25"));
+        assert!(is_db_ahead("0.0.27", "0.0.24"));
+        assert!(is_db_ahead("0.0.27", "0.0.25"));
+        assert!(!is_db_ahead("0.0.25", "0.0.25"));
+        assert!(!is_db_ahead("0.0.24", "0.0.27"));
+        assert!(!is_db_ahead("2026-12-01a", "0.0.25"));
+    }
+
+    #[test]
+    fn test_versioned_up_to_and_all_migrations() {
+        let up_to_27: Vec<&str> = versioned_migrations_up_to("0.0.27")
+            .into_iter()
+            .map(|(_, m)| m.id)
+            .collect();
+        assert!(up_to_27.contains(&"shop_item_variants_color_hex_v1"));
+        assert!(up_to_27.contains(&"artifacts_create_v1"));
+        assert!(!up_to_27.iter().any(|id| id.starts_with("inbox_rule")));
+
+        let all_ids: Vec<&str> = all_migrations().into_iter().map(|m| m.id).collect();
+        assert!(all_ids.contains(&"fin_accounts_analytics_cogs_v1"));
+        assert!(all_ids.contains(&"artifacts_description_v1"));
+        assert!(all_ids.contains(&"20260808_content_idx_media_id"));
     }
 
     #[test]
@@ -170,19 +352,49 @@ mod tests {
 
     #[test]
     fn test_0_0_24_keeps_single_migration_and_0_0_27_has_clean_tables() {
-        assert_eq!(VERSIONED_MIGRATIONS.len(), 2);
+        assert_eq!(SCHEMA_VERSION, "0.0.29");
+        assert_eq!(VERSIONED_MIGRATIONS.len(), 4);
         assert_eq!(VERSIONED_MIGRATIONS[0].version, "0.0.24");
         assert_eq!(VERSIONED_MIGRATIONS[0].migrations.len(), 1);
         assert_eq!(
             VERSIONED_MIGRATIONS[0].migrations[0].id,
             "shop_item_variants_color_hex_v1"
         );
+        assert_eq!(VERSIONED_MIGRATIONS[2].version, "0.0.28");
+        assert_eq!(VERSIONED_MIGRATIONS[3].version, "0.0.29");
 
         let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.24"), "0.0.27")
             .into_iter()
             .map(|m| m.id)
             .collect();
         assert_eq!(ids, vec!["artifacts_create_v1"]);
+
+        let ids_28: Vec<&str> = migrations_for_upgrade(Some("0.0.27"), "0.0.28")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(
+            ids_28,
+            vec![
+                "inbox_rules_conditions_v2",
+                "inbox_rules_learned_v2",
+                "inbox_rule_executions_v1",
+                "inbox_rule_executions_idx_v1",
+                "inbox_rule_executions_thread_idx_v1",
+                "inbox_rule_executions_rule_idx_v1",
+            ]
+        );
+
+        let ids_29: Vec<&str> = migrations_for_upgrade(Some("0.0.28"), "0.0.29")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert!(ids_29.contains(&"categories_cat_52_changelog_v1"));
+        assert!(ids_29.contains(&"categories_cat_53_use_cases_v1"));
+        assert!(ids_29.contains(&"categories_cat_54_solutions_v1"));
+        assert!(ids_29.contains(&"cms_hub_52_changelog_v1"));
+        assert!(ids_29.contains(&"cms_hub_53_use_cases_v1"));
+        assert!(ids_29.contains(&"cms_hub_54_solutions_v1"));
     }
 }
 

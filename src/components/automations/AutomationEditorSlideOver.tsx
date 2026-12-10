@@ -5,15 +5,19 @@
 //       delay, approval_gate) OR autonomous cloud loop (`flow_steps = NULL`), webhook
 //       token generation/revocation, and Save / Save & Test Run.
 
-import { component$, $, useSignal, useStore, useTask$, useStylesScoped$, type PropFunction, type Signal } from "@builder.io/qwik";
-import { LuArrowUp, LuArrowDown, LuTrash2, LuPlus, LuPlay, LuSave, LuInfo, LuKeyRound, LuCopy, LuCheck } from "@qwikest/icons/lucide";
+import { component$, $, useComputed$, useSignal, useStore, useTask$, useVisibleTask$, useStylesScoped$, type PropFunction, type Signal } from "@builder.io/qwik";
+import { LuArrowUp, LuArrowDown, LuTrash2, LuPlus, LuPlay, LuSave, LuInfo, LuKeyRound, LuCopy, LuCheck, LuWrench, LuSlidersHorizontal } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
-import { generateAutomationWebhookToken, revokeAutomationWebhookToken } from "~/lib/ipc";
+import { AgentToolsPicker, DEFAULT_CATALOG_TOOLS, normalizeCatalogTools, type ToolCatalogItem } from "~/components/agents/AgentToolsPicker";
+import { getCachedToolsList, setCachedToolsList } from "~/lib/agent-config";
+import { generateAutomationWebhookToken, listAgentTools, revokeAutomationWebhookToken } from "~/lib/ipc";
 import type { AutomationAgentRow, AutomationApprovalMode, AutomationTriggerType, FlowStep } from "~/lib/types";
 import {
   AUTOMATION_ACTIONS,
   AUTOMATION_EVENTS,
   CRON_PRESETS,
+  hasLocalOnlyFlowSteps,
+  isLocalOnlyActionUi,
   isSendClassActionUi,
   parseFlowSteps,
   parseTriggerConfig,
@@ -55,6 +59,7 @@ export interface AutomationEditorSlideOverProps {
   profileTimezone: string;
   workerDeployed: boolean;
   workerUrl: string | null;
+  toolsCatalog?: ToolCatalogItem[];
   saving: Signal<boolean>;
   onSave$: PropFunction<(payload: AutomationEditorSavePayload) => void>;
 }
@@ -104,6 +109,9 @@ const STYLES = `
     border-radius: 0.375rem;
     border: 1px solid var(--border);
     background: var(--surface-3);
+  }
+  .aes-switch-card.aes-switch-disabled {
+    opacity: 0.6;
   }
   .aes-switch-title {
     font-size: 0.875rem;
@@ -376,6 +384,26 @@ const STYLES = `
     font-size: 0.8rem;
     color: #EF4444;
   }
+  .aes-tools-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+  .aes-step-picker-wrap {
+    margin-top: 0.25rem;
+    padding: 0.65rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
 `;
 
 interface DraftStep {
@@ -421,12 +449,44 @@ function normalizeTriggerUi(raw: string | null | undefined): AutomationTriggerTy
   return "manual";
 }
 
+function parseToolsList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((t) => String(t).trim()).filter(Boolean);
+  }
+  if (typeof raw !== "string") return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.map((t) => String(t).trim()).filter(Boolean);
+      }
+    } catch {
+      /* fallback to csv */
+    }
+  }
+  return trimmed.split(",").map((t) => t.trim()).filter(Boolean);
+}
+
 export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverProps>((props) => {
   useStylesScoped$(STYLES);
+  const activeTab = useSignal<"flow" | "tools">("flow");
   const errorMsg = useSignal<string | null>(null);
   const tokenOnce = useSignal<string | null>(null);
   const tokenBusy = useSignal(false);
   const copiedToken = useSignal(false);
+
+  const initialTools = props.toolsCatalog?.length
+    ? normalizeCatalogTools(props.toolsCatalog)
+    : (() => {
+        const c = getCachedToolsList();
+        return c?.length ? normalizeCatalogTools(c) : DEFAULT_CATALOG_TOOLS;
+      })();
+  const toolsCatalog = useSignal<ToolCatalogItem[]>(initialTools);
+  const selectedTools = useSignal<string[]>([]);
+  const activeStepToolsIdx = useSignal<number | null>(null);
+  const stepToolsSignal = useSignal<string[]>([]);
 
   const state = useStore<{
     id: string | undefined;
@@ -443,7 +503,6 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
     isCliAgent: boolean;
     systemPrompt: string;
     userPrompt: string;
-    autonomousToolsCsv: string;
     isActive: boolean;
     isPublished: boolean;
     steps: DraftStep[];
@@ -462,18 +521,52 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
     isCliAgent: false,
     systemPrompt: "",
     userPrompt: "",
-    autonomousToolsCsv: "contact_create, crm_add_tag, crm_create_task, inbox_tool_draft_reply",
     isActive: false,
     isPublished: false,
     steps: [],
   });
 
+  // Load live tools catalog when SlideOver opens (matching BotEditorSlideOver pattern)
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const isOpen = track(() => props.open.value);
+    if (!isOpen) return;
+    if (props.toolsCatalog?.length) {
+      toolsCatalog.value = normalizeCatalogTools(props.toolsCatalog);
+      return;
+    }
+    try {
+      const live = await listAgentTools();
+      if (live?.length) {
+        const normalized = normalizeCatalogTools(live);
+        toolsCatalog.value = normalized;
+        setCachedToolsList(normalized);
+      }
+    } catch {
+      /* keep cached/default catalog */
+    }
+  });
+
+  // Sync step-specific AgentToolsPicker changes back to the active AI Step
   useTask$(({ track }) => {
+    const list = track(() => stepToolsSignal.value);
+    const idx = activeStepToolsIdx.value;
+    if (idx !== null && state.steps[idx]) {
+      state.steps[idx].aiToolsCsv = list.join(", ");
+    }
+  });
+
+  // Hydrate form & selected tools cleanly on browser open/target switch (matching BotEditorSlideOver)
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
     const isOpen = track(() => props.open.value);
     const editRow = track(() => props.editing.value);
     const preset = track(() => props.presetDraft.value);
     if (!isOpen) return;
 
+    activeTab.value = "flow";
+    activeStepToolsIdx.value = null;
+    stepToolsSignal.value = [];
     errorMsg.value = null;
     tokenOnce.value = null;
     copiedToken.value = false;
@@ -494,15 +587,12 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       state.systemPrompt = editRow.system_prompt || "";
       state.userPrompt = editRow.user_prompt || "";
       state.isActive = Number(editRow.is_active) === 1;
-      state.isPublished = Number(editRow.is_published) === 1 && editRow.mode !== "cli";
-      let parsedTools: string[] = [];
-      try {
-        parsedTools = JSON.parse(editRow.allowed_tools || "[]");
-      } catch {
-        parsedTools = [];
-      }
-      state.autonomousToolsCsv = Array.isArray(parsedTools) ? parsedTools.join(", ") : "";
       const parsed = parseFlowSteps(editRow.flow_steps);
+      const localOnlyLoaded = editRow.mode === "cli" || hasLocalOnlyFlowSteps(parsed);
+      state.isPublished = Number(editRow.is_published) === 1 && !localOnlyLoaded;
+      const agentTools = parseToolsList(editRow.allowed_tools);
+      const stepToolsFromFlow = parsed.flatMap((st) => (Array.isArray(st.allowedTools) ? st.allowedTools : []));
+      selectedTools.value = Array.from(new Set(agentTools.length > 0 ? agentTools : stepToolsFromFlow));
       state.execKind = parsed.length === 0 && (state.systemPrompt || state.userPrompt) ? "autonomous" : "steps";
       const sourceSteps: FlowStep[] =
         parsed.length > 0 ? parsed : [{ id: "s1", type: "action", action: "system.noop", args: {} }];
@@ -524,6 +614,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       state.userPrompt = "";
       state.isActive = false;
       state.isPublished = false;
+      const presetAiTools = preset.steps.flatMap((st) => (Array.isArray(st.allowedTools) ? st.allowedTools : []));
+      selectedTools.value = Array.from(new Set(presetAiTools));
       state.steps = preset.steps.map(toDraftStep);
     } else {
       state.id = undefined;
@@ -542,8 +634,34 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       state.userPrompt = "";
       state.isActive = false;
       state.isPublished = false;
+      selectedTools.value = [];
       state.steps = [toDraftStep({ id: "s1", type: "action", action: "system.noop", args: { note: "Hello" } }, 0)];
     }
+  });
+
+  const allSelectedTools = useComputed$(() => {
+    const merged = new Set<string>(selectedTools.value);
+    for (const s of state.steps) {
+      if (s.type === "ai") {
+        for (const t of parseToolsList(s.aiToolsCsv)) {
+          merged.add(t);
+        }
+      }
+    }
+    return Array.from(merged);
+  });
+
+  const isLocalOnlyFlow = useComputed$(() => {
+    if (state.execKind !== "steps") return false;
+    for (const s of state.steps) {
+      if (s.type === "action" && isLocalOnlyActionUi(s.action)) return true;
+      if (s.type === "branch") {
+        if (hasLocalOnlyFlowSteps(s.thenStepsJson) || hasLocalOnlyFlowSteps(s.elseStepsJson)) {
+          return true;
+        }
+      }
+    }
+    return false;
   });
 
   const addStep$ = $((kind: FlowStep["type"]) => {
@@ -584,6 +702,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
   const moveStep$ = $((idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= state.steps.length) return;
+    activeStepToolsIdx.value = null;
     const item = state.steps[idx];
     state.steps.splice(idx, 1);
     state.steps.splice(target, 0, item);
@@ -632,7 +751,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
     let serializedSteps: string | null = null;
     if (state.execKind === "steps") {
       if (state.steps.length === 0) {
-        errorMsg.value = "Add at least one step or switch to Autonomous Cloud Agent.";
+        errorMsg.value = "Add at least one step or switch to Autonomous Agent.";
         return;
       }
       const builtSteps: FlowStep[] = [];
@@ -741,11 +860,6 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       }
     }
 
-    const allowedToolsArr = state.autonomousToolsCsv
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
-
     await props.onSave$({
       id: state.id,
       name: state.name.trim(),
@@ -760,9 +874,9 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       clearFlowSteps: state.execKind === "autonomous",
       systemPrompt: state.execKind === "autonomous" ? state.systemPrompt.trim() || null : null,
       userPrompt: state.execKind === "autonomous" ? state.userPrompt.trim() || null : null,
-      allowedTools: state.execKind === "autonomous" ? JSON.stringify(allowedToolsArr) : undefined,
+      allowedTools: JSON.stringify([...selectedTools.value]),
       isActive: state.isActive,
-      isPublished: state.isActive && !state.isCliAgent ? state.isPublished : false,
+      isPublished: state.isActive && !state.isCliAgent && !isLocalOnlyFlow.value ? state.isPublished : false,
       runAfterSave,
     });
   });
@@ -782,6 +896,46 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
       width="580px"
     >
       <div class="aes-form">
+        <div class="aes-mode-tabs">
+          <button
+            type="button"
+            class={`aes-mode-tab ${activeTab.value === "flow" ? "aes-mode-tab-active" : ""}`}
+            onClick$={() => {
+              activeTab.value = "flow";
+            }}
+          >
+            <LuSlidersHorizontal style="width:0.8rem;height:0.8rem;margin-right:0.35rem;" />
+            Setup &amp; Flow
+          </button>
+          <button
+            type="button"
+            class={`aes-mode-tab ${activeTab.value === "tools" ? "aes-mode-tab-active" : ""}`}
+            onClick$={() => {
+              activeTab.value = "tools";
+            }}
+          >
+            <LuWrench style="width:0.8rem;height:0.8rem;margin-right:0.35rem;" />
+            Tools ({allSelectedTools.value.length})
+          </button>
+        </div>
+
+        {activeTab.value === "tools" ? (
+          <div class="aes-group">
+            <span class="aes-hint">
+              Select tools available to Autonomous mode and to AI steps in Ordered Steps when no step-level tools are set. Leaving all unchecked allows tools in {state.domain === "general" ? "all domains" : `the ${state.domain} domain`}.
+            </span>
+            <AgentToolsPicker
+              tools={toolsCatalog.value}
+              selectedTools={selectedTools}
+              domainContext={state.domain}
+              mode="picker"
+              onSelectionChange$={$((next: string[]) => {
+                selectedTools.value = next;
+              })}
+            />
+          </div>
+        ) : (
+          <>
         {state.isCliAgent && (
           <div class="aes-notice">
             <LuInfo style="width:1rem;height:1rem;flex-shrink:0;margin-top:0.1rem;" />
@@ -829,10 +983,12 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
               <option value="manual">Manual / On-demand</option>
               <option value="cron">Schedule (Cron)</option>
               <option value="event">App Event</option>
-              <option value="webhook" disabled={!props.workerDeployed}>
-                {props.workerDeployed
-                  ? "Inbound Webhook (POST)"
-                  : "Inbound Webhook (POST) (Requires Worker)"}
+              <option value="webhook" disabled={!props.workerDeployed || isLocalOnlyFlow.value}>
+                {isLocalOnlyFlow.value
+                  ? "Inbound Webhook (POST) (Unavailable for App-only)"
+                  : props.workerDeployed
+                    ? "Inbound Webhook (POST)"
+                    : "Inbound Webhook (POST) (Requires Worker)"}
               </option>
             </select>
           </div>
@@ -987,7 +1143,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
               state.execKind = "autonomous";
             }}
           >
-            Cloud Autonomous Agent
+            Autonomous Agent
           </button>
         </div>
 
@@ -1001,7 +1157,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
                 onInput$={(_, el) => {
                   state.userPrompt = el.value;
                 }}
-                placeholder="Describe what the cloud agent should figure out & do each time this triggers..."
+                placeholder="Describe what the agent should figure out & do each time this triggers..."
               />
             </div>
             <div class="aes-group">
@@ -1016,17 +1172,25 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
               />
             </div>
             <div class="aes-group">
-              <label class="aes-label">Allowed Tools (comma-separated tool names)</label>
-              <input
-                class="aes-input"
-                value={state.autonomousToolsCsv}
-                onInput$={(_, el) => {
-                  state.autonomousToolsCsv = el.value;
-                }}
-                placeholder="contact_create, crm_add_tag, crm_create_task, inbox_tool_draft_reply"
-              />
+              <label class="aes-label">Allowed Tools</label>
+              <div class="aes-tools-summary">
+                <span>
+                  {allSelectedTools.value.length > 0
+                    ? `${allSelectedTools.value.length} tool${allSelectedTools.value.length === 1 ? "" : "s"} selected (${allSelectedTools.value.slice(0, 3).join(", ")}${allSelectedTools.value.length > 3 ? ", ..." : ""})`
+                    : `All tools in ${state.domain === "general" ? "all domains" : state.domain} (default)`}
+                </span>
+                <button
+                  type="button"
+                  class="aes-chip-btn"
+                  onClick$={() => {
+                    activeTab.value = "tools";
+                  }}
+                >
+                  <LuWrench style="width:0.75rem;height:0.75rem;" /> Select Tools ({allSelectedTools.value.length})
+                </button>
+              </div>
               <span class="aes-hint">
-                Requires an AI key synced to your Worker. Untrusted webhook/email payloads are automatically sandboxed inside &lt;untrusted-trigger-data&gt;.
+                Uses your profile&apos;s AI Connections (runs locally in App or on your Worker when published to Cloud). Untrusted webhook/email payloads are automatically sandboxed inside &lt;untrusted-trigger-data&gt;.
               </span>
             </div>
           </>
@@ -1094,7 +1258,10 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
                         class="aes-icon-btn"
                         type="button"
                         disabled={state.steps.length <= 1}
-                        onClick$={() => state.steps.splice(idx, 1)}
+                        onClick$={() => {
+                          activeStepToolsIdx.value = null;
+                          state.steps.splice(idx, 1);
+                        }}
                         title="Delete step"
                       >
                         <LuTrash2 style="width:0.78rem;height:0.78rem;" />
@@ -1111,11 +1278,14 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
                           step.action = el.value;
                           const found = AUTOMATION_ACTIONS.find((a) => a.id === el.value);
                           if (found) step.argsJson = JSON.stringify(found.defaultArgs, null, 2);
+                          if (isLocalOnlyActionUi(el.value)) {
+                            state.isPublished = false;
+                          }
                         }}
                       >
                         {AUTOMATION_ACTIONS.map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.label}
+                            {a.localOnly ? `${a.label} (App only)` : a.label}
                           </option>
                         ))}
                       </select>
@@ -1140,14 +1310,45 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
                         }}
                         placeholder="Prompt for this bounded stateless AI turn..."
                       />
-                      <input
-                        class="aes-input"
-                        value={step.aiToolsCsv}
-                        onInput$={(_, el) => {
-                          step.aiToolsCsv = el.value;
-                        }}
-                        placeholder="Optional allowed tools (e.g. contact_create, inbox_tool_draft_reply)"
-                      />
+                      <div class="aes-tools-summary">
+                        <span>
+                          {step.aiToolsCsv.trim()
+                            ? `${step.aiToolsCsv.split(",").map((t) => t.trim()).filter(Boolean).length} step tool(s) selected`
+                            : selectedTools.value.length > 0
+                              ? `Inheriting ${selectedTools.value.length} tool(s) from Tools tab`
+                              : "No tool override (inherits Tools tab)"}
+                        </span>
+                        <button
+                          type="button"
+                          class="aes-chip-btn"
+                          onClick$={() => {
+                            if (activeStepToolsIdx.value === idx) {
+                              activeStepToolsIdx.value = null;
+                            } else {
+                              const parsedList = step.aiToolsCsv
+                                .split(",")
+                                .map((t) => t.trim())
+                                .filter(Boolean);
+                              activeStepToolsIdx.value = null;
+                              stepToolsSignal.value = parsedList;
+                              activeStepToolsIdx.value = idx;
+                            }
+                          }}
+                        >
+                          <LuWrench style="width:0.75rem;height:0.75rem;" />
+                          {activeStepToolsIdx.value === idx ? "Hide Tool Picker" : "Select Step Tools"}
+                        </button>
+                      </div>
+                      {activeStepToolsIdx.value === idx && (
+                        <div class="aes-step-picker-wrap">
+                          <AgentToolsPicker
+                            tools={toolsCatalog.value}
+                            selectedTools={stepToolsSignal}
+                            domainContext={state.domain}
+                            mode="picker"
+                          />
+                        </div>
+                      )}
                     </>
                   )}
 
@@ -1315,6 +1516,29 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
                 </div>
               );
             })}
+
+            <div class="aes-group">
+              <label class="aes-label">Allowed Tools (for AI Steps)</label>
+              <div class="aes-tools-summary">
+                <span>
+                  {allSelectedTools.value.length > 0
+                    ? `${allSelectedTools.value.length} tool${allSelectedTools.value.length === 1 ? "" : "s"} selected (${allSelectedTools.value.slice(0, 3).join(", ")}${allSelectedTools.value.length > 3 ? ", ..." : ""})`
+                    : `All tools in ${state.domain === "general" ? "all domains" : state.domain} (default)`}
+                </span>
+                <button
+                  type="button"
+                  class="aes-chip-btn"
+                  onClick$={() => {
+                    activeTab.value = "tools";
+                  }}
+                >
+                  <LuWrench style="width:0.75rem;height:0.75rem;" /> Select Tools ({allSelectedTools.value.length})
+                </button>
+              </div>
+              <span class="aes-hint">
+                Inherited by any AI Step unless overridden on that specific step.
+              </span>
+            </div>
           </>
         )}
 
@@ -1341,24 +1565,27 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
           </button>
         </div>
 
-        <div class="aes-switch-card">
+        <div class={`aes-switch-card ${state.isCliAgent || isLocalOnlyFlow.value ? "aes-switch-disabled" : ""}`}>
           <div>
             <div class="aes-switch-title">Publish to Cloud Workflows</div>
             <div class="aes-switch-sub">
               {state.isCliAgent
                 ? "Unavailable for CLI mode — runs only while the app is open"
-                : state.isPublished && props.workerDeployed
-                  ? "Runs 24/7 on Cloudflare Workers (desktop cron skips duplicate runs)"
-                  : "Runs only while the app is open (local runner, no Cloudflare Worker required)"}
+                : isLocalOnlyFlow.value
+                  ? "Unavailable for App-only routines (Inbox/CRM/Social local engine) — runs only while the app is open"
+                  : state.isPublished && props.workerDeployed
+                    ? "Runs 24/7 on Cloudflare Workers (desktop cron skips duplicate runs)"
+                    : "Runs only while the app is open (local runner, no Cloudflare Worker required)"}
             </div>
           </div>
           <button
             type="button"
             class="aes-switch"
             role="switch"
-            aria-checked={state.isPublished && !state.isCliAgent}
-            disabled={state.isCliAgent}
+            aria-checked={state.isPublished && !state.isCliAgent && !isLocalOnlyFlow.value}
+            disabled={state.isCliAgent || isLocalOnlyFlow.value}
             onClick$={() => {
+              if (state.isCliAgent || isLocalOnlyFlow.value) return;
               const next = !state.isPublished;
               state.isPublished = next;
               if (next) {
@@ -1371,6 +1598,8 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
         </div>
 
         {errorMsg.value && <div class="aes-err">{errorMsg.value}</div>}
+          </>
+        )}
       </div>
 
       <div q:slot="footer" class="aes-footer">
@@ -1404,7 +1633,7 @@ export const AutomationEditorSlideOver = component$<AutomationEditorSlideOverPro
           {props.saving.value
             ? "Saving..."
             : state.isActive
-              ? state.isPublished && !state.isCliAgent
+              ? state.isPublished && !state.isCliAgent && !isLocalOnlyFlow.value
                 ? "Save & Publish"
                 : "Save & Activate"
               : "Save (Paused)"}

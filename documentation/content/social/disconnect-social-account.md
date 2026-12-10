@@ -66,6 +66,107 @@ To link replacement profiles, return to [connect social accounts](/docs/social/c
 
 For a complete publishing guide, see [schedule and publish a social post](/docs/social/schedule-publish-social-post).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Revoke OAuth access tokens and safely disconnect third-party social media accounts without deleting past analytics history.</p>
+<p>Disconnecting a social media account revokes BusinessKit's access tokens and removes the channel from active publishing targets. In BusinessKit, disconnecting an account <strong>sets connection status to inactive, purges cached OAuth credentials, and pauses automated queues for that profile</strong>, preventing unintended broadcasts.</p>
+
+<p>Connected channels are managed under <a href="/docs/social/connect-social-accounts">connect social accounts</a>.</p>
+
+<h2>When to Disconnect an Account</h2>
+
+<p>Disconnecting is recommended in several operational scenarios:</p>
+
+<ul>
+  <li><strong>Team Restructuring</strong>: When a social media manager departs and credentials must be cycled.</li>
+  <li><strong>Account Migrations</strong>: When rebranding or migrating to a newly created corporate profile.</li>
+  <li><strong>Token Invalidation</strong>: When troubleshooting persistent API errors by clearing and re-establishing OAuth bindings.</li>
+</ul>
+
+<p>Before disconnecting, review pending scheduled posts in <a href="/docs/social/schedule-queue-posts">schedule and queue posts</a>.</p>
+
+<h2>How to Disconnect an Account</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Social &gt; Accounts</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Social</strong> &gt; <strong>Accounts</strong> from the dashboard sidebar.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Locate the connected account card you</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the connected account card you wish to remove.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Click the options menu icon</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the options menu icon (three dots) on the upper-right corner of the card.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Select Disconnect Account</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Disconnect Account</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. A confirmation dialog appears detailing</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>A confirmation dialog appears detailing the impact on active queues.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Click Confirm Disconnect</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Confirm Disconnect</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<pre><code class="language-plaintext">[Disconnect Social Account]
+  Account: X (@AcmeHQ)
+  Warning: 4 scheduled posts targeting this handle will pause.
+  [Cancel] [Confirm Disconnect] ──&gt; Sets is_connected = 0</code></pre>
+
+<p>BusinessKit invokes <code>disconnect_social_account</code>, updating <code>social_accounts</code> in your database. The channel card shifts to <strong>Disconnected (Gray)</strong> and disappears from post composition selectors.</p>
+
+<h2>Managing Orphaned Posts</h2>
+
+<p>Any posts previously scheduled for the disconnected channel remain in the database with status <code>draft</code> or <code>failed_auth</code>. You can:</p>
+
+<ul>
+  <li>Reconnect the account to resume publication schedules.</li>
+  <li>Reassign the post to an alternate connected platform.</li>
+  <li>Permanently purge queued messages using <a href="/docs/social/delete-post">delete a post</a>.</li>
+</ul>
+
+<p>To link replacement profiles, return to <a href="/docs/social/connect-social-accounts">connect social accounts</a>.</p>
+
+<p>For a complete publishing guide, see <a href="/docs/social/schedule-publish-social-post">schedule and publish a social post</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What happens to pending scheduled posts when an account is disconnected?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Scheduled posts targeting a disconnected account remain in draft state with an account disconnected warning until reassigned or deleted.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does disconnecting an account delete historical published posts from social networks?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No, disconnecting an account only revokes publication permissions in BusinessKit; previously published live posts remain on the social network.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can you reconnect a disconnected social account later?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, you can reconnect the account at any time by executing the standard OAuth authentication flow.</p>
+    </div>
+  </div>
+</div>
 ```

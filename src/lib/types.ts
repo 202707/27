@@ -1604,6 +1604,7 @@ export interface AgentDraftSummary {
 export interface CrmConfigPayload {
   stale_days: number;
   jobs_enabled: boolean;
+  proactive_enabled?: boolean;
   digest_day: number;
   last_run_at: number | null;
 }
@@ -1652,6 +1653,7 @@ export interface AgentNotificationItem {
   taskType: string | null;
   action: string | null;
   reason: string | null;
+  output?: string | null;
   sources: string[];
   payload: any;
   isRead: boolean;
@@ -2547,6 +2549,8 @@ export interface InboxRule {
   name: string | null;
   prompt: string;
   actions_json: string;  // JSON array
+  conditions_json: string; // JSON object (static filters, apply_to_threads, continue_matching, preset_type)
+  learned_patterns_json: string; // JSON object (include/exclude senders & domains)
   is_enabled: number;
   sort_order: number;
   created_at: number;
@@ -2652,6 +2656,15 @@ export interface InboxDigestItem {
   created_at: number;
 }
 
+export interface InboxPrimaryBriefResult {
+  id: string;
+  title: string;
+  output: string | null;
+  thread_count: number;
+  used_ai: boolean;
+  created_at: number;
+}
+
 export interface InboxAgentConfig {
   jobs_enabled: boolean;
   daily_llm_cap: number;
@@ -2667,6 +2680,7 @@ export interface InboxTodayPayload {
   pending_approvals: InboxApprovalItem[];
   held_messages: InboxHeldMessageItem[];
   latest_digest: InboxDigestItem | null;
+  latest_primary_brief: InboxDigestItem | null;
   total_pending_review: number;
   config: InboxAgentConfig;
 }
@@ -2695,6 +2709,137 @@ export interface InboxRuleLastRun {
   output: string | null;
   error: string | null;
   created_at: number;
+}
+
+export interface InboxRuleExecution {
+  id: string;
+  profile_id: string;
+  rule_id: string;
+  rule_name: string | null;
+  thread_id: string;
+  message_id: string | null;
+  subject: string | null;
+  from_addr: string | null;
+  matched: number;
+  is_dry_run: number;
+  reason: string | null;
+  actions_json: string;
+  status: 'completed' | 'skipped' | 'failed' | 'fixed';
+  fix_note: string | null;
+  created_at: number;
+}
+
+export interface InboxSubscriptionSender {
+  sender_email: string;
+  sender_name: string | null;
+  domain: string;
+  total_count: number;
+  unread_count: number;
+  read_rate_pct: number;
+  last_received_at: number;
+  sample_thread_id: string | null;
+  sample_message_id: string | null;
+  unsubscribe_url: string | null;
+  status: 'active' | 'auto_archive' | 'kept' | 'blocked';
+}
+
+export interface InboxColdBlockerConfig {
+  rule_id: string | null;
+  enabled: boolean;
+  archive_on_match: boolean;
+  prompt: string;
+  exclude_senders: string[];
+  exclude_domains: string[];
+}
+
+export interface InboxAssistantDocRef {
+  id: string;
+  title: string;
+}
+
+export interface InboxAssistantProfile {
+  sensitive_data_mode: 'off' | 'redact' | 'block';
+  draft_confidence: 'all' | 'standard' | 'high';
+  stale_days: number;
+  needs_reply_stale_days: number;
+  skip_weekends: boolean;
+  digest_enabled: boolean;
+  digest_hour: number;
+  about_you: string;
+  voice_style_card: string;
+  edited_draft_count: number;
+  knowledge_doc_ids: string[];
+  available_docs: InboxAssistantDocRef[];
+}
+
+export interface InboxAgingReminder {
+  id: string;
+  thread_id: string;
+  kind: 'awaiting' | 'needs_reply';
+  title: string;
+  reason: string;
+  created_at: number;
+}
+
+export interface InboxCategoryStat {
+  category: string;
+  count: number;
+}
+
+export interface InboxSenderStat {
+  sender_email: string;
+  inbound_count: number;
+  unread_count: number;
+}
+
+export interface InboxDailyVolume {
+  day: string;
+  inbound: number;
+  outbound: number;
+  rule_matches: number;
+}
+
+export interface InboxAnalytics {
+  window_days: number;
+  total_inbound: number;
+  total_outbound: number;
+  active_needs_reply: number;
+  active_awaiting: number;
+  done_count: number;
+  held_count: number;
+  reply_zero_pct: number;
+  avg_response_secs: number;
+  rule_matches: number;
+  rule_fixes: number;
+  fix_rate_pct: number;
+  auto_filed_attachments: number;
+  unsubscribed_or_archived_senders: number;
+  by_category: InboxCategoryStat[];
+  top_senders: InboxSenderStat[];
+  daily_volume: InboxDailyVolume[];
+}
+
+export interface InboxMeetingBrief {
+  id: string;
+  thread_id?: string | null;
+  contact_id?: string | null;
+  title: string;
+  brief: string;
+  used_ai: boolean;
+  created_at: number;
+}
+
+export interface InboxWarmupStatus {
+  mailbox_id: string;
+  address: string;
+  daily_send_cap: number;
+  sent_today: number;
+  remaining_today: number;
+  start_cap?: number | null;
+  max_cap?: number | null;
+  ramp_per_day?: number | null;
+  started_at?: number | null;
+  last_tick_at?: number | null;
 }
 
 // ── Social Agent Types ────────────────────────────────────────────────────────
@@ -3051,10 +3196,13 @@ export interface AutomationRunRow {
 }
 
 export interface AutomationStepLog {
+  id?: string;
   stepId?: string;
   stepType?: string;
   action?: string;
   status?: string;
+  ms?: number;
+  summary?: string;
   output?: any;
   error?: string;
 }

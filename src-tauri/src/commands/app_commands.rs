@@ -107,6 +107,119 @@ pub async fn get_installed_apps(state: State<'_, Arc<AppState>>) -> Result<Vec<S
     }
 }
 
+/// Provision an app's schema on an existing UserDB `TursoConn`, seed defaults,
+/// and optionally record the slug in `profile_apps`.
+/// Safe to call multiple times — all schema statements are `CREATE IF NOT EXISTS`.
+pub async fn provision_app_on_conn(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    app_id: &str,
+    record_in_profile_apps: bool,
+) -> Result<Vec<String>, String> {
+    let normalized = app_id.trim().to_lowercase();
+
+    // 1. Resolve schema slices for this app
+    let schema_slices: &[&[&str]] = match normalized.as_str() {
+        "shop" => &[SHOP_SCHEMA, SHOP_OPS_SCHEMA],
+        "tax" => &[TAX_SCHEMA],
+        "accounts" => &[ACCOUNTS_SCHEMA],
+        "payroll" => &[PAYROLL_SCHEMA],
+        "chat" | "chat-agent" | "chat_agent" => &[CHAT_AGENT_SCHEMA],
+        "social" => &[SOCIAL_SCHEMA],
+        "community" => &[COMMUNITY_SCHEMA, COMMUNITY_TRIGGERS_SCHEMA],
+        "agents" | "automation" | "automations" => &[AGENTS_SCHEMA],
+        "gsc" => &[GSC_SCHEMA],
+        "feedback" => &[FEEDBACK_SCHEMA],
+        "review" | "reviews" => &[REVIEW_SCHEMA],
+        "ads" => &[ADS_SCHEMA],
+        "affiliate" => &[AFFILIATE_SCHEMA],
+        "forms" | "form" => &[FORMS_SCHEMA],
+        "jobs" | "job" => &[JOBS_SCHEMA],
+        "inbox" => &[INBOX_SCHEMA],
+        "domains" | "my_domains" | "my-domains" => &[MY_DOMAINS_SCHEMA],
+        "links" | "link-in-bio" | "link_in_bio" => &[LINKS_SCHEMA],
+        "store" | "store-digital" | "store_digital" => &[PRODUCTS_SCHEMA, PRODUCT_TRIGGERS_SCHEMA],
+        "artifacts" | "artefacts" => &[ARTIFACTS_SCHEMA],
+        other => return Err(format!("Unknown app: {}", other)),
+    };
+
+    // 2. Run all schema statements (idempotent, safe for triggers)
+    log::info!("[app_install] provisioning schema for '{}'", app_id);
+    for group in schema_slices {
+        if let Err(e) = conn.execute_statements(group).await {
+            log::warn!(
+                "[app_install] batch execute failed ({}), running sequential fallback...",
+                e
+            );
+            for stmt in *group {
+                if let Err(e) = conn.execute(stmt, crate::turso_params![]).await {
+                    log::warn!("[app_install] schema stmt failed (safe to ignore): {}", e);
+                }
+            }
+        }
+    }
+
+    // 3. Seed defaults when installing apps
+    if normalized == "shop" {
+        seed_shop_defaults(conn, profile_id).await;
+        // Migration: add `published` column if it doesn't exist yet (safe to fail)
+        let _ = conn
+            .execute(
+                "ALTER TABLE shop_items ADD COLUMN published INTEGER NOT NULL DEFAULT 0",
+                crate::turso_params![],
+            )
+            .await;
+    } else if normalized == "accounts" {
+        if let Err(e) = crate::commands::fin::accounts::ensure_default_accounts(conn, profile_id).await {
+            log::warn!("[app_install] failed to seed default accounts: {}", e);
+        }
+    }
+
+    // 4. Read current installed list
+    let mut rows = conn
+        .query(
+            "SELECT installed FROM profile_apps WHERE profile_id = ?",
+            crate::turso_params![profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut installed: Vec<String> = if let Ok(Some(row)) = rows.next().await {
+        let json: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
+        serde_json::from_str(&json).unwrap_or_default()
+    } else {
+        vec![]
+    };
+
+    if record_in_profile_apps {
+        let canonical = app_id.trim().to_string();
+        if !installed.iter().any(|s| s.eq_ignore_ascii_case(&canonical)) {
+            installed.push(canonical);
+        }
+
+        let installed_json = serde_json::to_string(&installed).map_err(|e| e.to_string())?;
+        let row_id = format!("apps-{}", profile_id);
+
+        conn.execute(
+            "INSERT INTO profile_apps (id, profile_id, installed, updated_at)
+             VALUES (?, ?, ?, strftime('%s','now'))
+             ON CONFLICT(profile_id) DO UPDATE SET
+               installed  = excluded.installed,
+               updated_at = excluded.updated_at",
+            crate::turso_params![row_id, profile_id.to_string(), installed_json],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        // Run additive migrations so any columns/indexes for the installed app are up-to-date
+        if let Err(e) = crate::db::provision::run_migrations_on_conn(conn).await {
+            log::warn!("[app_install] post-install migration failed: {}", e);
+        }
+    }
+
+    Ok(installed)
+}
+
 /// Install an app: provision its schema then record the slug in profile_apps.
 /// Safe to call multiple times — all schema statements are CREATE IF NOT EXISTS.
 #[tauri::command]
@@ -131,94 +244,7 @@ pub async fn install_app(
         return Err("Plan limit reached: Please upgrade your plan to install this app.".to_string());
     }
 
-    // 1. Resolve schema slices for this app
-    let schema_slices: &[&[&str]] = match app_id.as_str() {
-        "shop" => &[SHOP_SCHEMA, SHOP_OPS_SCHEMA],
-        "tax" => &[TAX_SCHEMA],
-        "accounts" => &[ACCOUNTS_SCHEMA],
-        "payroll" => &[PAYROLL_SCHEMA],
-        "chat" | "chat-agent" | "chat_agent" => &[CHAT_AGENT_SCHEMA],
-        "social" => &[SOCIAL_SCHEMA],
-        "community" => &[COMMUNITY_SCHEMA, COMMUNITY_TRIGGERS_SCHEMA],
-        "agents" | "automation" | "automations" => &[AGENTS_SCHEMA],
-        "gsc" => &[GSC_SCHEMA],
-        "feedback" => &[FEEDBACK_SCHEMA],
-        "review" => &[REVIEW_SCHEMA],
-        "ads" => &[ADS_SCHEMA],
-        "affiliate" => &[AFFILIATE_SCHEMA],
-        "forms" => &[FORMS_SCHEMA],
-        "jobs" => &[JOBS_SCHEMA],
-        "inbox" => &[INBOX_SCHEMA],
-        "domains" | "my_domains" | "my-domains" => &[MY_DOMAINS_SCHEMA],
-        "links" | "link-in-bio" | "link_in_bio" => &[LINKS_SCHEMA],
-        "store" | "store-digital" | "store_digital" => &[PRODUCTS_SCHEMA, PRODUCT_TRIGGERS_SCHEMA],
-        "artifacts" | "artefacts" => &[ARTIFACTS_SCHEMA],
-        other => return Err(format!("Unknown app: {}", other)),
-    };
-
-    // 2. Run all schema statements (idempotent, safe for triggers)
-    log::info!("[app_install] provisioning schema for '{}'", app_id);
-    for group in schema_slices {
-        if let Err(e) = conn.execute_statements(group).await {
-            log::warn!("[app_install] batch execute failed ({}), running sequential fallback...", e);
-            for stmt in *group {
-                if let Err(e) = conn.execute(stmt, crate::turso_params![]).await {
-                    log::warn!("[app_install] schema stmt failed (safe to ignore): {}", e);
-                }
-            }
-        }
-    }
-
-    // 3. Seed defaults when installing apps
-    if app_id == "shop" {
-        seed_shop_defaults(&conn, &profile_id).await;
-        // Migration: add `published` column if it doesn't exist yet (safe to fail)
-        let _ = conn
-            .execute(
-                "ALTER TABLE shop_items ADD COLUMN published INTEGER NOT NULL DEFAULT 0",
-                crate::turso_params![],
-            )
-            .await;
-    } else if app_id == "accounts" {
-        if let Err(e) = crate::commands::fin::accounts::ensure_default_accounts(&conn, &profile_id).await {
-            log::warn!("[app_install] failed to seed default accounts: {}", e);
-        }
-    }
-
-    // 4. Read current installed list
-    let mut rows = conn
-        .query(
-            "SELECT installed FROM profile_apps WHERE profile_id = ?",
-            crate::turso_params![profile_id.clone()],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut installed: Vec<String> = if let Ok(Some(row)) = rows.next().await {
-        let json: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
-        serde_json::from_str(&json).unwrap_or_default()
-    } else {
-        vec![]
-    };
-
-    // 5. Append slug if not already present
-    if !installed.contains(&app_id) {
-        installed.push(app_id.clone());
-    }
-
-    let installed_json = serde_json::to_string(&installed).map_err(|e| e.to_string())?;
-    let row_id = format!("apps-{}", profile_id);
-
-    conn.execute(
-        "INSERT INTO profile_apps (id, profile_id, installed, updated_at)
-         VALUES (?, ?, ?, strftime('%s','now'))
-         ON CONFLICT(profile_id) DO UPDATE SET
-           installed  = excluded.installed,
-           updated_at = excluded.updated_at",
-        crate::turso_params![row_id, profile_id.clone(), installed_json],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let installed = provision_app_on_conn(&conn, &profile_id, &app_id, true).await?;
 
     // Invalidate schema cache
     state.schema_cache.write().await.remove(&profile_id);

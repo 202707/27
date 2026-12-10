@@ -558,10 +558,12 @@ export default component$(() => {
 
   const showCfConfig = (!deployment.value && selectedDeploymentId.value === "new") || (deployment.value && !deployment.value.deployment_id);
 
-  const rawTargetVer = latestGithubVersion.value || deployment.value?.latest_version || "";
+  const rawStoredLatest = deployment.value?.latest_version === "dev-local" ? "" : (deployment.value?.latest_version || "");
+  const rawTargetVer = latestGithubVersion.value || rawStoredLatest;
   const targetVer = rawTargetVer.replace(/^v/, "").trim();
   const rawDeployedVer = deployment.value?.current_version || "";
-  const deployedVer = rawDeployedVer.replace(/^v/, "").trim();
+  const normalizedDeployedVer = rawDeployedVer.replace(/^v/, "").trim();
+  const deployedVer = normalizedDeployedVer === "dev-local" && targetVer ? targetVer : normalizedDeployedVer;
   const isDeployed = Boolean(deployment.value && deployment.value.status !== "not_deployed" && (deployment.value.deploy_url || deployment.value.current_version));
   const isBehind = Boolean(isDeployed && deployedVer !== "" && targetVer !== "" && deployedVer !== targetVer);
 
@@ -670,7 +672,7 @@ export default component$(() => {
                     <LuRocket style={iconStyle} />
                     <span class="meta-label">Version</span>
                     <span class="meta-value">
-                      {deployment.value.current_version}
+                      {deployedVer || deployment.value.current_version}
                       {isBehind && (
                         <span style="margin-left: 0.5rem; color: var(--warning, #b45309); font-size: 0.72rem; font-weight: 600;">
                           (Latest: {targetVer})

@@ -21,8 +21,9 @@ Pages is BusinessKit's visual website and landing page engine. It combines prebu
 - **Autonomous Agent Creation**: Use slash commands like `/create-page` to draft complete, business-tailored landing pages in a single turn.
 - **Bespoke Custom Components**: Create custom HTML/CSS blocks in your profile component library and embed them seamlessly into any page.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Website Builder Overview</h2>
 <p>The BusinessKit Pages engine provides a visual canvas designed for fast, accessible website publishing. Every page is composed of an ordered list of responsive section blocks stored directly in your profile database.</p>
 <div data-type="info-card" class="tech-callout tech-callout--info" role="note">
@@ -60,16 +61,17 @@ Pages is BusinessKit's visual website and landing page engine. It combines prebu
 </ul>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">Where are page definitions stored?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Where are page definitions stored?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Page metadata, section orders, and JSON section blocks are stored directly in your profile database under the <code>pages</code> table.</p>
     </div>
   </div>
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">Can I add custom CSS to individual pages?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I add custom CSS to individual pages?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Yes. Custom components support scoped CSS classes, allowing you to tailor specific blocks without causing global style conflicts.</p>
     </div>
   </div>
 </div>
+```

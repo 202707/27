@@ -221,13 +221,14 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 ## Unified Inbox & Inbox Agent (`src-tauri/src/db/schema/inbox.rs`)
 
-**Tables (6):**
+**Tables (7):**
 
 - `inbox_mailboxes` — Connected Gmail, Outlook, IMAP, hosted Cloudflare Email Routing, and alias mailboxes (`purpose`: `'general' | 'agent'`, `agent_access`: `'none' | 'triage' | 'draft' | 'send_auto'`, `inbound_policy` / `outbound_policy`, `send_provider`: `'provider' | 'ses' | 'cf_email' | 'smtp'`, `daily_send_cap`, `sync_cursor`)
 - `inbox_threads` — Multi-mailbox conversation threads tracking the Reply Zero state machine (`state`: `'none' | 'needs_reply' | 'awaiting' | 'done' | 'snoozed'`, `snoozed_until`, `category`, `labels_json`, `linked_entity_type`, `linked_entity_id`, `agent_summary`, `replied_by`, `replied_at`)
 - `inbox_messages` — Individual inbound/outbound messages & agent drafts (`direction`: `'in' | 'out'`, `author`: `'external' | 'human' | 'agent' | 'rule'`, `body_status`, `raw_r2_key`, `send_status`, `send_after`, `screen_status`, `contact_id`, `updated_at`)
-- `inbox_attachments` — Attachment metadata pointing to Cloudflare R2 (`businesskit-media` under `att/<msg_id>/...`, `storage = 'r2'`, `r2_key`) or provider attachment IDs, resolved to public R2 URLs for agent inspection
-- `inbox_rules` — Plain-English triage & automation rules per mailbox or profile (`prompt`, `actions_json`, `is_enabled`, `sort_order`)
+- `inbox_attachments` — Attachment metadata pointing to private Cloudflare R2 (`businesskit-inbox` under `att/<msg_id>/...`, `storage = 'r2'`, `r2_key`, accessible via `inbox_download_attachment` or temporary SigV4 signed `inbox_create_attachment_share_link`, never public CDN URLs) or on-demand provider attachment IDs (`storage = 'provider'`)
+- `inbox_rules` — Plain-English triage & automation rules per mailbox or profile (`prompt`, `conditions_json`, `learned_patterns_json`, `actions_json`, `is_enabled`, `sort_order`)
+- `inbox_rule_executions` — Dry-run (`is_dry_run`) and live rule execution logs for Rules v2 `Test` / `Test All` and `Fix` feedback loops
 - `inbox_address_rules` — Allowlist/blocklist/suppression address patterns (`direction`, `action`, `reason`, `source`)
 
 ---

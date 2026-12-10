@@ -82,28 +82,171 @@ The customer's updated points balance reflects on their customer card and appear
 - [Customer Tags and Campaign Audiences](/docs/shop/customer-tags-campaign-audiences): Segment customers for marketing campaigns.
 - [Discount Codes](/docs/shop/discount-codes): Complement points with coupon campaigns.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Reward repeat shoppers by awarding loyalty points on purchases and allowing balance redemption during counter checkout.</p>
-<h2>Program Parameters</h2>
-<table>
-  <thead>
-    <tr>
-      <th>Setting</th>
-      <th>Explanation</th>
-      <th>Example Rule</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>Earn Rate</strong></td>
-      <td>Points accrued per currency unit spent</td>
-      <td>1 point per $10 spent</td>
-    </tr>
-    <tr>
-      <td><strong>Redemption Value</strong></td>
-      <td>Cash equivalent per point redeemed</td>
-      <td>100 points = $5.00 discount</td>
-    </tr>
-  </tbody>
-</table>
+<p>Reward recurring shoppers by accumulating loyalty points on purchases and allowing customers to redeem points for discounts during checkout.</p>
+
+<h2>Requirements</h2>
+
+<ul>
+  <li>An active profile with the <strong>Shop</strong> app installed</li>
+  <li>A registered customer profile attached to the transaction</li>
+</ul>
+
+<h2>How Loyalty Points Accrue</h2>
+
+<p>BusinessKit maintains a dedicated points ledger for every customer.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. When an invoice is created</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>When an invoice is created for an identified customer, the system logs the transaction against their customer account.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Based on your store ratio</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Based on your store ratio (for example, 1 point per ₹100 or $1 spent), points credit to the customer's wallet upon invoice settlement.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Every points event records in shop_loyalty_ledger</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Every points event records in <code>shop_loyalty_ledger</code> with the document reference, timestamp, points earned, and new total balance.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Check Customer Loyalty Balances</h2>
+
+<p>Cashiers and store managers can review accumulated points directly from the customer details panel.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Customers</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Customers</strong> (<code>/dashboard/shop/customers</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Search for the customer and open</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Search for the customer and open their details slideout.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Locate the Loyalty Wallet card</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the <strong>Loyalty Wallet</strong> card to review:</p>
+      <ul>
+        <li><strong>Current Balance</strong>: Available unredeemed points</li>
+        <li><strong>Lifetime Earned</strong>: Cumulative points accrued across all purchases</li>
+        <li><strong>Lifetime Redeemed</strong>: Points used for past discounts</li>
+      </ul>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Select the Loyalty Ledger tab</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the <strong>Loyalty Ledger</strong> tab to inspect itemized point histories.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Redeem Points at Checkout</h2>
+
+<p>Cashiers can convert accumulated reward points into an immediate checkout discount.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Billing and select</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Shop</strong> &gt; <strong>Billing</strong> and select <strong>New Bill</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select the customer</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the customer. If they have accumulated points, the interface shows their available balance.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Select Redeem Loyalty Points</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Redeem Loyalty Points</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Enter the number of points</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the number of points the customer wants to use.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. The invoice calculates the monetary discount</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The invoice calculates the monetary discount and deducts it from the subtotal.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Complete the checkout</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Complete the checkout. The redeemed points debit from the customer's wallet immediately.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Adjust Points Manually</h2>
+
+<p>Managers can grant courtesy points or correct discrepancies manually.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. On the customer details slideout</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>On the customer details slideout, select <strong>Adjust Points</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Add Points or Deduct Points</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Add Points</strong> or <strong>Deduct Points</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Enter the points amount and provide</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the points amount and provide an explanation (such as <em>Birthday promotional reward</em>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Select Save Points Adjustment</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Save Points Adjustment</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Check It Worked</h2>
+
+<p>The customer's updated points balance reflects on their customer card and appears in the receipt footer of their next printed invoice.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How are loyalty points earned?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Points accrue automatically when an invoice finalizes, calculated as a ratio of the taxable sales total.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can points be redeemed directly at the cash register?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. When billing a registered customer, cashiers can enter available loyalty points to apply an immediate discount to the bill.</p>
+    </div>
+  </div>
+</div>
 ```

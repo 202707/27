@@ -18,9 +18,12 @@
 //          crm_update_deal_stage, crm_merge_contacts, crm_create_proposal_draft,
 //          crm_draft_followup, crm_draft_payment_chase, crm_list_stages,
 //          crm_set_stages, crm_create_group, crm_add_to_group, crm_create_template
-//   - content: blog_post_create, content_list, content_get, content_update
+//   - content: blog_post_create, content_list, content_get, content_update, content_delete,
+//              content_reorder, collection_list, collection_create, collection_update,
+//              collection_reorder, collection_delete
 //   - helpers: common DB lookup, item/vendor resolution, warehouse resolution
 
+pub mod agents;
 pub mod artifacts;
 pub mod automations;
 pub mod content;
@@ -31,6 +34,7 @@ pub mod inbox;
 pub mod pages;
 pub mod shop;
 pub mod social;
+pub mod system;
 
 use crate::db::turso::TursoConn;
 use serde_json::{json, Value};
@@ -628,10 +632,14 @@ pub fn registry() -> Vec<ToolSpec> {
                 "type": "object",
                 "properties": {
                     "title": { "type": "string", "description": "Title of the blog post, newsletter, doc, or guide" },
+                    "subtitle": { "type": "string", "description": "Optional subtitle or tagline." },
                     "body_html": { "type": "string", "description": "Clean semantic HTML body supporting all blocks (<h2>, <h3>, <p>, lists, taskList, tables, pre data-filename, info-card, steps, accordion-group, kbd.tech-kbd, images, video/YouTube embeds). NEVER Markdown or <h1>." },
                     "content_type": { "type": "string", "description": "Target hub slug: 'blog' (default), 'n' (newsletter), 'docs', 'guides', or any user-created custom CMS slug." },
                     "cms_id": { "type": "string", "description": "Optional target CMS UUID (use when bound to a specific or custom CMS hub)." },
-                    "collection": { "type": "string", "description": "Collection name, slug, or ID for Docs or Guides (e.g. 'Getting Started', 'API & Integrations')." },
+                    "collection": { "type": "string", "description": "Collection name, slug, or ID for Docs or Guides (e.g. 'Getting Started', 'col_art_get_started')." },
+                    "collection_parent": { "type": "string", "description": "Optional parent collection name, slug, or ID when auto-creating a child collection." },
+                    "collection_order": { "type": "integer", "description": "Optional order_index/sort_order for the resolved or newly created collection." },
+                    "parent_collection_order": { "type": "integer", "description": "Optional order_index/sort_order for the parent collection." },
                     "slug": { "type": "string", "description": "Optional custom URL slug (auto-generated & de-duplicated if omitted)." },
                     "excerpt": { "type": "string", "description": "1-2 sentence teaser summary shown in cards and headers." },
                     "ai_summary": { "type": "string", "description": "Concise TL;DR summary rendered in the AI Summary box." },
@@ -650,9 +658,16 @@ pub fn registry() -> Vec<ToolSpec> {
                             }
                         }
                     },
+                    "faqs": {
+                        "type": "array",
+                        "description": "Optional FAQ items JSON array (e.g. [{\"q\": \"...\", \"a\": \"...\"}]).",
+                        "items": { "type": "object" }
+                    },
                     "seo_title": { "type": "string", "description": "Optional SEO meta title." },
                     "seo_description": { "type": "string", "description": "Optional SEO meta description." },
                     "seo_keywords": { "type": "string", "description": "Optional comma-separated SEO keywords." },
+                    "date": { "type": "string", "description": "Optional custom display/publication date (e.g. '2026-12-07')." },
+                    "order_index": { "type": "integer", "description": "Optional sort position within the collection or hub." },
                     "status": { "type": "string", "enum": ["draft", "publish", "published"], "default": "draft" },
                     "published": { "type": "boolean", "description": "Alternative boolean flag to publish immediately (true) or save as draft (false)." },
                     "hidden": { "type": "boolean", "description": "If true, saves as an unlisted entry hidden from main public listings.", "default": false },
@@ -664,14 +679,18 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "content_list",
             domain: "content",
-            description: "List existing blog posts, newsletters, docs, guides, custom hub entries, and collections for the active profile.",
+            description: "List existing blog posts, newsletters, docs, guides, custom hub entries (with title, slug, description, order_index, and pagination) plus collections for the profile.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "content_type": { "type": "string", "description": "Optional hub slug filter (e.g. 'blog', 'n', 'docs', 'guides', or custom slug)." },
                     "cms_id": { "type": "string", "description": "Optional target CMS UUID filter." },
+                    "collection": { "type": "string", "description": "Optional collection ID, slug, or title filter." },
+                    "search": { "type": "string", "description": "Optional substring filter matching title, slug, excerpt, or seo_description." },
                     "published_only": { "type": "boolean", "description": "If true, return only published entries.", "default": false },
-                    "limit": { "type": "integer", "description": "Maximum rows to return (default 30, max 100)." }
+                    "include_archived": { "type": "boolean", "description": "If true, include archived entries.", "default": false },
+                    "limit": { "type": "integer", "description": "Maximum rows to return (default 50, max 500)." },
+                    "offset": { "type": "integer", "description": "Pagination offset (default 0)." }
                 }
             }),
         },
@@ -684,7 +703,8 @@ pub fn registry() -> Vec<ToolSpec> {
                 "properties": {
                     "content_id_or_slug": { "type": "string", "description": "Content ID (e.g. 'post_...') or URL slug." },
                     "content_type": { "type": "string", "description": "Optional hub slug filter ('blog', 'n', 'docs', 'guides', or custom slug) when looking up a shared slug." },
-                    "cms_id": { "type": "string", "description": "Optional target CMS UUID filter." }
+                    "cms_id": { "type": "string", "description": "Optional target CMS UUID filter." },
+                    "include_archived": { "type": "boolean", "description": "If true, allow fetching archived entries.", "default": false }
                 },
                 "required": ["content_id_or_slug"]
             }),
@@ -692,7 +712,7 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "content_update",
             domain: "content",
-            description: "Update an existing blog post, newsletter, doc, guide, or custom hub entry (HTML body, title, slug, collection, publish status, CTA, SEO, or additional_details).",
+            description: "Update an existing blog post, newsletter, doc, guide, or custom hub entry (HTML body, title, subtitle, slug, collection, order_index, publish/archive status, CTA, SEO, FAQs, or additional_details).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -702,9 +722,13 @@ pub fn registry() -> Vec<ToolSpec> {
                     "move_to_content_type": { "type": "string", "description": "Optional target hub slug (e.g. move from 'notes' to 'blog')." },
                     "move_to_cms_id": { "type": "string", "description": "Optional target CMS UUID to move entry into." },
                     "title": { "type": "string" },
+                    "subtitle": { "type": "string" },
                     "slug": { "type": "string" },
                     "body_html": { "type": "string", "description": "Updated clean semantic HTML body (never Markdown or <h1>)." },
                     "collection": { "type": "string", "description": "New collection name, slug, or ID." },
+                    "collection_parent": { "type": "string", "description": "Optional parent collection name, slug, or ID when resolving or creating a collection." },
+                    "collection_order": { "type": "integer", "description": "Optional order_index/sort_order for the resolved collection." },
+                    "parent_collection_order": { "type": "integer", "description": "Optional order_index/sort_order for the parent collection." },
                     "excerpt": { "type": "string" },
                     "ai_summary": { "type": "string" },
                     "hero_image_url": { "type": "string" },
@@ -712,15 +736,150 @@ pub fn registry() -> Vec<ToolSpec> {
                     "cta_button_text": { "type": "string" },
                     "cta_button_url": { "type": "string" },
                     "additional_details": { "type": "array", "items": { "type": "object" } },
+                    "faqs": { "type": "array", "items": { "type": "object" } },
                     "seo_title": { "type": "string" },
                     "seo_description": { "type": "string" },
                     "seo_keywords": { "type": "string" },
+                    "date": { "type": "string" },
+                    "order_index": { "type": "integer", "description": "Updated sort order_index within collection/hub." },
                     "status": { "type": "string", "enum": ["draft", "publish", "published"] },
                     "published": { "type": "boolean" },
                     "hidden": { "type": "boolean" },
-                    "hide_author": { "type": "boolean" }
+                    "hide_author": { "type": "boolean" },
+                    "archived": { "type": "boolean" }
                 },
                 "required": ["content_id_or_slug"]
+            }),
+        },
+        ToolSpec {
+            name: "content_delete",
+            domain: "content",
+            description: "Soft-archive one or more content entries (sets archived = 1 and published = 0, never hard-deletes) by ID or slug.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_id_or_slug": { "type": "string", "description": "Single content ID or URL slug to archive." },
+                    "content_ids": { "type": "array", "items": { "type": "string" }, "description": "Optional batch list of content IDs or slugs to archive." },
+                    "content_type": { "type": "string", "description": "Optional hub slug hint to disambiguate slug lookup." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "content_reorder",
+            domain: "content",
+            description: "Bulk-reorder content entries (update order_index and optionally move between collections).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_type": { "type": "string", "description": "Optional hub slug hint for slug lookups." },
+                    "items": {
+                        "type": "array",
+                        "description": "Ordered list of entries to update.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "content_id_or_slug": { "type": "string" },
+                                "order_index": { "type": "integer" },
+                                "collection": { "type": "string", "description": "Optional new collection ID, slug, or title." }
+                            },
+                            "required": ["content_id_or_slug", "order_index"]
+                        }
+                    }
+                },
+                "required": ["items"]
+            }),
+        },
+        ToolSpec {
+            name: "collection_list",
+            domain: "content",
+            description: "List all content collections and subcollections (with parent_id, order_index, sort_order, and item_count).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_type": { "type": "string", "description": "Optional hub slug filter (e.g. 'docs', 'guides', 'blog')." },
+                    "parent_id": { "type": "string", "description": "Optional parent collection ID, slug, or title filter." },
+                    "include_archived": { "type": "boolean", "default": false },
+                    "limit": { "type": "integer", "description": "Max collections to return (default 200, max 500)." },
+                    "offset": { "type": "integer", "default": 0 }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "collection_create",
+            domain: "content",
+            description: "Create a new CMS collection or subcollection with explicit order_index and sort_order.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Collection display title." },
+                    "slug": { "type": "string", "description": "Optional URL slug (auto-generated & de-duplicated if omitted)." },
+                    "content_type": { "type": "string", "description": "Target hub slug (defaults to 'docs')." },
+                    "parent_id": { "type": "string", "description": "Optional parent collection ID, slug, or title." },
+                    "description": { "type": "string" },
+                    "icon": { "type": "string" },
+                    "order_index": { "type": "integer", "description": "Sort position (sets both order_index and sort_order).", "default": 0 }
+                },
+                "required": ["title"]
+            }),
+        },
+        ToolSpec {
+            name: "collection_update",
+            domain: "content",
+            description: "Update a collection's title, slug, parent_id, description, icon, order_index/sort_order, or archive status.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "collection_id_or_slug": { "type": "string", "description": "Collection ID, slug, or title." },
+                    "content_type": { "type": "string", "description": "Optional target hub slug." },
+                    "title": { "type": "string" },
+                    "slug": { "type": "string" },
+                    "parent_id": { "type": ["string", "null"], "description": "New parent collection ID/slug/title, or null/'' to make root." },
+                    "description": { "type": "string" },
+                    "icon": { "type": "string" },
+                    "order_index": { "type": "integer" },
+                    "archived": { "type": "boolean" }
+                },
+                "required": ["collection_id_or_slug"]
+            }),
+        },
+        ToolSpec {
+            name: "collection_reorder",
+            domain: "content",
+            description: "Bulk-reorder collections and subcollections (updates order_index, sort_order, and optional parent_id).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_type": { "type": "string", "description": "Optional hub slug hint." },
+                    "orders": {
+                        "type": "array",
+                        "description": "Ordered collection entries to update.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "collection_id_or_slug": { "type": "string" },
+                                "order_index": { "type": "integer" },
+                                "parent_id": { "type": "string" }
+                            },
+                            "required": ["collection_id_or_slug", "order_index"]
+                        }
+                    }
+                },
+                "required": ["orders"]
+            }),
+        },
+        ToolSpec {
+            name: "collection_delete",
+            domain: "content",
+            description: "Soft-archive a collection (sets archived = 1 and is_active = 0, never hard-deletes), optionally reassigning its items and child collections.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "collection_id_or_slug": { "type": "string", "description": "Collection ID, slug, or title." },
+                    "content_type": { "type": "string" },
+                    "reassign_to": { "type": "string", "description": "Optional target collection ID/slug/title to move content and children into." },
+                    "force": { "type": "boolean", "description": "If true, unassigns content/children to NULL when archiving a non-empty collection.", "default": false }
+                },
+                "required": ["collection_id_or_slug"]
             }),
         },
         ToolSpec {
@@ -894,6 +1053,51 @@ pub fn registry() -> Vec<ToolSpec> {
                 "type": "object",
                 "properties": {
                     "domain": { "type": "string", "description": "Optional domain filter (e.g. 'shop', 'crm', 'content', 'pages', 'domains')" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "system_get_db_status",
+            domain: "system",
+            description: "Inspect active profile UserDB schema health: installed apps in profile_apps, missing tables, missing columns per table, and missing indexes/triggers/views. Call before repairing DB or when troubleshooting missing tables/columns.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "include_all": { "type": "boolean", "description": "Set true to return full tables/indexes/triggers/views arrays instead of just missing items & counts. Defaults to false." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "system_repair_db",
+            domain: "system",
+            description: "Install an app module schema (e.g. 'shop', 'tax', 'accounts', 'inbox', 'social') or repair core + all installed apps' missing tables and run additive column migrations.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "app_id": { "type": "string", "description": "Optional app slug to install or repair (e.g. 'shop', 'tax', 'accounts', 'inbox', 'social', 'domains', 'store', 'links')." },
+                    "repair_all": { "type": "boolean", "description": "Provision core schema and all installed apps from profile_apps (defaults to true when app_id is omitted)." },
+                    "run_migrations": { "type": "boolean", "description": "Run pending additive column migrations across UserDB tables (defaults to true)." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "system_get_deploy_status",
+            domain: "system",
+            description: "Check Cloudflare connection status, current deployment URL, deployed version, latest release version, and whether deployment or update is available.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {}
+            }),
+        },
+        ToolSpec {
+            name: "system_deploy_site",
+            domain: "system",
+            description: "Deploy or redeploy the active profile's website & unified Worker to Cloudflare using the saved Cloudflare connection. Always call system_get_deploy_status first to verify Cloudflare is connected.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deploy_mode": { "type": "string", "enum": ["isolated", "shared_worker"], "description": "Optional deploy mode ('isolated' for dedicated worker, 'shared_worker' when attaching to deployment_id)." },
+                    "deployment_id": { "type": "string", "description": "Optional parent deployment ID when attaching to an existing shared worker." }
                 }
             }),
         },
@@ -1800,6 +2004,139 @@ pub fn registry() -> Vec<ToolSpec> {
                 }
             }),
         },
+        ToolSpec {
+            name: "agent_bot_list",
+            domain: "agents",
+            description: "List custom AI bots (@slug) configured for this workspace with their role, domain, model, allowed_tools, active state, run count, and token cost.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "include_paused": { "type": "boolean", "description": "Include inactive/paused bots (default true)" },
+                    "domain": { "type": "string", "description": "Optional domain filter (e.g. 'shop', 'crm', 'inbox', 'all')" },
+                    "limit": { "type": "integer", "description": "Maximum bots to return (1-100, default 50)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "agent_bot_create",
+            domain: "agents",
+            description: "Create a custom AI bot (@slug) for the user with a role, domain, system prompt, model/provider, and optional scoped allowed_tools.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Display name for the bot (e.g. 'Support Responder')" },
+                    "slug": { "type": "string", "description": "Optional @handle slug (auto-generated from name if omitted)" },
+                    "role": { "type": "string", "description": "Short role subtitle" },
+                    "description": { "type": "string", "description": "Human-readable summary of what this bot does" },
+                    "domain": { "type": "string", "description": "Primary BusinessKit domain ('shop', 'crm', 'content', 'pages', 'inbox', 'social', 'agents', 'automation', 'artifacts', or 'all')" },
+                    "provider": { "type": "string", "description": "LLM provider id (default 'openrouter')" },
+                    "model": { "type": "string", "description": "Model id (default 'gpt-4o')" },
+                    "system_prompt": { "type": "string", "description": "System instructions guiding the bot's behavior" },
+                    "user_prompt": { "type": "string", "description": "Default prompt used when run as a scheduled routine" },
+                    "allowed_tools": { "type": "array", "items": { "type": "string" }, "description": "Exact tool names the bot may call (call system_get_capabilities first to check valid names)" },
+                    "approval_mode": { "type": "string", "enum": ["ask", "auto", "always_ask"], "description": "Approval policy for send-class tools (default 'ask')" },
+                    "memory": { "type": "string", "description": "Optional initial persistent markdown memory (max 4,000 chars)" },
+                    "trigger_type": { "type": "string", "enum": ["manual", "cron"], "description": "manual (interactive chat bot, default) or cron (scheduled routine kept unpublished for review)" },
+                    "schedule_cron": { "type": "string", "description": "5-field cron expression when trigger_type is 'cron'" },
+                    "schedule_tz": { "type": "string", "description": "IANA timezone (default 'UTC')" },
+                    "is_active": { "type": "boolean", "description": "Active state (default true for manual bots, false for cron routines)" }
+                },
+                "required": ["name"]
+            }),
+        },
+        ToolSpec {
+            name: "agent_bot_update",
+            domain: "agents",
+            description: "Update an existing custom AI bot by id or @slug (prompt, allowed_tools, model/provider, approval_mode, active state, memory, or schedule).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Bot id or @slug" },
+                    "name": { "type": "string" },
+                    "slug": { "type": "string" },
+                    "role": { "type": "string" },
+                    "description": { "type": "string" },
+                    "domain": { "type": "string" },
+                    "provider": { "type": "string" },
+                    "model": { "type": "string" },
+                    "system_prompt": { "type": "string" },
+                    "user_prompt": { "type": "string" },
+                    "allowed_tools": { "type": "array", "items": { "type": "string" } },
+                    "approval_mode": { "type": "string", "enum": ["ask", "auto", "always_ask"] },
+                    "memory": { "type": "string" },
+                    "clear_memory": { "type": "boolean" },
+                    "trigger_type": { "type": "string", "enum": ["manual", "cron"] },
+                    "schedule_cron": { "type": "string" },
+                    "schedule_tz": { "type": "string" },
+                    "is_active": { "type": "boolean" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "agent_command_list",
+            domain: "agents",
+            description: "List built-in and custom user /slash commands with their domain tags, prompt templates, and required tools.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "domain": { "type": "string", "description": "Optional domain filter (e.g. 'agents', 'crm', 'shop', 'content', 'all')" },
+                    "custom_only": { "type": "boolean", "description": "If true, return only user-created custom commands (default false)" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "agent_command_create",
+            domain: "agents",
+            description: "Create a custom /slash command for the user with a prompt template, domain tags, and scoped required_tools.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Human-readable command name (e.g. 'Weekly Sales Digest')" },
+                    "slash": { "type": "string", "description": "Slash trigger starting with '/' and no spaces (e.g. '/weekly-digest')" },
+                    "description": { "type": "string", "description": "What this slash command does" },
+                    "prompt_template": { "type": "string", "description": "Prompt text or instructions pre-filled/executed when the command runs" },
+                    "domain_tags": { "type": "array", "items": { "type": "string" }, "description": "Domain tags such as ['crm'], ['shop'], ['agents'], or ['all']" },
+                    "required_tools": { "type": "array", "items": { "type": "string" }, "description": "Explicit tool names to bind (auto-resolved from domain_tags if omitted)" },
+                    "cms_id": { "type": "string", "description": "Optional CMS hub ID for 'content' domain commands" },
+                    "cms_slug": { "type": "string", "description": "Optional CMS hub slug for 'content' domain commands" }
+                },
+                "required": ["name", "slash"]
+            }),
+        },
+        ToolSpec {
+            name: "agent_command_update",
+            domain: "agents",
+            description: "Update a user-created custom /slash command by id or /slash trigger (built-in commands cannot be edited).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Custom command id or /slash trigger" },
+                    "name": { "type": "string" },
+                    "slash": { "type": "string" },
+                    "description": { "type": "string" },
+                    "prompt_template": { "type": "string" },
+                    "domain_tags": { "type": "array", "items": { "type": "string" } },
+                    "required_tools": { "type": "array", "items": { "type": "string" } },
+                    "cms_id": { "type": "string" },
+                    "cms_slug": { "type": "string" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolSpec {
+            name: "agent_analytics_get",
+            domain: "agents",
+            description: "Read AI agent spend, token usage (prompt/completion/reasoning), session & tool call stats, period series (7d/30d/12m/lifetime), model/provider/tool breakdowns, per-bot costs, and recent sessions.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "period": { "type": "string", "enum": ["7d", "30d", "12m", "lifetime", "all"], "description": "Time-series bucket window to return (default '30d')" },
+                    "include_breakdowns": { "type": "boolean", "description": "Include model, provider, tool, and staff cost/token breakdowns (default true)" },
+                    "refresh": { "type": "boolean", "description": "Re-aggregate fresh analytics from chat sessions and automation runs before returning (default false)" }
+                }
+            }),
+        },
     ]
 }
 
@@ -1871,6 +2208,13 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/expiring-domains" | "/domains" => Some(&["domain_list_expiring"]),
         "/domain-notes" => Some(&["domain_set_agent_notes"]),
         "/capabilities" | "/tools" | "/help" => Some(&["system_get_capabilities"]),
+        "/db-status" | "/check-db" | "/repair-db" | "/install-app" => Some(&["system_get_db_status", "system_repair_db"]),
+        "/deploy" | "/redeploy" | "/deploy-status" => Some(&["system_get_deploy_status", "system_deploy_site"]),
+        "/create-bot" => Some(&["agent_bot_create", "agent_bot_list", "system_get_capabilities"]),
+        "/bots" => Some(&["agent_bot_list"]),
+        "/create-command" => Some(&["agent_command_create", "agent_command_list", "system_get_capabilities"]),
+        "/commands" => Some(&["agent_command_list"]),
+        "/agent-analytics" | "/agent-cost" | "/cost-analytics" => Some(&["agent_analytics_get", "agent_bot_list"]),
         "/report" => Some(&[
             "artifact_create",
             "artifact_get",
@@ -1961,9 +2305,11 @@ pub const BACKGROUND_INBOX_ALLOWED_TOOLS: &[&str] = &[
     "inbox_tool_set_state",
     "inbox_tool_add_label",
     "inbox_tool_remove_label",
+    "inbox_tool_archive",
     "inbox_tool_mark_read",
     "inbox_tool_snooze",
     "inbox_tool_link_entity",
+    "inbox_tool_save_attachments",
     "inbox_tool_save_summary",
     "inbox_tool_draft_reply",
     "inbox_tool_compose_draft",
@@ -2063,6 +2409,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
         ("domains", "Domain portfolio management, RDAP status, expiry tracking, and renewal reminders"),
         ("inbox", "Unified inbox — thread triage, labelling, reply drafting, scheduling, and archiving"),
         ("social", "Social media accounts, content repurposing, draft composer, inbox conversations, and analytics"),
+        ("agents", "AI Agents, custom bots (@slug), custom /slash commands, and agent spend/token cost analytics"),
         ("automation", "Cloud automations — draft/inspect workflows, check run logs, and queue test runs"),
         ("artifacts", "Artifacts studio — create, edit, render, and publish interactive slides, reports, and HyperFrames videos"),
         ("system", "Platform introspection and agent system utilities"),
@@ -2140,6 +2487,13 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "content_list" => content::content_list(args, ctx).await,
         "content_get" => content::content_get(args, ctx).await,
         "content_update" => content::content_update(args, ctx).await,
+        "content_delete" => content::content_delete(args, ctx).await,
+        "content_reorder" => content::content_reorder(args, ctx).await,
+        "collection_list" => content::collection_list(args, ctx).await,
+        "collection_create" => content::collection_create(args, ctx).await,
+        "collection_update" => content::collection_update(args, ctx).await,
+        "collection_reorder" => content::collection_reorder(args, ctx).await,
+        "collection_delete" => content::collection_delete(args, ctx).await,
         "page_create" => pages::page_create(args, ctx).await,
         "page_get" => pages::page_get(args, ctx).await,
         "page_update" => pages::page_update(args, ctx).await,
@@ -2211,10 +2565,21 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "artifact_unpublish" => artifacts::artifact_unpublish(args, ctx).await,
         "artifact_render" => artifacts::artifact_render(args, ctx).await,
         "artifact_list_media" => artifacts::artifact_list_media(args, ctx).await,
+        "agent_bot_list" => agents::agent_bot_list(args, ctx).await,
+        "agent_bot_create" => agents::agent_bot_create(args, ctx).await,
+        "agent_bot_update" => agents::agent_bot_update(args, ctx).await,
+        "agent_command_list" => agents::agent_command_list(args, ctx).await,
+        "agent_command_create" => agents::agent_command_create(args, ctx).await,
+        "agent_command_update" => agents::agent_command_update(args, ctx).await,
+        "agent_analytics_get" => agents::agent_analytics_get(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
         }
+        "system_get_db_status" => system::system_get_db_status(args, ctx).await,
+        "system_repair_db" => system::system_repair_db(args, ctx).await,
+        "system_get_deploy_status" => system::system_get_deploy_status_fallback(args, ctx).await,
+        "system_deploy_site" => system::system_deploy_site_fallback(args, ctx).await,
         "bot_memory_update" => Err("bot_memory_update is restricted to in-app bots (is_bot=1)".into()),
         other => Err(format!("Unknown tool: {other}")),
     }
@@ -2231,8 +2596,15 @@ mod tests {
     #[test]
     fn test_registry_contains_all_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 108);
+        assert_eq!(tools.len(), 126);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
+        assert!(names.contains(&"agent_bot_list"));
+        assert!(names.contains(&"agent_bot_create"));
+        assert!(names.contains(&"agent_bot_update"));
+        assert!(names.contains(&"agent_command_list"));
+        assert!(names.contains(&"agent_command_create"));
+        assert!(names.contains(&"agent_command_update"));
+        assert!(names.contains(&"agent_analytics_get"));
         assert!(names.contains(&"artifact_list"));
         assert!(names.contains(&"artifact_get"));
         assert!(names.contains(&"artifact_create"));
@@ -2267,6 +2639,13 @@ mod tests {
         assert!(names.contains(&"content_list"));
         assert!(names.contains(&"content_get"));
         assert!(names.contains(&"content_update"));
+        assert!(names.contains(&"content_delete"));
+        assert!(names.contains(&"content_reorder"));
+        assert!(names.contains(&"collection_list"));
+        assert!(names.contains(&"collection_create"));
+        assert!(names.contains(&"collection_update"));
+        assert!(names.contains(&"collection_reorder"));
+        assert!(names.contains(&"collection_delete"));
         assert!(names.contains(&"page_create"));
         assert!(names.contains(&"page_get"));
         assert!(names.contains(&"page_update"));
@@ -2279,6 +2658,10 @@ mod tests {
         assert!(names.contains(&"domain_list_expiring"));
         assert!(names.contains(&"domain_set_agent_notes"));
         assert!(names.contains(&"system_get_capabilities"));
+        assert!(names.contains(&"system_get_db_status"));
+        assert!(names.contains(&"system_repair_db"));
+        assert!(names.contains(&"system_get_deploy_status"));
+        assert!(names.contains(&"system_deploy_site"));
     }
 
     #[test]
@@ -2348,36 +2731,49 @@ mod tests {
     #[test]
     fn test_domain_filtering() {
         let shop_tools = registry_for_domain(Some("shop"));
-        assert_eq!(shop_tools.len(), 8); // 7 shop + 1 system
+        assert_eq!(shop_tools.len(), 12); // 7 shop + 5 system
         assert!(shop_tools.iter().any(|t| t.name == "inventory_receive_purchase_invoice"));
         assert!(shop_tools.iter().any(|t| t.name == "product_update_pricing"));
         assert!(shop_tools.iter().any(|t| t.name == "shop_create_new_bill"));
         assert!(!shop_tools.iter().any(|t| t.name == "contact_create"));
 
         let crm_tools = registry_for_domain(Some("crm"));
-        assert_eq!(crm_tools.len(), 26); // 25 crm + 1 system
+        assert_eq!(crm_tools.len(), 30); // 25 crm + 5 system
         assert!(crm_tools.iter().any(|t| t.name == "contact_create"));
         assert!(crm_tools.iter().any(|t| t.name == "crm_get_contact"));
         assert!(crm_tools.iter().any(|t| t.name == "crm_draft_payment_chase"));
 
         let content_tools = registry_for_domain(Some("content"));
-        assert_eq!(content_tools.len(), 5); // 4 content + 1 system
+        assert_eq!(content_tools.len(), 16); // 11 content + 5 system
         assert!(content_tools.iter().any(|t| t.name == "blog_post_create"));
         assert!(content_tools.iter().any(|t| t.name == "content_list"));
         assert!(content_tools.iter().any(|t| t.name == "content_get"));
         assert!(content_tools.iter().any(|t| t.name == "content_update"));
+        assert!(content_tools.iter().any(|t| t.name == "content_delete"));
+        assert!(content_tools.iter().any(|t| t.name == "content_reorder"));
+        assert!(content_tools.iter().any(|t| t.name == "collection_list"));
+        assert!(content_tools.iter().any(|t| t.name == "collection_create"));
+        assert!(content_tools.iter().any(|t| t.name == "collection_update"));
+        assert!(content_tools.iter().any(|t| t.name == "collection_reorder"));
+        assert!(content_tools.iter().any(|t| t.name == "collection_delete"));
 
         let pages_tools = registry_for_domain(Some("pages"));
-        assert_eq!(pages_tools.len(), 10); // 9 pages + 1 system
+        assert_eq!(pages_tools.len(), 14); // 9 pages + 5 system
         assert!(pages_tools.iter().any(|t| t.name == "page_create"));
         assert!(pages_tools.iter().any(|t| t.name == "page_get"));
         assert!(pages_tools.iter().any(|t| t.name == "page_update"));
+
+        let agents_tools = registry_for_domain(Some("agents"));
+        assert_eq!(agents_tools.len(), 12); // 7 agents + 5 system
+        assert!(agents_tools.iter().any(|t| t.name == "agent_bot_create"));
+        assert!(agents_tools.iter().any(|t| t.name == "agent_command_create"));
+        assert!(agents_tools.iter().any(|t| t.name == "agent_analytics_get"));
     }
 
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 108);
+        assert_eq!(summary["total_tools"], 126);
         assert!(summary["domains"].is_array());
     }
 

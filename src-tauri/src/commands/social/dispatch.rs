@@ -511,6 +511,25 @@ pub(super) async fn dispatch_remote_post(
     client: &reqwest::Client,
 ) -> Result<DispatchOutcome, String> {
     if dispatch.service == "composio" && composio_supports_direct_publish(platform) {
+        #[cfg(test)]
+        if let Some(mock_url) = dispatch.external_account_id.strip_prefix("test_http::") {
+            let res = client
+                .post(mock_url)
+                .json(&serde_json::json!({ "platform": platform, "content": content }))
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !res.status().is_success() {
+                return Err(format!("Mock social publish failed: HTTP {}", res.status()));
+            }
+            return Ok(DispatchOutcome {
+                final_status: "published".to_string(),
+                external_post_id: None,
+                platform_post_id: Some("mock_social_1".to_string()),
+                platform_post_url: Some("https://example.test/post/1".to_string()),
+                error_message: None,
+            });
+        }
         let public_url = media_items.first().map(|m| m.url.as_str());
         let (post_id, post_url) = match platform.trim().to_ascii_lowercase().as_str() {
             "instagram" => {

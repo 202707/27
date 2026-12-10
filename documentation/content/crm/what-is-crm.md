@@ -56,21 +56,102 @@ BusinessKit structures customer relationships into three interconnected layers:
 
 For an end-to-end workflow connecting prospect capture to an open sales opportunity, follow [add a lead and open a deal](/docs/crm/add-lead-open-deal).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">BusinessKit CRM streamlines customer relationships, sales pipelines, lead capturing, and deal negotiations from an offline-first workspace.</p>
-<h2>Core Modules</h2>
-<div class="accordion-group">
-  <details class="accordion-item" open>
-    <summary class="accordion-summary"><strong>1. Contact Directory</strong></summary>
-    <div class="accordion-content">
-      <p>Manage individual contacts, corporate accounts, communication histories, and custom tags.</p>
+<p>Customer Relationship Management (CRM) centralizes your company sales pipeline, prospective buyer interactions, and customer communication history into a single workspace. In BusinessKit, the CRM <strong>bridges marketing discovery and revenue by tracking prospective leads, deal values, and follow-up activities</strong>, preventing lost opportunities.</p>
+
+<p>To begin managing client records, see <a href="/docs/crm/open-crm">open the CRM</a>.</p>
+
+<h2>Core CRM Entities</h2>
+
+<p>BusinessKit structures customer relationships into three interconnected layers:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Entity</th>
+      <th>Purpose</th>
+      <th>Key Attributes</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Contacts</strong></td>
+      <td>Profiles of individual decision-makers and client organizations</td>
+      <td>Name, Email, Phone, Company, Job Title, Lead Score, Social Handles</td>
+    </tr>
+    <tr>
+      <td><strong>Deals</strong></td>
+      <td>Commercial sales opportunities tied to specific contacts</td>
+      <td>Deal Title, Value, Currency, Pipeline Stage, Probability %, Close Date</td>
+    </tr>
+    <tr>
+      <td><strong>Activities</strong></td>
+      <td>Audit log of interactions and scheduled touchpoints</td>
+      <td>Meeting notes, Call logs, Follow-up tasks, Email correspondence</td>
+    </tr>
+  </tbody>
+</table>
+
+<pre><code class="language-plaintext">[CRM Architecture]
+  ├── Contact Record: Samantha Reed (VP of Procurement, Apex Corp)
+  │     ├── Lead Score: 85 (Hot Lead)
+  │     ├── Deal 1: Enterprise Annual Contract ($24,000.00) -&gt; Stage: Proposal
+  │     ├── Deal 2: On-Site Training Package ($3,500.00)     -&gt; Stage: Negotiation
+  │     └── Activities: Initial Discovery Call, Product Demo, Follow-up Task</code></pre>
+
+<h2>How CRM Powers Business Growth</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Lead Capture</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Lead Capture</strong>: Log prospect contact details manually in <a href="/docs/crm/add-contact">add a contact</a> or capture inquiries from landing page forms.</p>
     </div>
-  </details>
-  <details class="accordion-item">
-    <summary class="accordion-summary"><strong>2. Visual Deal Pipelines</strong></summary>
-    <div class="accordion-content">
-      <p>Track deal values across stages: Qualification, Proposal Sent, Negotiation, Won, or Lost.</p>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Opportunity Tracking</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Opportunity Tracking</strong>: Assign monetary values, projected close dates, and win probabilities to new prospects in <a href="/docs/crm/create-deal">create a deal</a>.</p>
     </div>
-  </details>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Pipeline Visibility</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Pipeline Visibility</strong>: Track prospects as they advance from initial discovery calls to signed commercial contracts.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Follow-Up Automation</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Follow-Up Automation</strong>: Set next follow-up dates to ensure your sales team follows through promptly on open proposals.</p>
+    </div>
+  </div>
+</div>
+
+<p>For an end-to-end workflow connecting prospect capture to an open sales opportunity, follow <a href="/docs/crm/add-lead-open-deal">add a lead and open a deal</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What does CRM stand for in BusinessKit?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>CRM stands for Customer Relationship Management, a system to capture prospective leads, track sales deals, and nurture customer relationships.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How do contacts differ from deals in BusinessKit CRM?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>A contact represents an individual person or client company, while a deal represents an active sales opportunity with a monetary value and pipeline stage.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Is BusinessKit CRM accessible offline?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, BusinessKit caches CRM contacts and active deals locally in your profile database, syncing changes when connected.</p>
+    </div>
+  </div>
 </div>
 ```

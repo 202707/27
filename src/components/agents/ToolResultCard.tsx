@@ -9,6 +9,8 @@ import {
   LuPenTool,
   LuLayers,
   LuLoader,
+  LuMail,
+  LuPaperclip,
 } from "@qwikest/icons/lucide";
 
 export interface UiToolAction {
@@ -47,7 +49,12 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
       case "content_list":
       case "content_get":
         return <LuFileText style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
+      case "inbox_tool_save_attachments":
+        return <LuPaperclip style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
       default:
+        if (tool.tool.startsWith("inbox_tool_")) {
+          return <LuMail style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
+        }
         return <LuLayers style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
     }
   };
@@ -78,6 +85,52 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
         return "Article Loaded";
       case "content_update":
         return "Article Updated";
+      case "inbox_tool_get_digest":
+        return "Inbox Digest";
+      case "inbox_tool_list_mailboxes":
+        return "Mailboxes Listed";
+      case "inbox_tool_search_threads":
+        return "Searched Email Threads";
+      case "inbox_tool_get_thread":
+        return "Loaded Email Thread";
+      case "inbox_tool_list_drafts":
+        return "Pending Drafts";
+      case "inbox_tool_list_rules":
+        return "Inbox Rules";
+      case "inbox_tool_set_category":
+        return "Thread Categorized";
+      case "inbox_tool_set_state":
+        return "Thread State Updated";
+      case "inbox_tool_add_label":
+        return "Label Added";
+      case "inbox_tool_remove_label":
+        return "Label Removed";
+      case "inbox_tool_mark_read":
+        return "Read Status Updated";
+      case "inbox_tool_snooze":
+        return "Thread Snoozed";
+      case "inbox_tool_link_entity":
+        return "Linked to CRM Entity";
+      case "inbox_tool_save_summary":
+        return "Thread Summary Saved";
+      case "inbox_tool_draft_reply":
+        return "Reply Draft Saved";
+      case "inbox_tool_compose_draft":
+        return "New Draft Composed";
+      case "inbox_tool_propose_send":
+        return "Send Queued for Approval";
+      case "inbox_tool_schedule_send":
+        return "Scheduled Send";
+      case "inbox_tool_archive":
+        return "Thread Archived";
+      case "inbox_tool_extract_verification_code":
+        return "Extracted Verification Code";
+      case "inbox_tool_save_attachments":
+        return "Attachments Filed to R2";
+      case "inbox_tool_create_rule":
+        return "Inbox Rule Created";
+      case "inbox_tool_add_address_rule":
+        return "Address Rule Added";
       case "artifact_get":
         return "Loaded Artifact";
       case "artifact_list":

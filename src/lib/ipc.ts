@@ -132,6 +132,12 @@ export const recreateUserTriggers = (group?: string) =>
 export const recreateSingleTrigger = (triggerName: string) =>
   invoke<string>("recreate_single_trigger", { triggerName });
 
+export const recreateUserIndexes = (module?: string) =>
+  invoke<string>("recreate_user_indexes", { module });
+
+export const recreateSingleIndex = (indexName: string) =>
+  invoke<string>("recreate_single_index", { indexName });
+
 export interface RawSqlResult {
   columns: string[];
   rows: any[][];
@@ -728,11 +734,13 @@ export const inboxListRules = (mailboxId?: string) =>
 
 export const inboxCreateRule = (data: {
   mailboxId?: string; name?: string; prompt: string;
-  actionsJson: string; userId?: string; staffId?: string;
+  actionsJson: string; conditionsJson?: string; learnedPatternsJson?: string;
+  userId?: string; staffId?: string;
 }) => invoke<InboxRule>('inbox_create_rule', { data });
 
 export const inboxUpdateRule = (ruleId: string, data: {
   name?: string; prompt?: string; actionsJson?: string;
+  conditionsJson?: string; learnedPatternsJson?: string;
   isEnabled?: number; sortOrder?: number; updatedBy?: string;
 }) => invoke<InboxRule>('inbox_update_rule', { ruleId, data });
 
@@ -904,10 +912,213 @@ export const inboxRunRuleNow = (ruleId: string) =>
 export const inboxListRuleRuns = () =>
   safeInvoke<import('./types').InboxRuleLastRun[]>('inbox_list_rule_runs', {}, [], 3000);
 
+export const inboxTestRuleDryRun = (ruleId: string) =>
+  invoke<import('./types').InboxRuleExecution[]>('inbox_test_rule_dry_run', { ruleId });
+
+export const inboxTestAllRulesDryRun = () =>
+  invoke<import('./types').InboxRuleExecution[]>('inbox_test_all_rules_dry_run', {});
+
+export const inboxListRuleExecutions = (ruleId?: string, limit?: number) =>
+  safeInvoke<import('./types').InboxRuleExecution[]>(
+    'inbox_list_rule_executions',
+    { ruleId: ruleId ?? null, limit: limit ?? 60 },
+    [],
+    3000,
+  );
+
+export const inboxFixRuleExecution = (opts: {
+  executionId: string;
+  fixNote: string;
+  patternScope?: 'exclude_sender' | 'exclude_domain' | 'include_sender' | 'include_domain';
+  restoreToInbox?: boolean;
+}) =>
+  invoke<{ execution_id: string; rule_id: string; status: string }>('inbox_fix_rule_execution', {
+    executionId: opts.executionId,
+    fixNote: opts.fixNote,
+    patternScope: opts.patternScope ?? null,
+    restoreToInbox: opts.restoreToInbox ?? null,
+  });
+
+export const inboxListSubscriptions = (mailboxId?: string, limit?: number) =>
+  safeInvoke<import('./types').InboxSubscriptionSender[]>(
+    'inbox_list_subscriptions',
+    { mailboxId: mailboxId ?? null, limit: limit ?? 100 },
+    [],
+    4000,
+  );
+
+export const inboxUnsubscribeSender = (opts: {
+  senderEmail: string;
+  messageId?: string;
+  alsoAutoArchive?: boolean;
+}) =>
+  invoke<{
+    sender_email: string;
+    method: string;
+    unsubscribe_url?: string;
+    archived_threads: number;
+    status: string;
+  }>('inbox_unsubscribe_sender', {
+    senderEmail: opts.senderEmail,
+    messageId: opts.messageId ?? null,
+    alsoAutoArchive: opts.alsoAutoArchive ?? true,
+  });
+
+export const inboxSetSenderSubscriptionMode = (
+  senderEmail: string,
+  mode: 'auto_archive' | 'keep' | 'block',
+) =>
+  invoke<{ sender_email: string; mode: string; status: string }>(
+    'inbox_set_sender_subscription_mode',
+    { senderEmail, mode },
+  );
+
+export const inboxGetColdBlockerConfig = () =>
+  safeInvoke<import('./types').InboxColdBlockerConfig | null>(
+    'inbox_get_cold_blocker_config',
+    {},
+    null,
+    2500,
+  );
+
+export const inboxUpsertColdBlockerConfig = (opts: {
+  enabled: boolean;
+  archiveOnMatch: boolean;
+  prompt: string;
+  mailboxId?: string;
+}) =>
+  invoke<import('./types').InboxColdBlockerConfig>('inbox_upsert_cold_blocker_config', {
+    enabled: opts.enabled,
+    archiveOnMatch: opts.archiveOnMatch,
+    prompt: opts.prompt,
+    mailboxId: opts.mailboxId ?? null,
+  });
+
+export const inboxMarkNotCold = (threadId: string, alsoAllowSender?: boolean) =>
+  invoke<{ thread_id: string; restored_to_inbox: boolean; sender_excluded: string }>(
+    'inbox_mark_not_cold',
+    { threadId, alsoAllowSender: alsoAllowSender ?? false },
+  );
+
+export const inboxGetAssistantProfile = () =>
+  safeInvoke<import('./types').InboxAssistantProfile | null>(
+    'inbox_get_assistant_profile',
+    {},
+    null,
+    3000,
+  );
+
+export const inboxSetAssistantProfile = (opts: {
+  sensitiveDataMode: 'off' | 'redact' | 'block';
+  draftConfidence: 'all' | 'standard' | 'high';
+  staleDays: number;
+  needsReplyStaleDays: number;
+  skipWeekends: boolean;
+  digestEnabled?: boolean;
+  digestHour?: number;
+  aboutYou: string;
+  voiceStyleCard: string;
+  knowledgeDocIds: string[];
+}) =>
+  invoke<import('./types').InboxAssistantProfile>('inbox_set_assistant_profile', {
+    sensitiveDataMode: opts.sensitiveDataMode,
+    draftConfidence: opts.draftConfidence,
+    staleDays: opts.staleDays,
+    needsReplyStaleDays: opts.needsReplyStaleDays,
+    skipWeekends: opts.skipWeekends,
+    digestEnabled: opts.digestEnabled ?? true,
+    digestHour: opts.digestHour ?? 9,
+    aboutYou: opts.aboutYou,
+    voiceStyleCard: opts.voiceStyleCard,
+    knowledgeDocIds: opts.knowledgeDocIds,
+  });
+
+export const inboxRefreshVoiceStyleCard = () =>
+  invoke<string>('inbox_refresh_voice_style_card', {});
+
+export const inboxRecordDraftEdit = (originalBody: string, editedBody: string) =>
+  safeInvoke<number>('inbox_record_draft_edit', { originalBody, editedBody }, 0, 1500);
+
+export const inboxListAgingReminders = () =>
+  safeInvoke<import('./types').InboxAgingReminder[]>('inbox_list_aging_reminders', {}, [], 2500);
+
 export const inboxExtractProposalsNow = (threadId?: string) =>
   invoke<{ scanned: number; proposals_queued: number }>('inbox_extract_proposals_now', {
     threadId: threadId ?? null,
   });
+
+export const inboxGenerateDigestNow = () =>
+  invoke<import('./types').InboxDigestItem>('inbox_generate_digest_now', {});
+
+export const inboxGeneratePrimaryBriefNow = (hours?: number) =>
+  invoke<import('./types').InboxPrimaryBriefResult>('inbox_generate_primary_brief_now', {
+    hours: hours ?? null,
+  });
+
+export const inboxAutoFileThreadAttachments = (threadId: string) =>
+  invoke<{
+    thread_id: string;
+    messages_scanned: number;
+    copied_to_r2: number;
+    r2_attachments: number;
+    provider_attachments: number;
+    skipped_executable?: number;
+    skipped_oversize?: number;
+    skipped_daily_cap?: number;
+    max_file_bytes?: number;
+    daily_cap?: number;
+    daily_bytes_cap?: number;
+    note?: string;
+  }>('inbox_auto_file_thread_attachments', { threadId });
+
+export const inboxDownloadAttachment = (attachmentId: string) =>
+  invoke<{
+    id: string;
+    filename: string;
+    content_type: string;
+    content_disposition: string;
+    nosniff: boolean;
+    size_bytes: number;
+    storage: string;
+    data_base64: string;
+  }>('inbox_download_attachment', { attachmentId });
+
+export const inboxListThreadAttachments = (threadId: string) =>
+  safeInvoke<Array<{
+    id: string;
+    message_id: string;
+    filename: string;
+    content_type: string;
+    size_bytes: number;
+    is_inline: boolean;
+    storage: string;
+    r2_key?: string | null;
+    created_at: number;
+  }>>('inbox_list_thread_attachments', { threadId }, [], 3000);
+
+export const inboxCreateAttachmentShareLink = (attachmentId: string, expiresDays?: number) =>
+  invoke<{
+    id: string;
+    filename: string;
+    url: string;
+    expires_in_days: number;
+    expires_at: number;
+  }>('inbox_create_attachment_share_link', { attachmentId, expiresDays });
+
+export const inboxGetAnalytics = (days?: number) =>
+  safeInvoke<import('./types').InboxAnalytics | null>('inbox_get_analytics', { days: days ?? 30 }, null, 3500);
+
+export const inboxGenerateMeetingBrief = (threadId?: string | null, contactId?: string | null) =>
+  invoke<import('./types').InboxMeetingBrief>('inbox_generate_meeting_brief', {
+    threadId: threadId ?? null,
+    contactId: contactId ?? null,
+  });
+
+export const inboxListMeetingBriefs = () =>
+  safeInvoke<import('./types').InboxMeetingBrief[]>('inbox_list_meeting_briefs', {}, [], 2500);
+
+export const inboxGetWarmupStatus = (mailboxId: string) =>
+  safeInvoke<import('./types').InboxWarmupStatus | null>('inbox_get_warmup_status', { mailboxId }, null, 2000);
 
 // ── Social Agent IPC wrappers ─────────────────────────────────────────────────
 
@@ -1279,6 +1490,11 @@ export const resolveAgentApproval = (approvalId: string, approve: boolean, reaso
     reason: reason ?? null,
   }, null, 5000);
 
+export const rejectAllAgentApprovals = (reason?: string) =>
+  safeInvoke<{ status: string; rejected_count: number }>('reject_all_agent_approvals', {
+    reason: reason ?? null,
+  }, { status: 'rejected', rejected_count: 0 }, 15000);
+
 // ── Composio Platform API IPC ─────────────────────────────────────────────────
 export interface ComposioLinkResult {
   redirectUrl: string;
@@ -1364,10 +1580,15 @@ export const deleteAutomation = (id: string) =>
 export const listAutomationRuns = (agentId: string, limit = 25) =>
   safeInvoke<AutomationRunRow[]>('list_automation_runs', { agentId, limit }, [], 15000);
 
-export const triggerAutomationRun = (agentId: string, triggerPayload?: Record<string, any> | null) =>
+export const triggerAutomationRun = (
+  agentId: string,
+  triggerPayload?: Record<string, any> | null,
+  target?: 'local' | 'cloud',
+) =>
   invoke<AutomationTriggerResult>('trigger_automation_run', {
     agentId,
     triggerPayload: triggerPayload ?? null,
+    target: target ?? null,
   });
 
 export const fireAutomationEvent = (eventName: string, payload?: Record<string, any>) =>

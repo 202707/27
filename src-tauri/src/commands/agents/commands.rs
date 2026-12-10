@@ -251,6 +251,39 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         required_tools: &["system_get_capabilities"],
     },
     BuiltinSeed {
+        id: "cmd_db_status",
+        name: "Check DB Status & Repair",
+        slash: "/db-status",
+        description: "Inspect tables, missing columns, and installed app schemas; repair missing tables or migrations",
+        prompt_template: Some("/db-status "),
+        domain_tags: &["system"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["system_get_db_status", "system_repair_db"],
+    },
+    BuiltinSeed {
+        id: "cmd_deploy_site",
+        name: "Deploy Website",
+        slash: "/deploy",
+        description: "Check Cloudflare connection and deploy or redeploy your website",
+        prompt_template: Some("/deploy "),
+        domain_tags: &["system"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["system_get_deploy_status", "system_deploy_site"],
+    },
+    BuiltinSeed {
+        id: "cmd_install_app",
+        name: "Install App Schema",
+        slash: "/install-app",
+        description: "Install or repair a BusinessKit app module (shop, tax, accounts, inbox, social, etc.)",
+        prompt_template: Some("/install-app "),
+        domain_tags: &["system"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["system_get_db_status", "system_repair_db"],
+    },
+    BuiltinSeed {
         id: "cmd_create_new_bill",
         name: "Create New Sale Bill",
         slash: "/create-new-bill",
@@ -660,9 +693,65 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
             "social_tool_list_accounts",
         ],
     },
+    // ── Agents, Bots, Commands & Cost Analytics Domain ──
+    BuiltinSeed {
+        id: "cmd_agent_create_bot",
+        name: "Create Bot",
+        slash: "/create-bot",
+        description: "Create a custom AI bot with role, system prompt, model, and scoped tools",
+        prompt_template: Some("/create-bot "),
+        domain_tags: &["agents"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["agent_bot_create", "agent_bot_list", "system_get_capabilities"],
+    },
+    BuiltinSeed {
+        id: "cmd_agent_list_bots",
+        name: "List Bots",
+        slash: "/bots",
+        description: "List configured AI bots, models, active state, runs, and token costs",
+        prompt_template: Some("/bots "),
+        domain_tags: &["agents"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["agent_bot_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_agent_create_command",
+        name: "Create Slash Command",
+        slash: "/create-command",
+        description: "Create a custom /slash command with prompt template, domain tags, and tools",
+        prompt_template: Some("/create-command "),
+        domain_tags: &["agents"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["agent_command_create", "agent_command_list", "system_get_capabilities"],
+    },
+    BuiltinSeed {
+        id: "cmd_agent_list_commands",
+        name: "List Commands",
+        slash: "/commands",
+        description: "List built-in and custom slash commands across BusinessKit domains",
+        prompt_template: Some("/commands "),
+        domain_tags: &["agents"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["agent_command_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_agent_analytics",
+        name: "Agent Cost & Usage Analytics",
+        slash: "/agent-analytics",
+        description: "Inspect AI agent spend, token usage, model/provider breakdowns, and per-bot cost",
+        prompt_template: Some("/agent-analytics "),
+        domain_tags: &["agents"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["agent_analytics_get", "agent_bot_list"],
+    },
 ];
 
-async fn ensure_agent_commands_cms_columns(conn: &TursoConn) {
+pub(crate) async fn ensure_agent_commands_cms_columns(conn: &TursoConn) {
     let mut has_cms_id = false;
     let mut has_cms_slug = false;
     if let Ok(mut rows) = conn
@@ -770,7 +859,8 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
                    COALESCE(MAX(CASE WHEN id = 'cmd_update_page' AND required_tools NOT LIKE '%page_get%' THEN 1 ELSE 0 END), 0), \
                    COALESCE(SUM(CASE WHEN id IN ('cmd_crm_overview', 'cmd_crm_followups', 'cmd_crm_pipeline', 'cmd_crm_brief', 'cmd_crm_chase') THEN 1 ELSE 0 END), 0), \
                    COALESCE(SUM(CASE WHEN id IN ('cmd_inbox_today', 'cmd_inbox_triage', 'cmd_inbox_reply', 'cmd_inbox_drafts', 'cmd_inbox_otp', 'cmd_inbox_rules') THEN 1 ELSE 0 END), 0), \
-                   COALESCE(SUM(CASE WHEN id IN ('cmd_social_today', 'cmd_social_post', 'cmd_social_repurpose', 'cmd_social_inbox', 'cmd_social_reply', 'cmd_social_analytics', 'cmd_social_competitors') THEN 1 ELSE 0 END), 0) \
+                   COALESCE(SUM(CASE WHEN id IN ('cmd_social_today', 'cmd_social_post', 'cmd_social_repurpose', 'cmd_social_inbox', 'cmd_social_reply', 'cmd_social_analytics', 'cmd_social_competitors') THEN 1 ELSE 0 END), 0), \
+                   COALESCE(SUM(CASE WHEN id IN ('cmd_agent_create_bot', 'cmd_agent_list_bots', 'cmd_agent_create_command', 'cmd_agent_list_commands', 'cmd_agent_analytics') THEN 1 ELSE 0 END), 0) \
                    FROM agent_commands WHERE (profile_id = ?1 OR is_builtin = 1) AND is_builtin = 1";
     if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
         if let Ok(Some(row)) = rows.next().await {
@@ -782,6 +872,7 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
             let crm_new_count: i64 = row.get(5).unwrap_or(0);
             let inbox_new_count: i64 = row.get(6).unwrap_or(0);
             let social_new_count: i64 = row.get(7).unwrap_or(0);
+            let agents_new_count: i64 = row.get(8).unwrap_or(0);
             if count >= BUILTIN_COMMANDS.len() as i64
                 && has_legacy == 0
                 && missing_cms == 0
@@ -790,6 +881,7 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
                 && crm_new_count == 5
                 && inbox_new_count == 6
                 && social_new_count == 7
+                && agents_new_count == 5
             {
                 return Ok(());
             }

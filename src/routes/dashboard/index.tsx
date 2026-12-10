@@ -15,7 +15,7 @@
 //               C. Important Links (Settings, Profile, Tax if installed, Deploy, Status)
 //               D. Workspace & Invites (Team management, Public store URL + Copy)
 
-import { component$, useSignal, useComputed$, useVisibleTask$, $, type QRL } from "@builder.io/qwik";
+import { component$, useSignal, useComputed$, useVisibleTask$, $, type QRL, type Signal } from "@builder.io/qwik";
 import { Link, useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
@@ -153,6 +153,8 @@ export default component$(() => {
   const deployLoading = useSignal(true);
   const businessLoading = useSignal(true);
   const copiedUrl = useSignal(false);
+  const copiedWelcomeUrl = useSignal(false);
+  const copiedProfileId = useSignal(false);
   const noProfileDismissed = useSignal(false);
   const showNoProfileModal = useComputed$(() => {
     return !ctx.loading.value && ctx.profiles.value.length === 0 && !noProfileDismissed.value;
@@ -240,13 +242,15 @@ export default component$(() => {
   // Profile uses 'title' field (matches DB column name)
   const profileTitle = profile?.title ?? "";
   const profileSlug = profile?.slug ?? "";
+  const activeProfileId = profile?.id ?? ctx.activeProfileId.value ?? "";
   const stats = analytics.value;
 
-  const planColor = license?.plan === "business"
-    ? "var(--accent)"
-    : license?.plan === "pro"
-      ? "var(--success)"
-      : "var(--text-muted)";
+  const planKey = (license?.plan ?? "starter").trim().toLowerCase();
+  const planBadgeClass = planKey === "business"
+    ? "welcome-plan-badge plan-business"
+    : planKey === "pro"
+      ? "welcome-plan-badge plan-pro"
+      : "welcome-plan-badge plan-starter";
 
   // Check if Tax app is installed (from profile_apps table / context)
   const isTaxInstalled = Boolean(
@@ -287,22 +291,18 @@ export default component$(() => {
   const displayDomain = profileSlug ? `${profileSlug}.${domainSuffix}` : domainSuffix;
   const publicUrl = profileSlug ? `https://${profileSlug}.${domainSuffix}` : `https://${domainSuffix}`;
 
-  const handleCopyUrl = $(async () => {
-    try {
-      await navigator.clipboard.writeText(publicUrl);
-      copiedUrl.value = true;
-      setTimeout(() => {
-        copiedUrl.value = false;
-      }, 2000);
-    } catch { /* noop */ }
-  });
+  const handleCopyUrl = $(() => copyTextWithFeedback(publicUrl, copiedUrl));
+  const handleCopyWelcomeUrl = $(() => copyTextWithFeedback(publicUrl, copiedWelcomeUrl));
+  const handleCopyProfileId = $(() => copyTextWithFeedback(activeProfileId, copiedProfileId));
 
-  const rawTargetVer = updateInfo.value?.latest_version || deploymentStatus.value?.latest_version || "";
+  const rawStoredLatest = deploymentStatus.value?.latest_version === "dev-local" ? "" : (deploymentStatus.value?.latest_version || "");
+  const rawTargetVer = updateInfo.value?.latest_version || rawStoredLatest;
   const targetVer = rawTargetVer.replace(/^v/, "").trim();
   const rawDeployedVer = deploymentStatus.value?.current_version || "";
-  const deployedVer = rawDeployedVer.replace(/^v/, "").trim();
+  const normalizedDeployedVer = rawDeployedVer.replace(/^v/, "").trim();
+  const deployedVer = normalizedDeployedVer === "dev-local" && targetVer ? targetVer : normalizedDeployedVer;
   const isDeployed = Boolean(deploymentStatus.value && deploymentStatus.value.status !== "not_deployed" && (deploymentStatus.value.deploy_url || deploymentStatus.value.current_version));
-  const isDeployBehind = Boolean(isDeployed && (updateInfo.value?.update_available || (deployedVer !== "" && targetVer !== "" && deployedVer !== targetVer)));
+  const isDeployBehind = Boolean(isDeployed && deployedVer !== "" && targetVer !== "" && deployedVer !== targetVer);
 
   return (
     <div class="dashboard-root">
@@ -310,25 +310,54 @@ export default component$(() => {
       {/* Welcome card */}
       <div class="welcome-card-wrap">
         <div class="card welcome-card">
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-              <h1 style="font-size:1.25rem;font-weight:700;color:var(--text-primary);letter-spacing:-0.02em">
+          <div class="welcome-card-info">
+            <div class="welcome-title-row">
+              <h1 class="welcome-title">
                 {org?.name ?? "Your Workspace"}
               </h1>
-              <span class="badge badge-accent" style={`background:${planColor}1a;color:${planColor}`}>
+              <span class={planBadgeClass}>
                 {license?.plan ?? "starter"}
               </span>
+              {activeProfileId && (
+                <button
+                  type="button"
+                  class="welcome-copy-id-btn"
+                  onClick$={handleCopyProfileId}
+                  title={copiedProfileId.value ? `Copied: ${activeProfileId}` : `Copy Profile ID (${activeProfileId})`}
+                  aria-label="Copy profile ID"
+                >
+                  {copiedProfileId.value ? (
+                    <LuCheck style="width:12px;height:12px;color:var(--success)" />
+                  ) : (
+                    <LuCopy style="width:12px;height:12px" />
+                  )}
+                </button>
+              )}
             </div>
             {profile ? (
-              <p class="text-sm text-secondary">
+              <p class="text-sm text-secondary welcome-subtitle">
                 <strong style="color:var(--text-primary)">{profileTitle}</strong>
-                <span style="margin-left:8px;color:var(--text-muted)">— {displayDomain}</span>
+                <span style="color:var(--text-muted)">—</span>
+                <button
+                  type="button"
+                  class="welcome-domain-copy-btn"
+                  onClick$={handleCopyWelcomeUrl}
+                  title={copiedWelcomeUrl.value ? `Copied: ${publicUrl}` : `Copy ${publicUrl}`}
+                  aria-label={`Copy ${publicUrl}`}
+                >
+                  <span>{displayDomain}</span>
+                  {copiedWelcomeUrl.value ? (
+                    <LuCheck style="width:12px;height:12px;color:var(--success);flex-shrink:0" />
+                  ) : (
+                    <LuCopy style="width:11px;height:11px;opacity:0.75;flex-shrink:0" />
+                  )}
+                </button>
                 {hasDbConnected.value === false && (
-                  <span style="margin-left:8px;color:var(--warning, #f59e0b);font-weight:600;">(Database not connected)</span>
+                  <span style="color:var(--warning, #f59e0b);font-weight:600;">(Database not connected)</span>
                 )}
               </p>
             ) : (
-              <p class="text-sm text-secondary">
+              <p class="text-sm text-secondary welcome-subtitle">
                 <span>No profile created yet. Create a profile to start building.</span>
               </p>
             )}
@@ -357,9 +386,13 @@ export default component$(() => {
               </>
             ) : (
               <>
-                <Link href="/dashboard/deploy" class="btn btn-primary">
+                <Link
+                  href="/dashboard/deploy"
+                  class={["btn", isDeployed ? "welcome-deployed-btn" : "btn-primary"]}
+                  title={isDeployed && deployedVer ? `Deployed (${deployedVer})${isDeployBehind && targetVer ? ` · Latest ${targetVer}` : ""}` : undefined}
+                >
                   <LuRocket style="width:14px;height:14px" />
-                  {isDeployBehind && targetVer ? `Redeploy ${targetVer}` : isDeployed ? "Redeploy" : "Deploy"}
+                  {isDeployed ? "Deployed" : "Deploy"}
                 </Link>
                 <Link href="/dashboard/settings/profile" class="btn btn-secondary">
                   Edit profile
@@ -950,6 +983,17 @@ export default component$(() => {
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+async function copyTextWithFeedback(text: string, copiedSig: Signal<boolean>): Promise<void> {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedSig.value = true;
+    setTimeout(() => {
+      copiedSig.value = false;
+    }, 2000);
+  } catch { /* noop */ }
+}
 
 const fmt = (n?: number | null) =>
   n == null ? "—" : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);

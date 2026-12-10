@@ -24,8 +24,9 @@ BusinessKit provides a rich suite of native section blocks ready for immediate a
 - **testimonials**: Client reviews with quote cards and avatars.
 - **sc_footer**: Multi-column footer with copyright and social links.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Native Component Library</h2>
 <p>Each native section is engineered with design system tokens (<code>var(--surface-1)</code>, <code>var(--surface-2)</code>, <code>var(--text-primary)</code>, <code>var(--accent)</code>) to match your brand palette automatically.</p>
 <div data-type="info-card" class="tech-callout tech-callout--info" role="note">
@@ -56,10 +57,11 @@ BusinessKit provides a rich suite of native section blocks ready for immediate a
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">Can I customize colors on native sections?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can I customize colors on native sections?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Yes. Native sections inherit your profile's active theme palette and can be customized via section data parameters.</p>
     </div>
   </div>
 </div>
+```

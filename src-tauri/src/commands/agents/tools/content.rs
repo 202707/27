@@ -1,8 +1,8 @@
 // src-tauri/src/commands/agents/tools/content.rs
-// Content Domain Tools: Multi-hub CMS publishing, collections, and rich TipTap/Docs HTML support.
+// Content Domain Tools: Multi-hub CMS publishing, collections, ordering, and rich TipTap/Docs HTML support.
 //
 // HARD RULE: touches active profile's UserDB only (&TursoConn). Zero Central DB calls.
-// Never performs physical DELETE FROM.
+// Never performs physical DELETE FROM — deletes always soft-archive (`archived = 1`).
 
 use super::ToolCtx;
 use crate::db::turso::TursoConn;
@@ -32,14 +32,10 @@ const CANONICAL_CMS_HUBS: &[CanonicalCmsHub] = &[
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000051", slug: "ai-tools", title: "AI Tools", description: "AI tools and software", category_id: "cat_51" },
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000046", slug: "videos", title: "Videos", description: "Video content and library", category_id: "cat_46" },
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000048", slug: "podcast", title: "Podcast", description: "Podcast episodes and shows", category_id: "cat_48" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000018", slug: "courses", title: "Courses", description: "Educational courses", category_id: "cat_18" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000019", slug: "downloads", title: "Downloads", description: "Digital downloads", category_id: "cat_19" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000008", slug: "events", title: "Events", description: "Upcoming events", category_id: "cat_8" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000024", slug: "webinars", title: "Webinars", description: "Host webinars", category_id: "cat_24" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000025", slug: "services", title: "Services", description: "Offer professional services", category_id: "cat_25" },
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000045", slug: "posts", title: "Posts", description: "Short posts and updates", category_id: "cat_45" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000031", slug: "jobs", title: "Jobs", description: "Jobs Listing for hiring", category_id: "cat_31" },
-    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000001", slug: "links", title: "Links", description: "General links and bookmarks", category_id: "cat_1" },
+    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000052", slug: "changelog", title: "Changelog", description: "Product updates and release notes", category_id: "cat_52" },
+    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000053", slug: "use-cases", title: "Use Cases", description: "Real-world use cases and workflows", category_id: "cat_53" },
+    CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000054", slug: "solutions", title: "Solutions", description: "Industry and role-based solutions", category_id: "cat_54" },
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000034", slug: "forms", title: "Forms", description: "Fill the form", category_id: "cat_34" },
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000027", slug: "listing", title: "Listing", description: "Real estate or item listings", category_id: "cat_27" },
     CanonicalCmsHub { id: "cc55cc55-0001-4000-8000-000000000030", slug: "booking", title: "Booking", description: "Schedule appointments", category_id: "cat_30" },
@@ -94,7 +90,10 @@ pub fn normalize_content_type_alias(raw: &str) -> String {
         "" | "blog" | "post" | "article" | "articles" | "blog-post" | "blog_post" => "blog".to_string(),
         "doc" | "docs" | "documentation" | "help" | "help-center" | "help_center" | "kb" | "knowledge-base" => "docs".to_string(),
         "guide" | "guides" | "tutorial" | "tutorials" | "howto" | "how-to" | "walkthrough" | "playbook" => "guides".to_string(),
-        "note" | "notes" | "til" | "changelog" | "memo" => "notes".to_string(),
+        "note" | "notes" | "til" | "memo" => "notes".to_string(),
+        "changelog" | "changelogs" | "release-notes" => "changelog".to_string(),
+        "use-case" | "use-cases" | "use_cases" | "usecases" => "use-cases".to_string(),
+        "solution" | "solutions" => "solutions".to_string(),
         "n" | "newsletter" | "newsletters" | "digest" | "issue" => "n".to_string(),
         "skill" | "skills" => "skills".to_string(),
         "prompt" | "prompts" => "prompt".to_string(),
@@ -104,14 +103,7 @@ pub fn normalize_content_type_alias(raw: &str) -> String {
         "ai-tool" | "ai-tools" | "aitool" | "aitools" => "ai-tools".to_string(),
         "video" | "videos" => "videos".to_string(),
         "podcast" | "podcasts" | "episode" | "episodes" => "podcast".to_string(),
-        "course" | "courses" => "courses".to_string(),
-        "download" | "downloads" => "downloads".to_string(),
-        "event" | "events" => "events".to_string(),
-        "webinar" | "webinars" => "webinars".to_string(),
-        "service" | "services" => "services".to_string(),
         "short-post" | "short-posts" | "posts" | "micro" => "posts".to_string(),
-        "job" | "jobs" => "jobs".to_string(),
-        "link" | "links" => "links".to_string(),
         "form" | "forms" => "forms".to_string(),
         "listing" | "listings" => "listing".to_string(),
         "booking" | "bookings" => "booking".to_string(),
@@ -265,6 +257,65 @@ pub fn normalize_additional_details(raw: Option<&Value>) -> String {
     }
 
     serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Normalizes `faqs` input (JSON array, object, or stringified JSON) for storage in `content.faqs`.
+fn normalize_faqs_json(raw: Option<&Value>) -> String {
+    match raw {
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                "{}".to_string()
+            } else if serde_json::from_str::<Value>(trimmed).is_ok() {
+                trimmed.to_string()
+            } else {
+                "{}".to_string()
+            }
+        }
+        Some(v @ (Value::Array(_) | Value::Object(_))) => {
+            serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string())
+        }
+        _ => "{}".to_string(),
+    }
+}
+
+/// Look up an existing collection row by ID, slug, or title (optionally scoped to a hub category).
+async fn find_existing_collection(
+    conn: &TursoConn,
+    profile_id: &str,
+    needle: &str,
+    category_id: Option<&str>,
+    cms_slug: Option<&str>,
+) -> Result<ResolvedCollection, String> {
+    let trimmed = needle.trim();
+    if trimmed.is_empty() {
+        return Err("Collection ID, slug, or title cannot be empty".into());
+    }
+    let mut rows = conn
+        .query(
+            "SELECT id, title, slug
+             FROM collections
+             WHERE (profile_id = ?1 OR profile_id IS NULL)
+               AND (id = ?2 OR LOWER(slug) = LOWER(?2) OR LOWER(title) = LOWER(?2))
+               AND (?3 IS NULL OR category_id = ?3 OR LOWER(COALESCE(category_slug, '')) = LOWER(COALESCE(?4, '')))
+             ORDER BY
+               CASE WHEN id = ?2 THEN 0 WHEN LOWER(slug) = LOWER(?2) THEN 1 ELSE 2 END,
+               CASE WHEN profile_id = ?1 THEN 0 ELSE 1 END
+             LIMIT 1",
+            turso_params![profile_id, trimmed, category_id, cms_slug],
+        )
+        .await
+        .map_err(|e| format!("Failed looking up collection '{}': {e}", trimmed))?;
+
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        return Ok(ResolvedCollection {
+            id: row.get(0).unwrap_or_default(),
+            title: row.get(1).unwrap_or_default(),
+            slug: row.get(2).unwrap_or_default(),
+        });
+    }
+
+    Err(format!("Collection '{}' not found for this profile", trimmed))
 }
 
 fn parse_boolish_flag(val: Option<&Value>) -> Option<i64> {
@@ -428,7 +479,7 @@ pub async fn resolve_cms_hub(
     }
 
     Err(format!(
-        "Unknown content_type '{}'. Supported types include: blog, docs, guides, notes, n (newsletter), skills, prompt, compare, alternative, tools, ai-tools, videos, podcast, courses, downloads, events, webinars, services, posts, jobs, links",
+        "Unknown content_type '{}'. Supported types include: blog, docs, guides, notes, n (newsletter), skills, prompt, compare, alternative, tools, ai-tools, videos, podcast, posts, changelog, use-cases, solutions",
         raw
     ))
 }
@@ -480,6 +531,7 @@ async fn ensure_unique_collection_slug(
     profile_id: &str,
     base_slug: &str,
     cms_slug: &str,
+    exclude_id: Option<&str>,
 ) -> Result<String, String> {
     let clean_base = {
         let s = slugify_clean(base_slug);
@@ -496,8 +548,9 @@ async fn ensure_unique_collection_slug(
             .query(
                 "SELECT id FROM collections
                  WHERE (profile_id = ?1 OR profile_id IS NULL) AND slug = ?2
+                   AND (?3 IS NULL OR id != ?3)
                  LIMIT 1",
-                turso_params![profile_id, candidate.clone()],
+                turso_params![profile_id, candidate.clone(), exclude_id],
             )
             .await
             .map_err(|e| format!("Failed checking collection slug uniqueness: {e}"))?;
@@ -583,7 +636,7 @@ async fn resolve_or_create_collection(
     }
 
     let new_id = format!("col_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
-    let unique_slug = ensure_unique_collection_slug(conn, profile_id, trimmed, cms_slug).await?;
+    let unique_slug = ensure_unique_collection_slug(conn, profile_id, trimmed, cms_slug, None).await?;
     let ord = collection_order.unwrap_or(0);
 
     conn.execute(
@@ -677,31 +730,34 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         .and_then(Value::as_i64)
         .unwrap_or(0);
 
-    let excerpt = optional_trimmed_string(&args, &["excerpt"]);
+    let subtitle = optional_trimmed_string(&args, &["subtitle"]);
+    let excerpt = optional_trimmed_string(&args, &["excerpt", "description"]);
     let ai_summary = optional_trimmed_string(&args, &["ai_summary"]);
     let hero_image_url = optional_trimmed_string(&args, &["hero_image_url"]);
     let media_id = optional_trimmed_string(&args, &["media_id"]);
     let cta_button_text = optional_trimmed_string(&args, &["cta_button_text"]);
     let cta_button_url = optional_trimmed_string(&args, &["cta_button_url"]);
     let additional_details = normalize_additional_details(args.get("additional_details"));
+    let faqs = normalize_faqs_json(args.get("faqs").or_else(|| args.get("faq")));
     let seo_title = optional_trimmed_string(&args, &["seo_title"]);
-    let seo_description = optional_trimmed_string(&args, &["seo_description"]);
+    let seo_description = optional_trimmed_string(&args, &["seo_description", "description"]);
     let seo_keywords = optional_trimmed_string(&args, &["seo_keywords"]);
+    let date = optional_trimmed_string(&args, &["date"]);
 
     let collection_id = resolved_col.as_ref().map(|c| c.id.clone());
 
     conn.execute(
         "INSERT INTO content
            (id, cms_id, category_id, collection_id, profile_id, user_id, updated_by, media_id,
-            slug, title, excerpt, content, hero_image_url, cta_button_text, cta_button_url,
+            slug, title, subtitle, excerpt, content, hero_image_url, cta_button_text, cta_button_url,
             additional_details, sections, hide_default_sections, published, hidden, archived,
-            hide_author, ai_summary, seo_title, seo_description, seo_keywords,
+            hide_author, faqs, ai_summary, seo_title, seo_description, seo_keywords, date,
             word_count, reading_time_mins, order_index, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7,
-                 ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                 ?15, '[]', 0, ?16, ?17, 0,
-                 ?18, ?19, ?20, ?21, ?22,
-                 ?23, ?24, ?25, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+                 ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                 ?16, '[]', 0, ?17, ?18, 0,
+                 ?19, ?20, ?21, ?22, ?23, ?24, ?25,
+                 ?26, ?27, ?28, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
         turso_params![
             post_id.clone(),
             hub.cms_id.clone(),
@@ -712,6 +768,7 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             media_id,
             clean_slug.clone(),
             title,
+            subtitle.clone(),
             excerpt,
             body_html,
             hero_image_url,
@@ -721,10 +778,12 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             published,
             hidden,
             hide_author,
+            faqs,
             ai_summary,
             seo_title,
             seo_description,
             seo_keywords,
+            date.clone(),
             word_count,
             reading_time_mins,
             order_index
@@ -740,6 +799,7 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
     );
 
     Ok(json!({
+        "id": post_id,
         "post_id": post_id,
         "cms_id": hub.cms_id,
         "cms_slug": hub.slug,
@@ -748,27 +808,37 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         "collection_title": resolved_col.as_ref().map(|c| c.title.clone()),
         "collection_slug": resolved_col.as_ref().map(|c| c.slug.clone()),
         "title": title,
+        "subtitle": subtitle,
         "slug": clean_slug,
         "status": if published == 1 { "published" } else { "draft" },
         "order_index": order_index,
+        "date": date,
         "word_count": word_count,
         "reading_time_mins": reading_time_mins,
         "public_url_hint": public_url_hint
     }))
 }
 
-/// List content items for the active profile, along with available collections and CMS hubs.
+/// List content items for the active profile with pagination, filters, collections, and CMS hubs.
 pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let conn = ctx.user_db;
     let profile_id = &ctx.profile_id;
 
     let filter_type = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "type", "hub"]);
+    let filter_col_arg = optional_trimmed_string(&args, &["collection", "collection_id", "collection_slug"]);
+    let search_arg = optional_trimmed_string(&args, &["search", "query", "q"]);
     let published_only = parse_boolish_flag(args.get("published_only")).unwrap_or(0) == 1;
+    let include_archived = parse_boolish_flag(args.get("include_archived")).unwrap_or(0) == 1;
     let limit = args
         .get("limit")
         .and_then(Value::as_i64)
-        .unwrap_or(30)
-        .clamp(1, 100);
+        .unwrap_or(50)
+        .clamp(1, 500);
+    let offset = args
+        .get("offset")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .max(0);
 
     let resolved_hub = if let Some(ref ft) = filter_type {
         Some(resolve_cms_hub(conn, profile_id, Some(ft)).await?)
@@ -781,26 +851,78 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
         None => (None, None),
     };
 
+    let resolved_col_id = if let Some(ref c_arg) = filter_col_arg {
+        let col = find_existing_collection(
+            conn,
+            profile_id,
+            c_arg,
+            filter_cat_id.as_deref(),
+            resolved_hub.as_ref().map(|h| h.slug.as_str()),
+        )
+        .await?;
+        Some(col.id)
+    } else {
+        None
+    };
+
+    let search_like = search_arg.as_ref().map(|s| format!("%{}%", s.to_lowercase()));
+    let pub_flag = if published_only { 1i64 } else { 0i64 };
+    let arch_flag = if include_archived { 1i64 } else { 0i64 };
+
+    let mut count_rows = conn
+        .query(
+            "SELECT COUNT(*)
+             FROM content a
+             WHERE a.profile_id = ?1
+               AND (?2 = 1 OR COALESCE(a.archived, 0) = 0)
+               AND (?3 IS NULL OR a.cms_id = ?3 OR a.category_id = ?4)
+               AND (?5 = 0 OR a.published = 1)
+               AND (?6 IS NULL OR a.collection_id = ?6)
+               AND (?7 IS NULL OR LOWER(a.title) LIKE ?7 OR LOWER(a.slug) LIKE ?7 OR LOWER(COALESCE(a.excerpt, '')) LIKE ?7 OR LOWER(COALESCE(a.seo_description, '')) LIKE ?7)",
+            turso_params![
+                profile_id,
+                arch_flag,
+                filter_cms_id.clone(),
+                filter_cat_id.clone(),
+                pub_flag,
+                resolved_col_id.clone(),
+                search_like.clone()
+            ],
+        )
+        .await
+        .map_err(|e| format!("Failed counting content: {e}"))?;
+    let total: i64 = match count_rows.next().await.map_err(|e| e.to_string())? {
+        Some(r) => r.get(0).unwrap_or(0),
+        None => 0,
+    };
+
     let mut rows = conn
         .query(
-            "SELECT a.id, a.title, a.slug, a.excerpt, a.published, a.hidden, a.word_count,
-                    a.reading_time_mins, a.cms_id, a.category_id, a.collection_id, a.updated_at,
-                    h.slug, c.title, c.slug, COALESCE(a.order_index, 0)
+            "SELECT a.id, a.title, a.slug, a.subtitle, a.excerpt, a.seo_title, a.seo_description,
+                    a.ai_summary, a.published, a.hidden, COALESCE(a.archived, 0), a.word_count,
+                    a.reading_time_mins, a.cms_id, a.category_id, a.collection_id, a.date,
+                    a.created_at, a.updated_at, h.slug, c.title, c.slug, COALESCE(a.order_index, 0)
              FROM content a
              LEFT JOIN cms h ON h.id = a.cms_id
              LEFT JOIN collections c ON c.id = a.collection_id
              WHERE a.profile_id = ?1
-               AND COALESCE(a.archived, 0) = 0
-               AND (?2 IS NULL OR a.cms_id = ?2 OR a.category_id = ?3)
-               AND (?4 = 0 OR a.published = 1)
+               AND (?2 = 1 OR COALESCE(a.archived, 0) = 0)
+               AND (?3 IS NULL OR a.cms_id = ?3 OR a.category_id = ?4)
+               AND (?5 = 0 OR a.published = 1)
+               AND (?6 IS NULL OR a.collection_id = ?6)
+               AND (?7 IS NULL OR LOWER(a.title) LIKE ?7 OR LOWER(a.slug) LIKE ?7 OR LOWER(COALESCE(a.excerpt, '')) LIKE ?7 OR LOWER(COALESCE(a.seo_description, '')) LIKE ?7)
              ORDER BY COALESCE(a.order_index, 0) ASC, a.created_at ASC, a.title ASC
-             LIMIT ?5",
+             LIMIT ?8 OFFSET ?9",
             turso_params![
                 profile_id,
+                arch_flag,
                 filter_cms_id,
                 filter_cat_id.clone(),
-                if published_only { 1i64 } else { 0i64 },
-                limit
+                pub_flag,
+                resolved_col_id,
+                search_like,
+                limit,
+                offset
             ],
         )
         .await
@@ -811,37 +933,59 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
         let id: String = row.get(0).unwrap_or_default();
         let title: String = row.get(1).unwrap_or_default();
         let slug: String = row.get(2).unwrap_or_default();
-        let excerpt: Option<String> = row.get(3).unwrap_or(None);
-        let published: i64 = row.get(4).unwrap_or(0);
-        let hidden: i64 = row.get(5).unwrap_or(0);
-        let word_count: Option<i64> = row.get(6).unwrap_or(None);
-        let reading_time_mins: Option<i64> = row.get(7).unwrap_or(None);
-        let cms_id: Option<String> = row.get(8).unwrap_or(None);
-        let category_id: Option<String> = row.get(9).unwrap_or(None);
-        let collection_id: Option<String> = row.get(10).unwrap_or(None);
-        let updated_at: String = row.get(11).unwrap_or_default();
-        let cms_slug: Option<String> = row.get(12).unwrap_or(None);
-        let collection_title: Option<String> = row.get(13).unwrap_or(None);
-        let collection_slug: Option<String> = row.get(14).unwrap_or(None);
-        let order_index: i64 = row.get(15).unwrap_or(0);
+        let subtitle: Option<String> = row.get(3).unwrap_or(None);
+        let excerpt: Option<String> = row.get(4).unwrap_or(None);
+        let seo_title: Option<String> = row.get(5).unwrap_or(None);
+        let seo_description: Option<String> = row.get(6).unwrap_or(None);
+        let ai_summary: Option<String> = row.get(7).unwrap_or(None);
+        let published: i64 = row.get(8).unwrap_or(0);
+        let hidden: i64 = row.get(9).unwrap_or(0);
+        let archived: i64 = row.get(10).unwrap_or(0);
+        let word_count: Option<i64> = row.get(11).unwrap_or(None);
+        let reading_time_mins: Option<i64> = row.get(12).unwrap_or(None);
+        let cms_id: Option<String> = row.get(13).unwrap_or(None);
+        let category_id: Option<String> = row.get(14).unwrap_or(None);
+        let collection_id: Option<String> = row.get(15).unwrap_or(None);
+        let date: Option<String> = row.get(16).unwrap_or(None);
+        let created_at: String = row.get(17).unwrap_or_default();
+        let updated_at: String = row.get(18).unwrap_or_default();
+        let cms_slug: Option<String> = row.get(19).unwrap_or(None);
+        let collection_title: Option<String> = row.get(20).unwrap_or(None);
+        let collection_slug: Option<String> = row.get(21).unwrap_or(None);
+        let order_index: i64 = row.get(22).unwrap_or(0);
+
+        let description = seo_description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| excerpt.clone());
 
         let effective_hub_slug = cms_slug.clone().unwrap_or_else(|| "blog".to_string());
         items.push(json!({
             "id": id,
             "title": title,
             "slug": slug,
+            "subtitle": subtitle,
+            "description": description,
+            "excerpt": excerpt,
+            "seo_title": seo_title,
+            "seo_description": seo_description,
+            "ai_summary": ai_summary,
             "cms_slug": cms_slug,
             "cms_id": cms_id,
             "category_id": category_id,
             "collection_id": collection_id,
             "collection_title": collection_title,
             "collection_slug": collection_slug,
-            "excerpt": excerpt,
             "status": if published == 1 { "published" } else { "draft" },
+            "archived": archived == 1,
             "order_index": order_index,
             "hidden": hidden == 1,
             "word_count": word_count,
             "reading_time_mins": reading_time_mins,
+            "date": date,
+            "created_at": created_at,
             "updated_at": updated_at,
             "public_url_hint": build_public_url_hint(&effective_hub_slug, &slug, collection_slug.as_deref())
         }));
@@ -856,7 +1000,7 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
                AND COALESCE(is_active, 1) = 1
                AND (?2 IS NULL OR category_id = ?2 OR LOWER(COALESCE(category_slug, '')) = LOWER(?3))
              ORDER BY COALESCE(order_index, sort_order, 0) ASC, title ASC
-             LIMIT 100",
+             LIMIT 500",
             turso_params![
                 profile_id,
                 filter_cat_id,
@@ -876,18 +1020,28 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
             "category_slug": row.get::<Option<String>>(4).unwrap_or(None),
             "parent_id": row.get::<Option<String>>(5).unwrap_or(None),
             "order_index": row.get::<i64>(6).unwrap_or(0),
+            "sort_order": row.get::<i64>(6).unwrap_or(0),
         }));
     }
 
+    let returned = items.len() as i64;
+    let has_more = offset + returned < total;
+    let next_offset = if has_more { Some(offset + returned) } else { None };
+
     Ok(json!({
+        "total": total,
         "count": items.len(),
+        "limit": limit,
+        "offset": offset,
+        "has_more": has_more,
+        "next_offset": next_offset,
         "filtered_content_type": resolved_hub.as_ref().map(|h| h.slug.clone()),
         "items": items,
         "collections": collections,
         "supported_content_types": [
             "blog", "docs", "guides", "notes", "n", "compare", "alternative",
-            "prompt", "skills", "tools", "ai-tools", "videos", "podcast",
-            "courses", "downloads", "events", "webinars", "services", "posts"
+            "prompt", "skills", "tools", "ai-tools", "videos", "podcast", "posts",
+            "changelog", "use-cases", "solutions"
         ]
     }))
 }
@@ -897,6 +1051,7 @@ async fn find_content_row_id_and_hub(
     profile_id: &str,
     target: &str,
     content_type_hint: Option<&str>,
+    include_archived: bool,
 ) -> Result<(String, String, String, Option<String>), String> {
     let hint_hub = if let Some(ct) = content_type_hint.filter(|s| !s.trim().is_empty()) {
         Some(resolve_cms_hub(conn, profile_id, Some(ct)).await?)
@@ -915,12 +1070,12 @@ async fn find_content_row_id_and_hub(
              FROM content a
              LEFT JOIN cms h ON h.id = a.cms_id
              WHERE a.profile_id = ?1
-               AND COALESCE(a.archived, 0) = 0
+               AND (?5 = 1 OR COALESCE(a.archived, 0) = 0)
                AND (a.id = ?2 OR LOWER(a.slug) = LOWER(?2))
                AND (?3 IS NULL OR a.cms_id = ?3 OR a.category_id = ?4)
              ORDER BY CASE WHEN a.id = ?2 THEN 0 ELSE 1 END, a.updated_at DESC
              LIMIT 1",
-            turso_params![profile_id, target, hint_cms_id, hint_cat_id],
+            turso_params![profile_id, target, hint_cms_id, hint_cat_id, if include_archived { 1i64 } else { 0i64 }],
         )
         .await
         .map_err(|e| format!("Failed looking up content '{}': {e}", target))?;
@@ -942,17 +1097,18 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
         .ok_or("Missing required field: content_id_or_slug")?;
 
     let content_type_hint = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "type"]);
+    let include_archived = parse_boolish_flag(args.get("include_archived")).unwrap_or(0) == 1;
     let (resolved_id, _, _, _) =
-        find_content_row_id_and_hub(ctx.user_db, &ctx.profile_id, &target, content_type_hint.as_deref()).await?;
+        find_content_row_id_and_hub(ctx.user_db, &ctx.profile_id, &target, content_type_hint.as_deref(), include_archived).await?;
 
     let mut rows = ctx
         .user_db
         .query(
-            "SELECT a.id, a.cms_id, a.category_id, a.collection_id, a.slug, a.title,
+            "SELECT a.id, a.cms_id, a.category_id, a.collection_id, a.slug, a.title, a.subtitle,
                     a.excerpt, a.content, a.hero_image_url, a.media_id,
-                    a.cta_button_text, a.cta_button_url, a.additional_details,
-                    a.ai_summary, a.seo_title, a.seo_description, a.seo_keywords,
-                    a.published, a.hidden, a.hide_author, a.word_count, a.reading_time_mins,
+                    a.cta_button_text, a.cta_button_url, a.additional_details, a.faqs,
+                    a.ai_summary, a.seo_title, a.seo_description, a.seo_keywords, a.date,
+                    a.published, a.hidden, COALESCE(a.archived, 0), a.hide_author, a.word_count, a.reading_time_mins,
                     a.created_at, a.updated_at, h.slug, c.title, c.slug, COALESCE(a.order_index, 0)
              FROM content a
              LEFT JOIN cms h ON h.id = a.cms_id
@@ -976,30 +1132,41 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
     let collection_id: Option<String> = row.get(3).unwrap_or(None);
     let slug: String = row.get(4).unwrap_or_default();
     let title: String = row.get(5).unwrap_or_default();
-    let excerpt: Option<String> = row.get(6).unwrap_or(None);
-    let content_html: Option<String> = row.get(7).unwrap_or(None);
-    let hero_image_url: Option<String> = row.get(8).unwrap_or(None);
-    let media_id: Option<String> = row.get(9).unwrap_or(None);
-    let cta_button_text: Option<String> = row.get(10).unwrap_or(None);
-    let cta_button_url: Option<String> = row.get(11).unwrap_or(None);
-    let additional_details_raw: String = row.get(12).unwrap_or_else(|_| "[]".to_string());
-    let ai_summary: Option<String> = row.get(13).unwrap_or(None);
-    let seo_title: Option<String> = row.get(14).unwrap_or(None);
-    let seo_description: Option<String> = row.get(15).unwrap_or(None);
-    let seo_keywords: Option<String> = row.get(16).unwrap_or(None);
-    let published: i64 = row.get(17).unwrap_or(0);
-    let hidden: i64 = row.get(18).unwrap_or(0);
-    let hide_author: i64 = row.get(19).unwrap_or(0);
-    let word_count: Option<i64> = row.get(20).unwrap_or(None);
-    let reading_time_mins: Option<i64> = row.get(21).unwrap_or(None);
-    let created_at: String = row.get(22).unwrap_or_default();
-    let updated_at: String = row.get(23).unwrap_or_default();
-    let cms_slug: Option<String> = row.get(24).unwrap_or(None);
-    let collection_title: Option<String> = row.get(25).unwrap_or(None);
-    let collection_slug: Option<String> = row.get(26).unwrap_or(None);
-    let order_index: i64 = row.get(27).unwrap_or(0);
+    let subtitle: Option<String> = row.get(6).unwrap_or(None);
+    let excerpt: Option<String> = row.get(7).unwrap_or(None);
+    let content_html: Option<String> = row.get(8).unwrap_or(None);
+    let hero_image_url: Option<String> = row.get(9).unwrap_or(None);
+    let media_id: Option<String> = row.get(10).unwrap_or(None);
+    let cta_button_text: Option<String> = row.get(11).unwrap_or(None);
+    let cta_button_url: Option<String> = row.get(12).unwrap_or(None);
+    let additional_details_raw: String = row.get(13).unwrap_or_else(|_| "[]".to_string());
+    let faqs_raw: String = row.get(14).unwrap_or_else(|_| "{}".to_string());
+    let ai_summary: Option<String> = row.get(15).unwrap_or(None);
+    let seo_title: Option<String> = row.get(16).unwrap_or(None);
+    let seo_description: Option<String> = row.get(17).unwrap_or(None);
+    let seo_keywords: Option<String> = row.get(18).unwrap_or(None);
+    let date: Option<String> = row.get(19).unwrap_or(None);
+    let published: i64 = row.get(20).unwrap_or(0);
+    let hidden: i64 = row.get(21).unwrap_or(0);
+    let archived: i64 = row.get(22).unwrap_or(0);
+    let hide_author: i64 = row.get(23).unwrap_or(0);
+    let word_count: Option<i64> = row.get(24).unwrap_or(None);
+    let reading_time_mins: Option<i64> = row.get(25).unwrap_or(None);
+    let created_at: String = row.get(26).unwrap_or_default();
+    let updated_at: String = row.get(27).unwrap_or_default();
+    let cms_slug: Option<String> = row.get(28).unwrap_or(None);
+    let collection_title: Option<String> = row.get(29).unwrap_or(None);
+    let collection_slug: Option<String> = row.get(30).unwrap_or(None);
+    let order_index: i64 = row.get(31).unwrap_or(0);
 
     let additional_details: Value = serde_json::from_str(&additional_details_raw).unwrap_or_else(|_| json!([]));
+    let faqs: Value = serde_json::from_str(&faqs_raw).unwrap_or_else(|_| json!({}));
+    let description = seo_description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| excerpt.clone());
     let eff_hub_slug = cms_slug.clone().unwrap_or_else(|| "blog".to_string());
 
     Ok(json!({
@@ -1012,6 +1179,8 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
         "collection_slug": collection_slug,
         "slug": slug,
         "title": title,
+        "subtitle": subtitle,
+        "description": description,
         "excerpt": excerpt,
         "content": content_html,
         "hero_image_url": hero_image_url,
@@ -1019,12 +1188,15 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
         "cta_button_text": cta_button_text,
         "cta_button_url": cta_button_url,
         "additional_details": additional_details,
+        "faqs": faqs,
         "ai_summary": ai_summary,
         "seo_title": seo_title,
         "seo_description": seo_description,
         "seo_keywords": seo_keywords,
+        "date": date,
         "status": if published == 1 { "published" } else { "draft" },
         "published": published == 1,
+        "archived": archived == 1,
         "order_index": order_index,
         "hidden": hidden == 1,
         "hide_author": hide_author == 1,
@@ -1036,14 +1208,16 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
     }))
 }
 
-/// Update an existing content entry's HTML body, title, slug, collection, hub, status, or metadata.
+/// Update an existing content entry's HTML body, title, slug, collection, hub, status, ordering, or metadata.
 pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let target = optional_trimmed_string(&args, &["content_id_or_slug", "id", "slug", "post_id"])
         .ok_or("Missing required field: content_id_or_slug")?;
 
     let lookup_hint = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "type"]);
+    let allow_archived_lookup = args.get("archived").is_some()
+        || parse_boolish_flag(args.get("include_archived")).unwrap_or(0) == 1;
     let (existing_id, existing_cat_id, existing_hub_slug, _) =
-        find_content_row_id_and_hub(ctx.user_db, &ctx.profile_id, &target, lookup_hint.as_deref()).await?;
+        find_content_row_id_and_hub(ctx.user_db, &ctx.profile_id, &target, lookup_hint.as_deref(), allow_archived_lookup).await?;
 
     let conn = ctx.user_db;
     let profile_id = &ctx.profile_id;
@@ -1077,6 +1251,7 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
         });
 
     let new_title = optional_trimmed_string(&args, &["title"]);
+    let new_subtitle = optional_trimmed_string(&args, &["subtitle"]);
     let new_slug = match optional_trimmed_string(&args, &["slug"]) {
         Some(s) => Some(ensure_unique_content_slug(conn, profile_id, &eff_cat_id, &s, Some(&existing_id)).await?),
         None => None,
@@ -1123,8 +1298,9 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
         .or_else(|| parse_boolish_flag(args.get("status")));
     let new_hidden = parse_boolish_flag(args.get("hidden"));
     let new_hide_author = parse_boolish_flag(args.get("hide_author"));
+    let new_archived = parse_boolish_flag(args.get("archived"));
 
-    let new_excerpt = optional_trimmed_string(&args, &["excerpt"]);
+    let new_excerpt = optional_trimmed_string(&args, &["excerpt", "description"]);
     let new_ai_summary = optional_trimmed_string(&args, &["ai_summary"]);
     let new_hero = optional_trimmed_string(&args, &["hero_image_url"]);
     let new_media = optional_trimmed_string(&args, &["media_id"]);
@@ -1133,9 +1309,14 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
     let new_details = args
         .get("additional_details")
         .map(|v| normalize_additional_details(Some(v)));
+    let new_faqs = args
+        .get("faqs")
+        .or_else(|| args.get("faq"))
+        .map(|v| normalize_faqs_json(Some(v)));
     let new_seo_title = optional_trimmed_string(&args, &["seo_title"]);
-    let new_seo_desc = optional_trimmed_string(&args, &["seo_description"]);
+    let new_seo_desc = optional_trimmed_string(&args, &["seo_description", "description"]);
     let new_seo_kw = optional_trimmed_string(&args, &["seo_keywords"]);
+    let new_date = optional_trimmed_string(&args, &["date"]);
 
     conn.execute(
         "UPDATE content SET
@@ -1144,32 +1325,38 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
            category_id        = COALESCE(?3, category_id),
            collection_id      = COALESCE(?4, collection_id),
            title              = COALESCE(?5, title),
-           slug               = COALESCE(?6, slug),
-           content            = COALESCE(?7, content),
-           word_count         = COALESCE(?8, word_count),
-           reading_time_mins  = COALESCE(?9, reading_time_mins),
-           excerpt            = COALESCE(?10, excerpt),
-           ai_summary         = COALESCE(?11, ai_summary),
-           hero_image_url     = COALESCE(?12, hero_image_url),
-           media_id           = COALESCE(?13, media_id),
-           cta_button_text    = COALESCE(?14, cta_button_text),
-           cta_button_url     = COALESCE(?15, cta_button_url),
-           additional_details = COALESCE(?16, additional_details),
-           seo_title          = COALESCE(?17, seo_title),
-           seo_description    = COALESCE(?18, seo_description),
-           seo_keywords       = COALESCE(?19, seo_keywords),
-           published          = COALESCE(?20, published),
-           hidden             = COALESCE(?21, hidden),
-           hide_author        = COALESCE(?22, hide_author),
-           order_index        = COALESCE(?23, order_index),
+           subtitle           = COALESCE(?6, subtitle),
+           slug               = COALESCE(?7, slug),
+           content            = COALESCE(?8, content),
+           word_count         = COALESCE(?9, word_count),
+           reading_time_mins  = COALESCE(?10, reading_time_mins),
+           excerpt            = COALESCE(?11, excerpt),
+           ai_summary         = COALESCE(?12, ai_summary),
+           hero_image_url     = COALESCE(?13, hero_image_url),
+           media_id           = COALESCE(?14, media_id),
+           cta_button_text    = COALESCE(?15, cta_button_text),
+           cta_button_url     = COALESCE(?16, cta_button_url),
+           additional_details = COALESCE(?17, additional_details),
+           faqs               = COALESCE(?18, faqs),
+           seo_title          = COALESCE(?19, seo_title),
+           seo_description    = COALESCE(?20, seo_description),
+           seo_keywords       = COALESCE(?21, seo_keywords),
+           date               = COALESCE(?22, date),
+           published          = COALESCE(?23, published),
+           hidden             = COALESCE(?24, hidden),
+           hide_author        = COALESCE(?25, hide_author),
+           archived           = COALESCE(?26, archived),
+           archived_at        = CASE WHEN ?26 = 1 THEN strftime('%s','now') WHEN ?26 = 0 THEN NULL ELSE archived_at END,
+           order_index        = COALESCE(?27, order_index),
            updated_at         = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-         WHERE id = ?24 AND profile_id = ?25",
+         WHERE id = ?28 AND profile_id = ?29",
         turso_params![
             ctx.agent_user_id.clone(),
             target_hub.as_ref().map(|h| h.cms_id.clone()),
             target_hub.as_ref().map(|h| h.category_id.clone()),
             new_col.as_ref().map(|c| c.id.clone()),
             new_title,
+            new_subtitle,
             new_slug,
             new_body_html,
             new_word_count,
@@ -1181,12 +1368,15 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
             new_cta_text,
             new_cta_url,
             new_details,
+            new_faqs,
             new_seo_title,
             new_seo_desc,
             new_seo_kw,
+            new_date,
             new_published,
             new_hidden,
             new_hide_author,
+            new_archived,
             new_order_index,
             existing_id.clone(),
             profile_id
@@ -1195,18 +1385,630 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
     .await
     .map_err(|e| format!("Failed updating content entry: {e}"))?;
 
-    let updated = content_get(json!({ "content_id_or_slug": existing_id }), ctx).await?;
+    let updated = content_get(
+        json!({ "content_id_or_slug": existing_id, "include_archived": true }),
+        ctx,
+    )
+    .await?;
     Ok(json!({
         "updated": true,
+        "id": updated.get("id"),
         "post_id": updated.get("id"),
         "cms_slug": updated.get("cms_slug"),
+        "collection_id": updated.get("collection_id"),
         "collection_title": updated.get("collection_title"),
         "title": updated.get("title"),
+        "subtitle": updated.get("subtitle"),
         "slug": updated.get("slug"),
         "status": updated.get("status"),
+        "archived": updated.get("archived"),
+        "order_index": updated.get("order_index"),
         "word_count": updated.get("word_count"),
         "reading_time_mins": updated.get("reading_time_mins"),
         "public_url_hint": updated.get("public_url_hint")
+    }))
+}
+
+/// Soft-archive one or more content entries (`archived = 1`, `published = 0`) scoped to the active profile.
+/// Never performs physical DELETE FROM so user content created or edited by agents stays safely recoverable.
+pub async fn content_delete(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+    let lookup_hint = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "type"]);
+
+    let mut targets: Vec<String> = Vec::new();
+    if let Some(single) = optional_trimmed_string(&args, &["content_id_or_slug", "id", "slug", "post_id"]) {
+        targets.push(single);
+    }
+    if let Some(arr) = args.get("content_ids").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if !targets.iter().any(|existing| existing == s) {
+                    targets.push(s.to_string());
+                }
+            }
+        }
+    }
+    if targets.is_empty() {
+        return Err("Missing required field: content_id_or_slug or content_ids".into());
+    }
+
+    let mut archived_ids: Vec<String> = Vec::with_capacity(targets.len());
+    for target in targets {
+        let (resolved_id, _, _, _) =
+            find_content_row_id_and_hub(conn, profile_id, &target, lookup_hint.as_deref(), true).await?;
+
+        conn.execute(
+            "UPDATE content
+             SET archived = 1,
+                 published = 0,
+                 archived_at = COALESCE(archived_at, strftime('%s','now')),
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+                 updated_by = ?1
+             WHERE id = ?2 AND profile_id = ?3",
+            turso_params![ctx.agent_user_id.clone(), resolved_id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| format!("Failed archiving content '{}': {e}", resolved_id))?;
+
+        archived_ids.push(resolved_id);
+    }
+
+    Ok(json!({
+        "deleted": true,
+        "archived": true,
+        "count": archived_ids.len(),
+        "ids": archived_ids
+    }))
+}
+
+/// Bulk-reorder content entries (and optionally move them between collections).
+pub async fn content_reorder(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+    let lookup_hint = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "type"]);
+
+    let items = args
+        .get("items")
+        .or_else(|| args.get("orders"))
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .ok_or("Missing required non-empty array: items")?;
+
+    let mut updated = Vec::with_capacity(items.len());
+    for entry in items {
+        let target = entry
+            .get("content_id_or_slug")
+            .or_else(|| entry.get("id"))
+            .or_else(|| entry.get("slug"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or("Each reorder item must include content_id_or_slug, id, or slug")?;
+
+        let order_index = entry
+            .get("order_index")
+            .or_else(|| entry.get("order"))
+            .and_then(Value::as_i64)
+            .ok_or_else(|| format!("Missing integer order_index for '{}'", target))?;
+
+        let (resolved_id, cat_id, hub_slug, _) =
+            find_content_row_id_and_hub(conn, profile_id, target, lookup_hint.as_deref(), true).await?;
+
+        let next_col_id = if let Some(col_arg) = entry
+            .get("collection")
+            .or_else(|| entry.get("collection_id"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let col = find_existing_collection(
+                conn,
+                profile_id,
+                col_arg,
+                if cat_id.is_empty() { None } else { Some(cat_id.as_str()) },
+                if hub_slug.is_empty() { None } else { Some(hub_slug.as_str()) },
+            )
+            .await?;
+            Some(col.id)
+        } else {
+            None
+        };
+
+        conn.execute(
+            "UPDATE content
+             SET order_index = ?1,
+                 collection_id = COALESCE(?2, collection_id),
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'),
+                 updated_by = ?3
+             WHERE id = ?4 AND profile_id = ?5",
+            turso_params![order_index, next_col_id.clone(), ctx.agent_user_id.clone(), resolved_id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| format!("Failed reordering '{}': {e}", resolved_id))?;
+
+        updated.push(json!({
+            "id": resolved_id,
+            "order_index": order_index,
+            "collection_id": next_col_id
+        }));
+    }
+
+    Ok(json!({
+        "reordered": true,
+        "updated_count": updated.len(),
+        "items": updated
+    }))
+}
+
+/// List all collections for the active profile with hierarchy, order_index, and item counts.
+pub async fn collection_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+
+    let filter_type = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "type", "hub"]);
+    let parent_filter = optional_trimmed_string(&args, &["parent_id", "parent"]);
+    let include_archived = parse_boolish_flag(args.get("include_archived")).unwrap_or(0) == 1;
+    let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(200).clamp(1, 500);
+    let offset = args.get("offset").and_then(Value::as_i64).unwrap_or(0).max(0);
+
+    let resolved_hub = if let Some(ref ft) = filter_type {
+        Some(resolve_cms_hub(conn, profile_id, Some(ft)).await?)
+    } else {
+        None
+    };
+
+    let resolved_parent_id = if let Some(ref pf) = parent_filter {
+        let p = find_existing_collection(
+            conn,
+            profile_id,
+            pf,
+            resolved_hub.as_ref().map(|h| h.category_id.as_str()),
+            resolved_hub.as_ref().map(|h| h.slug.as_str()),
+        )
+        .await?;
+        Some(p.id)
+    } else {
+        None
+    };
+
+    let mut rows = conn
+        .query(
+            "SELECT c.id, c.profile_id, c.parent_id, c.title, c.slug, c.description, c.icon,
+                    c.category_id, c.category_slug, COALESCE(c.order_index, c.sort_order, 0) AS ord,
+                    c.sort_order, COALESCE(c.archived, 0),
+                    (SELECT COUNT(*) FROM content a WHERE a.collection_id = c.id AND a.profile_id = ?1 AND COALESCE(a.archived, 0) = 0) AS item_count
+             FROM collections c
+             WHERE (c.profile_id = ?1 OR c.profile_id IS NULL)
+               AND (?2 = 1 OR COALESCE(c.archived, 0) = 0)
+               AND (?3 IS NULL OR c.category_id = ?3 OR LOWER(COALESCE(c.category_slug, '')) = LOWER(?4))
+               AND (?5 IS NULL OR c.parent_id = ?5)
+             ORDER BY COALESCE(c.parent_id, '') ASC, ord ASC, c.title ASC
+             LIMIT ?6 OFFSET ?7",
+            turso_params![
+                profile_id,
+                if include_archived { 1i64 } else { 0i64 },
+                resolved_hub.as_ref().map(|h| h.category_id.clone()),
+                resolved_hub.as_ref().map(|h| h.slug.clone()),
+                resolved_parent_id,
+                limit,
+                offset
+            ],
+        )
+        .await
+        .map_err(|e| format!("Failed listing collections: {e}"))?;
+
+    let mut collections = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        collections.push(json!({
+            "id": row.get::<String>(0).unwrap_or_default(),
+            "profile_id": row.get::<Option<String>>(1).unwrap_or(None),
+            "parent_id": row.get::<Option<String>>(2).unwrap_or(None),
+            "title": row.get::<String>(3).unwrap_or_default(),
+            "slug": row.get::<String>(4).unwrap_or_default(),
+            "description": row.get::<Option<String>>(5).unwrap_or(None),
+            "icon": row.get::<Option<String>>(6).unwrap_or(None),
+            "category_id": row.get::<Option<String>>(7).unwrap_or(None),
+            "category_slug": row.get::<Option<String>>(8).unwrap_or(None),
+            "order_index": row.get::<i64>(9).unwrap_or(0),
+            "sort_order": row.get::<i64>(10).unwrap_or(0),
+            "archived": row.get::<i64>(11).unwrap_or(0) == 1,
+            "item_count": row.get::<i64>(12).unwrap_or(0),
+        }));
+    }
+
+    Ok(json!({
+        "count": collections.len(),
+        "filtered_content_type": resolved_hub.as_ref().map(|h| h.slug.clone()),
+        "collections": collections
+    }))
+}
+
+/// Create a new collection (or subcollection) for a CMS hub with explicit `order_index`.
+pub async fn collection_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let title = optional_trimmed_string(&args, &["title", "name"])
+        .ok_or("Missing required field: title")?;
+
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+    let requested_type = optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "category_id", "type", "hub"])
+        .unwrap_or_else(|| "docs".to_string());
+    let hub = resolve_cms_hub(conn, profile_id, Some(&requested_type)).await?;
+
+    let parent_id = if let Some(p_arg) = optional_trimmed_string(&args, &["parent_id", "parent", "collection_parent"]) {
+        let p = find_existing_collection(conn, profile_id, &p_arg, Some(&hub.category_id), Some(&hub.slug)).await?;
+        Some(p.id)
+    } else {
+        None
+    };
+
+    let requested_slug = optional_trimmed_string(&args, &["slug"]).unwrap_or_else(|| title.clone());
+    let unique_slug = ensure_unique_collection_slug(conn, profile_id, &requested_slug, &hub.slug, None).await?;
+    let description = optional_trimmed_string(&args, &["description"]);
+    let icon = optional_trimmed_string(&args, &["icon"]);
+    let order_index = args.get("order_index").or_else(|| args.get("order")).or_else(|| args.get("sort_order")).and_then(Value::as_i64).unwrap_or(0);
+    let col_id = format!("col_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+
+    conn.execute(
+        "INSERT INTO collections
+           (id, profile_id, parent_id, title, slug, description, icon, sort_order, order_index,
+            category_id, category_slug, is_active, archived, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, 1, 0, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+        turso_params![
+            col_id.clone(),
+            profile_id,
+            parent_id.clone(),
+            title.clone(),
+            unique_slug.clone(),
+            description.clone(),
+            icon.clone(),
+            order_index,
+            hub.category_id.clone(),
+            hub.slug.clone()
+        ],
+    )
+    .await
+    .map_err(|e| format!("Failed creating collection '{}': {e}", title))?;
+
+    Ok(json!({
+        "created": true,
+        "id": col_id,
+        "parent_id": parent_id,
+        "title": title,
+        "slug": unique_slug,
+        "description": description,
+        "icon": icon,
+        "category_id": hub.category_id,
+        "category_slug": hub.slug,
+        "order_index": order_index,
+        "sort_order": order_index
+    }))
+}
+
+/// Update an existing collection's title, slug, parent_id, order_index, description, icon, or archive flag.
+pub async fn collection_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let target = optional_trimmed_string(&args, &["collection_id_or_slug", "id", "slug", "collection"])
+        .ok_or("Missing required field: collection_id_or_slug")?;
+
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+    let hint_hub = match optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "category_id", "type"]) {
+        Some(ref ct) => Some(resolve_cms_hub(conn, profile_id, Some(ct)).await?),
+        None => None,
+    };
+
+    let existing = find_existing_collection(
+        conn,
+        profile_id,
+        &target,
+        hint_hub.as_ref().map(|h| h.category_id.as_str()),
+        hint_hub.as_ref().map(|h| h.slug.as_str()),
+    )
+    .await?;
+
+    let new_title = optional_trimmed_string(&args, &["title", "name"]);
+    let hub_slug_hint = hint_hub.as_ref().map(|h| h.slug.as_str()).unwrap_or("");
+    let new_slug = match optional_trimmed_string(&args, &["slug"]) {
+        Some(s) => Some(ensure_unique_collection_slug(conn, profile_id, &s, hub_slug_hint, Some(&existing.id)).await?),
+        None => None,
+    };
+    let new_description = optional_trimmed_string(&args, &["description"]);
+    let new_icon = optional_trimmed_string(&args, &["icon"]);
+    let new_ord = args
+        .get("order_index")
+        .or_else(|| args.get("order"))
+        .or_else(|| args.get("sort_order"))
+        .and_then(Value::as_i64);
+    let new_archived = parse_boolish_flag(args.get("archived"));
+
+    // Determine parent change: null / "" clears parent_id to make it a root collection.
+    let clear_parent = matches!(args.get("parent_id").or_else(|| args.get("parent")), Some(Value::Null))
+        || args
+            .get("parent_id")
+            .or_else(|| args.get("parent"))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(false);
+
+    let new_parent_id = if clear_parent {
+        None
+    } else if let Some(p_arg) = optional_trimmed_string(&args, &["parent_id", "parent", "collection_parent"]) {
+        let p = find_existing_collection(
+            conn,
+            profile_id,
+            &p_arg,
+            hint_hub.as_ref().map(|h| h.category_id.as_str()),
+            hint_hub.as_ref().map(|h| h.slug.as_str()),
+        )
+        .await?;
+        if p.id == existing.id {
+            return Err("A collection cannot be its own parent".into());
+        }
+        Some(p.id)
+    } else {
+        None
+    };
+
+    conn.execute(
+        "UPDATE collections SET
+           profile_id    = ?1,
+           parent_id     = CASE WHEN ?2 = 1 THEN NULL ELSE COALESCE(?3, parent_id) END,
+           title         = COALESCE(?4, title),
+           slug          = COALESCE(?5, slug),
+           description   = COALESCE(?6, description),
+           icon          = COALESCE(?7, icon),
+           category_id   = COALESCE(?8, category_id),
+           category_slug = COALESCE(?9, category_slug),
+           order_index   = COALESCE(?10, order_index),
+           sort_order    = COALESCE(?10, sort_order),
+           archived      = COALESCE(?11, archived),
+           is_active     = CASE WHEN ?11 = 1 THEN 0 WHEN ?11 = 0 THEN 1 ELSE is_active END,
+           archived_at   = CASE WHEN ?11 = 1 THEN strftime('%s','now') WHEN ?11 = 0 THEN NULL ELSE archived_at END,
+           updated_at    = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?12 AND (profile_id = ?1 OR profile_id IS NULL)",
+        turso_params![
+            profile_id,
+            if clear_parent { 1i64 } else { 0i64 },
+            new_parent_id,
+            new_title,
+            new_slug,
+            new_description,
+            new_icon,
+            hint_hub.as_ref().map(|h| h.category_id.clone()),
+            hint_hub.as_ref().map(|h| h.slug.clone()),
+            new_ord,
+            new_archived,
+            existing.id.clone()
+        ],
+    )
+    .await
+    .map_err(|e| format!("Failed updating collection '{}': {e}", existing.id))?;
+
+    let mut rows = conn
+        .query(
+            "SELECT id, parent_id, title, slug, description, icon, category_id, category_slug, COALESCE(order_index, sort_order, 0), sort_order, COALESCE(archived, 0)
+             FROM collections WHERE id = ?1 LIMIT 1",
+            turso_params![existing.id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let row = rows.next().await.map_err(|e| e.to_string())?.ok_or("Collection updated but failed to reload")?;
+
+    Ok(json!({
+        "updated": true,
+        "id": row.get::<String>(0).unwrap_or_default(),
+        "parent_id": row.get::<Option<String>>(1).unwrap_or(None),
+        "title": row.get::<String>(2).unwrap_or_default(),
+        "slug": row.get::<String>(3).unwrap_or_default(),
+        "description": row.get::<Option<String>>(4).unwrap_or(None),
+        "icon": row.get::<Option<String>>(5).unwrap_or(None),
+        "category_id": row.get::<Option<String>>(6).unwrap_or(None),
+        "category_slug": row.get::<Option<String>>(7).unwrap_or(None),
+        "order_index": row.get::<i64>(8).unwrap_or(0),
+        "sort_order": row.get::<i64>(9).unwrap_or(0),
+        "archived": row.get::<i64>(10).unwrap_or(0) == 1
+    }))
+}
+
+/// Bulk-reorder collections (`order_index` and `sort_order`), optionally updating `parent_id`.
+pub async fn collection_reorder(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+    let hint_hub = match optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "category_id", "type"]) {
+        Some(ref ct) => Some(resolve_cms_hub(conn, profile_id, Some(ct)).await?),
+        None => None,
+    };
+
+    let orders = args
+        .get("orders")
+        .or_else(|| args.get("items"))
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .ok_or("Missing required non-empty array: orders")?;
+
+    let mut updated = Vec::with_capacity(orders.len());
+    for entry in orders {
+        let target = entry
+            .get("collection_id_or_slug")
+            .or_else(|| entry.get("id"))
+            .or_else(|| entry.get("slug"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or("Each reorder entry must include collection_id_or_slug, id, or slug")?;
+
+        let order_index = entry
+            .get("order_index")
+            .or_else(|| entry.get("order"))
+            .or_else(|| entry.get("sort_order"))
+            .and_then(Value::as_i64)
+            .ok_or_else(|| format!("Missing integer order_index for collection '{}'", target))?;
+
+        let col = find_existing_collection(
+            conn,
+            profile_id,
+            target,
+            hint_hub.as_ref().map(|h| h.category_id.as_str()),
+            hint_hub.as_ref().map(|h| h.slug.as_str()),
+        )
+        .await?;
+
+        let parent_id = if let Some(p_arg) = entry.get("parent_id").or_else(|| entry.get("parent")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            let p = find_existing_collection(
+                conn,
+                profile_id,
+                p_arg,
+                hint_hub.as_ref().map(|h| h.category_id.as_str()),
+                hint_hub.as_ref().map(|h| h.slug.as_str()),
+            )
+            .await?;
+            Some(p.id)
+        } else {
+            None
+        };
+
+        conn.execute(
+            "UPDATE collections
+             SET profile_id = ?1,
+                 order_index = ?2,
+                 sort_order = ?2,
+                 parent_id = COALESCE(?3, parent_id),
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+             WHERE id = ?4 AND (profile_id = ?1 OR profile_id IS NULL)",
+            turso_params![profile_id, order_index, parent_id.clone(), col.id.clone()],
+        )
+        .await
+        .map_err(|e| format!("Failed reordering collection '{}': {e}", col.id))?;
+
+        updated.push(json!({
+            "id": col.id,
+            "order_index": order_index,
+            "sort_order": order_index,
+            "parent_id": parent_id
+        }));
+    }
+
+    Ok(json!({
+        "reordered": true,
+        "updated_count": updated.len(),
+        "orders": updated
+    }))
+}
+
+/// Soft-archive a collection (`archived = 1`, `is_active = 0`), optionally reassigning its items/subcollections first.
+/// Never performs physical DELETE FROM so collection structure and assignments remain safely recoverable.
+pub async fn collection_delete(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let target = optional_trimmed_string(&args, &["collection_id_or_slug", "id", "slug", "collection"])
+        .ok_or("Missing required field: collection_id_or_slug")?;
+
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+    let force = parse_boolish_flag(args.get("force")).unwrap_or(0) == 1;
+    let hint_hub = match optional_trimmed_string(&args, &["content_type", "cms_slug", "cms_id", "category_id", "type"]) {
+        Some(ref ct) => Some(resolve_cms_hub(conn, profile_id, Some(ct)).await?),
+        None => None,
+    };
+
+    let col = find_existing_collection(
+        conn,
+        profile_id,
+        &target,
+        hint_hub.as_ref().map(|h| h.category_id.as_str()),
+        hint_hub.as_ref().map(|h| h.slug.as_str()),
+    )
+    .await?;
+
+    let reassign_id = if let Some(r_arg) = optional_trimmed_string(&args, &["reassign_to"]) {
+        let r_col = find_existing_collection(
+            conn,
+            profile_id,
+            &r_arg,
+            hint_hub.as_ref().map(|h| h.category_id.as_str()),
+            hint_hub.as_ref().map(|h| h.slug.as_str()),
+        )
+        .await?;
+        if r_col.id == col.id {
+            return Err("reassign_to cannot point to the collection being archived".into());
+        }
+        Some(r_col.id)
+    } else {
+        None
+    };
+
+    let mut content_cnt_rows = conn
+        .query(
+            "SELECT COUNT(*) FROM content WHERE collection_id = ?1 AND profile_id = ?2 AND COALESCE(archived, 0) = 0",
+            turso_params![col.id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let content_count: i64 = content_cnt_rows.next().await.map_err(|e| e.to_string())?.map(|r| r.get(0).unwrap_or(0)).unwrap_or(0);
+
+    let mut child_cnt_rows = conn
+        .query(
+            "SELECT COUNT(*) FROM collections WHERE parent_id = ?1 AND (profile_id = ?2 OR profile_id IS NULL) AND COALESCE(archived, 0) = 0",
+            turso_params![col.id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let child_count: i64 = child_cnt_rows.next().await.map_err(|e| e.to_string())?.map(|r| r.get(0).unwrap_or(0)).unwrap_or(0);
+
+    if (content_count > 0 || child_count > 0) && reassign_id.is_none() && !force {
+        return Err(format!(
+            "Collection '{}' still contains {} content item(s) and {} subcollection(s). Pass reassign_to or force: true to archive it.",
+            col.title, content_count, child_count
+        ));
+    }
+
+    if let Some(ref next_id) = reassign_id {
+        conn.execute(
+            "UPDATE content SET collection_id = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE collection_id = ?2 AND profile_id = ?3",
+            turso_params![next_id.clone(), col.id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE collections SET parent_id = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE parent_id = ?2 AND (profile_id = ?3 OR profile_id IS NULL)",
+            turso_params![next_id.clone(), col.id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    } else if force {
+        conn.execute(
+            "UPDATE content SET collection_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE collection_id = ?1 AND profile_id = ?2",
+            turso_params![col.id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE collections SET parent_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE parent_id = ?1 AND (profile_id = ?2 OR profile_id IS NULL)",
+            turso_params![col.id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+
+    conn.execute(
+        "UPDATE collections
+         SET profile_id = ?1,
+             archived = 1,
+             is_active = 0,
+             archived_at = COALESCE(archived_at, strftime('%s','now')),
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?2 AND (profile_id = ?1 OR profile_id IS NULL)",
+        turso_params![profile_id, col.id.clone()],
+    )
+    .await
+    .map_err(|e| format!("Failed archiving collection '{}': {e}", col.id))?;
+
+    Ok(json!({
+        "deleted": true,
+        "archived": true,
+        "id": col.id,
+        "title": col.title,
+        "reassigned_to": reassign_id,
+        "affected_content": content_count,
+        "affected_children": child_count
     }))
 }
 
@@ -1222,7 +2024,10 @@ mod tests {
         assert_eq!(normalize_content_type_alias("KB"), "docs");
         assert_eq!(normalize_content_type_alias("tutorial"), "guides");
         assert_eq!(normalize_content_type_alias("Newsletter"), "n");
-        assert_eq!(normalize_content_type_alias("changelog"), "notes");
+        assert_eq!(normalize_content_type_alias("changelog"), "changelog");
+        assert_eq!(normalize_content_type_alias("release-notes"), "changelog");
+        assert_eq!(normalize_content_type_alias("use_cases"), "use-cases");
+        assert_eq!(normalize_content_type_alias("solution"), "solutions");
         assert_eq!(normalize_content_type_alias("comparison"), "compare");
         assert_eq!(normalize_content_type_alias("alternatives"), "alternative");
         assert_eq!(normalize_content_type_alias("Prompts"), "prompt");
@@ -1285,5 +2090,13 @@ mod tests {
         let by_alias = canonical_cms_by_id_or_slug("Newsletter").unwrap();
         assert_eq!(by_alias.0, "cc55cc55-0001-4000-8000-000000000020");
         assert_eq!(by_alias.1, "n");
+    }
+
+    #[test]
+    fn test_normalize_faqs_json() {
+        let arr = json!([{ "q": "Question?", "a": "Answer." }]);
+        assert_eq!(normalize_faqs_json(Some(&arr)), r#"[{"a":"Answer.","q":"Question?"}]"#);
+        assert_eq!(normalize_faqs_json(Some(&json!("not-json"))), "{}");
+        assert_eq!(normalize_faqs_json(None), "{}");
     }
 }

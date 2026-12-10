@@ -96,33 +96,108 @@ To protect account credentials and financial controls:
 - [What Works on Mobile](/docs/agents/what-works-on-mobile): Platform differences on iOS and Android.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding the database security model.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Autonomous AI Agents in BusinessKit act as intelligent digital staff, capable of running terminal commands, managing stock, preparing invoices, and executing marketing tasks.</p>
-<h2>Agent Architecture</h2>
-<table>
-  <thead>
-    <tr>
-      <th>Execution Mode</th>
-      <th>Engine</th>
-      <th>Key Use Case</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>Hosted Models</strong></td>
-      <td>Claude, Gemini, OpenAI via API</td>
-      <td>Business planning, drafting, Q&A</td>
-    </tr>
-    <tr>
-      <td><strong>Local CLI</strong></td>
-      <td>Claude Code, Codex, Antigravity CLI</td>
-      <td>Direct filesystem refactoring & builds</td>
-    </tr>
-    <tr>
-      <td><strong>MCP Server</strong></td>
-      <td>Stdio BusinessKit Tools</td>
-      <td>External tool invocation & data queries</td>
-    </tr>
-  </tbody>
-</table>
+<p><strong>BusinessKit Agents are autonomous assistants that perform daily business operations and software tasks across your workspace.</strong> Instead of navigating multiple dashboards manually, you can instruct agents to receive stock shipments, generate customer invoices, publish blog articles, or run local coding tools, with all database queries strictly constrained to your active profile.</p>
+
+<h2>Agent System Overview</h2>
+
+<p>BusinessKit integrates a multi-mode agent architecture directly into the desktop and mobile interface:</p>
+
+<pre><code class="language-plaintext">                          ┌───────────────────────────┐
+                          │         Agent Hub         │
+                          └─────────────┬─────────────┘
+                                        │
+           Selects execution mode based on environment &amp; preference
+                                        │
+       ┌────────────────────────────────┼────────────────────────────────┐
+       │                                │                                │
+       ▼                                ▼                                ▼
+Hosted Cloud AI                  Local CLI Agents               Built-in Terminal
+- Anthropic Claude               - Claude Code CLI              - Interactive shell
+- OpenAI GPT &amp; Gemini            - Antigravity (AGY)            - Full ANSI support
+- DeepSeek, Groq &amp; Ollama        - Codex CLI                    - Direct file outputs
+       │                                │                                │
+       └────────────────────────────────┼────────────────────────────────┘
+                                        │
+               Executes authorized tools via strict security bridge
+                                        │
+                                        ▼
+                   ┌─────────────────────────────────────────┐
+                   │    Profile Toolbelt (UserDB Only)       │
+                   │  - inventory_receive_purchase_invoice   │
+                   │  - invoice_create &amp; invoice_send        │
+                   │  - product_update_pricing               │
+                   │  - contact_create &amp; blog_post_create    │
+                   └─────────────────────────────────────────┘</code></pre>
+
+<h2>What Agents Can Do</h2>
+
+<p>Agents interact with your operational database through a unified Rust toolbelt:</p>
+
+<ul>
+  <li><strong>Inventory Operations</strong>: Ingest supplier delivery bills, create purchase invoices, update catalog selling rates, and adjust stock counts.</li>
+  <li><strong>Sales &amp; Billing</strong>: Draft invoices, send customer bills, and compute tax totals automatically.</li>
+  <li><strong>Content &amp; Publishing</strong>: Generate blog posts, format website pages, and schedule marketing announcements.</li>
+  <li><strong>CRM Automation</strong>: Record new leads, update deal values, and organize contact lists.</li>
+</ul>
+
+<h2>Three Distinct Execution Modes</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Hosted API Mode</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Hosted API Mode</strong>: Stream replies directly from commercial providers (Anthropic, OpenAI, Google Gemini, DeepSeek, Groq) or local Ollama endpoints with zero installation.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Headless CLI Subprocess Runner</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Headless CLI Subprocess Runner</strong>: Launch local terminal binaries like Claude Code or Antigravity with streamed tool calls and session resumption.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Interactive Terminal (PTY)</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Interactive Terminal (PTY)</strong>: Work in a real pseudo-terminal embedded in the desktop app with full terminal command execution.</p>
+    </div>
+  </div>
+</div>
+
+<p>Review <a href="/docs/agents/hosted-cli-terminal-modes-compared">Hosted, CLI and Terminal Modes Compared</a> for mode details.</p>
+
+<h2>Security Boundary</h2>
+
+<p>To protect account credentials and financial controls:</p>
+
+<ul>
+  <li>Tool execution handles connect strictly to the active profile database (<code>UserDB</code>).</li>
+  <li>Agents possess zero access to the central database, organization memberships, or user passwords.</li>
+  <li>All actions are recorded in rolling analytics logs. Learn more in <a href="/docs/agents/keep-agents-away-from-account-credentials">Keep Agents Away from Account Credentials</a>.</li>
+</ul>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can an agent modify my central account credentials or billing plan?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No. The agent toolbelt operates strictly inside the active profile database. Agents have zero network access or query handles for the central database.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What execution modes do BusinessKit agents support?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>BusinessKit supports hosted cloud models, local CLI coding agents such as Claude and Antigravity, and interactive desktop pseudo-terminal sessions.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Do agents execute actions autonomously or require approval?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Agents run multi-turn tool loops to perform verified actions such as creating invoices, receiving inventory, and drafting posts with full audit logging.</p>
+    </div>
+  </div>
+</div>
 ```

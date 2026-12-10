@@ -115,8 +115,7 @@ pub async fn validate_cloudflare_connection(
 /// Query the GitHub releases API for the latest BusinessKit frontend bundle.
 /// Returns { latest_version, current_version, update_available, download_url }.
 /// Current version is read from the Central DB deployments table for this profile.
-#[tauri::command]
-pub async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo, String> {
+pub async fn check_for_updates_with_state(state: &Arc<AppState>) -> Result<UpdateInfo, String> {
     state.require_license().await?;
 
     let http = reqwest::Client::builder()
@@ -150,7 +149,15 @@ pub async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<Update
         None
     };
 
-    let update_available = current_version.as_deref() != Some(&latest_tag);
+    let current_version = match current_version.as_deref() {
+        Some("dev-local") => Some(latest_tag.clone()),
+        _ => current_version,
+    };
+
+    let update_available = current_version
+        .as_deref()
+        .map(|v| v.trim().trim_start_matches('v') != latest_tag.trim().trim_start_matches('v'))
+        .unwrap_or(true);
 
     Ok(UpdateInfo {
         latest_version: latest_tag,
@@ -159,6 +166,11 @@ pub async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<Update
         release_notes,
         download_url,
     })
+}
+
+#[tauri::command]
+pub async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo, String> {
+    check_for_updates_with_state(&state).await
 }
 
 // ── get_deployment_status ─────────────────────────────────────────────────────
@@ -184,9 +196,8 @@ pub async fn get_org_deployments(
 
 /// Get the current deployment status for the active profile.
 /// Reads the Central DB deployments table and checks live CF Worker status.
-#[tauri::command]
-pub async fn get_deployment_status(
-    state: State<'_, Arc<AppState>>,
+pub async fn get_deployment_status_with_state(
+    state: &Arc<AppState>,
 ) -> Result<DeploymentStatus, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
@@ -231,6 +242,13 @@ pub async fn get_deployment_status(
             deployment_id: None,
         }),
     }
+}
+
+#[tauri::command]
+pub async fn get_deployment_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<DeploymentStatus, String> {
+    get_deployment_status_with_state(&state).await
 }
 
 /// Ensures the `businesskit-inbox` R2 bucket exists on the Cloudflare account.
@@ -597,6 +615,17 @@ pub async fn deploy_frontend(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DeploymentStatus, String> {
+    deploy_frontend_with_state(cf_account_id, cf_api_token, deploy_mode, deployment_id, app, &state).await
+}
+
+pub async fn deploy_frontend_with_state(
+    cf_account_id: String,
+    cf_api_token: String,
+    deploy_mode: String,
+    deployment_id: Option<String>,
+    app: AppHandle,
+    state: &Arc<AppState>,
+) -> Result<DeploymentStatus, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
@@ -841,7 +870,15 @@ pub async fn deploy_frontend(
                 emit_progress(&app, "extracting", 40, "Packaging local businesskit-web bundle…");
                 copy_dir_all(&server_dir, &temp_dir.join("server"))?;
                 copy_dir_all(&dist_dir, &temp_dir.join("dist"))?;
-                version_tag = Some("dev-local".to_string());
+                let resolved_tag = match get_latest_release(&http).await {
+                    Ok((tag, _, _)) => tag,
+                    Err(_) => existing_dep
+                        .as_ref()
+                        .and_then(|d| d.latest_version.clone())
+                        .filter(|v| v != "dev-local")
+                        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+                };
+                version_tag = Some(resolved_tag);
             }
         }
     }
@@ -1061,6 +1098,146 @@ pub async fn deploy_frontend(
         update_available: false,
         deployment_id: existing_dep.as_ref().and_then(|d| d.deployment_id.clone()),
     })
+}
+
+/// Execute desktop deploy/status agent tools (`system_get_deploy_status`, `system_deploy_site`)
+/// on behalf of `chat.rs` where `AppHandle` and `AppState` are available.
+pub async fn execute_agent_deploy_tool(
+    tool_name: &str,
+    args: &serde_json::Value,
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+
+    let mut cf_account_id = String::new();
+    let mut cf_api_token = String::new();
+    let mut cf_connected = false;
+
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT extra, access_token, is_active FROM connections
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL)
+               AND LOWER(service) = 'cloudflare'
+             ORDER BY updated_at DESC, created_at DESC
+             LIMIT 1",
+            crate::turso_params![profile_id.to_string()],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            let extra: String = row.get(0).unwrap_or_default();
+            let token: String = row.get(1).unwrap_or_default();
+            let active: i64 = row.get(2).unwrap_or(1);
+            if active != 0 && !extra.trim().is_empty() && !token.trim().is_empty() {
+                cf_connected = true;
+                cf_account_id = extra.trim().to_string();
+                cf_api_token = token.trim().to_string();
+            }
+        }
+    }
+
+    let (lic_plan, lic_status) = {
+        let lic = state.license.read().await;
+        (lic.plan.trim().to_uppercase(), lic.status.trim().to_lowercase())
+    };
+    let is_lic_active = matches!(lic_status.as_str(), "active" | "grace" | "trial");
+    let upgrade_required = !is_lic_active || lic_plan.is_empty() || lic_plan == "FREE";
+
+    let status = get_deployment_status_with_state(state).await?;
+
+    if tool_name == "system_get_deploy_status" {
+        let update_info = check_for_updates_with_state(state).await.ok();
+        let raw_latest = update_info
+            .as_ref()
+            .map(|u| u.latest_version.clone())
+            .or_else(|| status.latest_version.clone().filter(|v| v != "dev-local"));
+        let normalized_current = match status.current_version.as_deref() {
+            Some("dev-local") => raw_latest.clone(),
+            _ => status.current_version.clone(),
+        };
+        let update_available = update_info
+            .as_ref()
+            .map(|u| u.update_available)
+            .unwrap_or(status.update_available);
+
+        let is_attached = status.deployment_id.is_some();
+        return Ok(json!({
+            "profile_id": profile_id,
+            "cloudflare_connected": cf_connected,
+            "cf_account_id": if cf_connected { Some(cf_account_id) } else { None },
+            "worker_name": status.worker_name,
+            "status": status.status,
+            "deploy_url": status.deploy_url,
+            "custom_domain": status.custom_domain,
+            "current_version": normalized_current,
+            "latest_version": raw_latest,
+            "update_available": update_available,
+            "deployed_at": status.deployed_at,
+            "deployment_id": status.deployment_id,
+            "upgrade_required": upgrade_required,
+            "can_deploy": !upgrade_required && (cf_connected || is_attached),
+            "desktop_deploy_available": true,
+        }));
+    }
+
+    // system_deploy_site
+    if upgrade_required {
+        return Ok(json!({
+            "success": false,
+            "upgrade_required": true,
+            "error": "An active Pro or Business plan is required to deploy to Cloudflare. Visit Settings -> Plan & Billing to upgrade."
+        }));
+    }
+
+    let requested_dep_id = args
+        .get("deployment_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| status.deployment_id.clone());
+
+    let is_attaching = requested_dep_id.is_some();
+    if !is_attaching && !cf_connected {
+        return Ok(json!({
+            "success": false,
+            "cloudflare_connected": false,
+            "error": "Cloudflare account is not connected. Connect your Cloudflare Account ID and API token in Settings -> Deploy or Connections first."
+        }));
+    }
+
+    let deploy_mode = args
+        .get("deploy_mode")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| if is_attaching { "shared_worker".to_string() } else { "isolated".to_string() });
+
+    let result = deploy_frontend_with_state(
+        if is_attaching { String::new() } else { cf_account_id },
+        if is_attaching { String::new() } else { cf_api_token },
+        deploy_mode,
+        requested_dep_id,
+        app.clone(),
+        state,
+    )
+    .await?;
+
+    Ok(json!({
+        "success": true,
+        "profile_id": profile_id,
+        "worker_name": result.worker_name,
+        "deploy_url": result.deploy_url,
+        "custom_domain": result.custom_domain,
+        "current_version": result.current_version,
+        "latest_version": result.latest_version,
+        "status": result.status,
+        "deployment_id": result.deployment_id,
+    }))
 }
 
 /// Automation-only Worker deploy for users without a website (§2d).

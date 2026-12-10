@@ -1151,7 +1151,7 @@ pub async fn invoice_send(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
     // Check document exists
     let mut rows = conn
         .query(
-            "SELECT id, doc_number, customer_id, total FROM shop_documents \
+            "SELECT id, doc_number, customer_id, grand_total FROM shop_documents \
              WHERE profile_id = ?1 AND (id = ?2 OR doc_number = ?2) LIMIT 1",
             turso_params![profile_id, invoice_id],
         )

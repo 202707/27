@@ -74,33 +74,150 @@ To send food orders from a seated table to your culinary team, proceed to [send 
 
 For an end-to-end service walkthrough, follow [take a restaurant order from table to final bill](/docs/restaurant-cafe/take-restaurant-order-from-table-final-bill).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Design your restaurant or café floor plan, create dining sections such as indoor halls, outdoor patios, and bar counters, and configure table seating capacities.</p>
-<h2>Floor Layout Configuration</h2>
+<p>BusinessKit provides a visual table grid that mirrors your physical dining room, <strong>enabling hostesses and floor managers to monitor live seating availability at a glance</strong>. You define seating capacities, floor sections, and amenities for each dining spot.</p>
+
+<p>Configured dining spots link directly with <a href="/docs/restaurant-cafe/take-table-reservations">take table reservations</a> and waitstaff assignments.</p>
+
+<h2>Table Attributes and Capacity</h2>
+
+<p>Every table record stored in <code>shop_locations</code> contains structural details that govern reservation limits and billing rules:</p>
+
 <table>
   <thead>
     <tr>
-      <th>Zone / Section</th>
-      <th>Table Numbering</th>
-      <th>Capacity Range</th>
+      <th>Field</th>
+      <th>Purpose</th>
+      <th>Example</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td><strong>Main Dining Hall</strong></td>
-      <td>T1 - T20</td>
-      <td>2, 4, or 6 seats</td>
+      <td><strong>Table Name / Number</strong></td>
+      <td>Visual identifier on the floor grid</td>
+      <td>Table 4, Booth B, Counter 1</td>
     </tr>
     <tr>
-      <td><strong>Outdoor Terrace</strong></td>
-      <td>O1 - O10</td>
-      <td>4 to 8 seats</td>
+      <td><strong>Floor / Section</strong></td>
+      <td>Dining zone for quick filtering</td>
+      <td>Main Floor, Terrace, Bar Area</td>
     </tr>
     <tr>
-      <td><strong>Bar Counter</strong></td>
-      <td>B1 - B8</td>
-      <td>Single barstools</td>
+      <td><strong>Seating Capacity</strong></td>
+      <td>Maximum guest capacity per table</td>
+      <td>2-top, 4-top, 8-person banquet</td>
+    </tr>
+    <tr>
+      <td><strong>Amenities</strong></td>
+      <td>Distinguishing table characteristics</td>
+      <td>Window view, Booth, High-top, AC</td>
+    </tr>
+    <tr>
+      <td><strong>Base Cover Rate</strong></td>
+      <td>Optional minimum spend or hire fee</td>
+      <td>$50.00 (Private dining room)</td>
     </tr>
   </tbody>
 </table>
+
+<h2>Adding a New Table</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Restaurant</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Shop</strong> &gt; <strong>Restaurant</strong> from the primary navigation bar.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Ensure you are viewing the Tables</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Ensure you are viewing the <strong>Tables</strong> tab.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Click + Add Table</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>+ Add Table</strong> in the upper toolbar to display the creation slide-over.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Enter the table name and physical</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the table name (for example, <code>Table 12</code>) and physical table number.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Select or type the floor section</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select or type the floor section name (such as <code>Terrace</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Enter guest seating capacity</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter guest seating capacity.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. Select applicable amenity tags to assist</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select applicable amenity tags to assist host staff during busy dinner rushes.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">8. Click Save Table to add</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Save Table</strong> to add the card to your interactive grid.</p>
+    </div>
+  </div>
+</div>
+
+<pre><code class="language-plaintext">[Shop] &gt; [Restaurant] &gt; [+ Add Table]
+  ├── Name: Table 6
+  ├── Floor: Outdoor Patio
+  ├── Capacity: 4 Guests
+  └── Amenities: [&quot;Garden View&quot;, &quot;Shaded Umbrella&quot;]</code></pre>
+
+<h2>Reading the Visual Floor Grid</h2>
+
+<p>The floor layout presents dining spots as responsive cards categorized by section tabs. Color coding conveys table status in real time:</p>
+
+<ul>
+  <li><strong>Available (Green)</strong>: The table is clean, vacated, and ready to seat arriving walk-in guests.</li>
+  <li><strong>Occupied (Blue)</strong>: Guests are actively dining with an open ticket or running kitchen ticket.</li>
+  <li><strong>Reserved (Purple)</strong>: A confirmed reservation is scheduled for an upcoming dining window.</li>
+  <li><strong>Maintenance (Amber)</strong>: The table is blocked for cleaning, repair, or reserved for VIP walk-ins.</li>
+</ul>
+
+<p>Clicking any occupied table opens the active ticket drawer, allowing servers to inspect running orders or execute <a href="/docs/restaurant-cafe/assign-waiters-tables">assign waiters to tables</a>.</p>
+
+<p>To send food orders from a seated table to your culinary team, proceed to <a href="/docs/restaurant-cafe/send-orders-kitchen">send orders to the kitchen (KOT)</a>.</p>
+
+<p>For an end-to-end service walkthrough, follow <a href="/docs/restaurant-cafe/take-restaurant-order-from-table-final-bill">take a restaurant order from table to final bill</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can you organize tables across different dining floors or outdoor zones?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, you can assign tables to specific floor sections such as Main Dining, Terrace, Patio, or Rooftop Lounge.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What table occupancy statuses does BusinessKit track?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Tables transition through available, occupied, reserved, and maintenance statuses with corresponding color-coded visual cards on the grid.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can you customize base cover charges or minimum spending per table?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, each table configuration supports an optional base rate field to enforce minimum billing or private dining room cover charges.</p>
+    </div>
+  </div>
+</div>
 ```

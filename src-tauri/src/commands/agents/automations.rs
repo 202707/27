@@ -128,6 +128,64 @@ pub fn sign_worker_payload(secret: &str, timestamp_sec: i64, raw_body: &str) -> 
     Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
+pub(crate) fn is_local_only_action_name(action: &str) -> bool {
+    matches!(
+        action.trim(),
+        "inbox.primary_brief"
+            | "inbox_run_primary_brief"
+            | "inbox.daily_digest"
+            | "inbox_run_daily_digest"
+            | "inbox.run_triage"
+            | "inbox_run_triage"
+            | "crm.run_proactive"
+            | "crm_run_proactive"
+            | "social.run_triage"
+            | "social_run_triage"
+    )
+}
+
+fn slice_requires_local_only(steps: &[serde_json::Value]) -> bool {
+    for item in steps {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        if kind == "action" {
+            if let Some(act) = obj.get("action").and_then(|v| v.as_str()) {
+                if is_local_only_action_name(act) {
+                    return true;
+                }
+            }
+        } else if kind == "branch" {
+            if let Some(arr) = obj.get("thenSteps").and_then(|v| v.as_array()) {
+                if slice_requires_local_only(arr) {
+                    return true;
+                }
+            }
+            if let Some(arr) = obj.get("elseSteps").and_then(|v| v.as_array()) {
+                if slice_requires_local_only(arr) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns true if `flow_steps` contains any desktop-only action that Cloudflare Workers cannot run.
+pub(crate) fn flow_steps_require_local_only(flow_steps: Option<&str>) -> bool {
+    let Some(raw) = flow_steps.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return false;
+    };
+    parsed
+        .as_array()
+        .map(|arr| slice_requires_local_only(arr))
+        .unwrap_or(false)
+}
+
 pub(crate) fn validate_flow_steps_json(raw: &str) -> Result<Vec<serde_json::Value>, String> {
     let parsed: serde_json::Value =
         serde_json::from_str(raw).map_err(|e| format!("Invalid flow_steps JSON: {}", e))?;
@@ -1031,9 +1089,17 @@ pub async fn activate_automation(
             return Err("Cannot activate: add flow steps or an autonomous goal prompt".into());
         }
 
+        let local_only = flow_steps_require_local_only(flow_steps.as_deref());
+        if local_only && publish_cloud == Some(true) {
+            return Err(
+                "This automation uses App-only actions (Inbox/CRM/Social local engine) and cannot be published to Cloud Workers; activate as App only."
+                    .into(),
+            );
+        }
+
         let now = chrono::Utc::now().timestamp();
         let worker_url = resolve_worker_base_url(state.inner(), &profile_id).await;
-        let is_pub: i64 = if publish_cloud.unwrap_or(true) && mode != "cli" && worker_url.is_some() {
+        let is_pub: i64 = if !local_only && publish_cloud.unwrap_or(true) && mode != "cli" && worker_url.is_some() {
             1
         } else {
             0
@@ -1146,6 +1212,7 @@ pub async fn list_automation_runs(
 pub async fn trigger_automation_run(
     agent_id: String,
     trigger_payload: Option<serde_json::Value>,
+    target: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
     state.require_license().await?;
@@ -1162,11 +1229,36 @@ pub async fn trigger_automation_run(
         return Err("CLI agents cannot run in Cloudflare Workers".into());
     }
 
+    let local_only = flow_steps_require_local_only(agent.flow_steps.as_deref());
     let trigger = trigger_payload.unwrap_or_else(|| serde_json::json!({ "kind": "manual" }));
-    let worker_url = if agent.is_published {
-        resolve_worker_base_url(state.inner(), &profile_id).await
-    } else {
-        None
+    let explicit_target = target
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+
+    if local_only && explicit_target.as_deref() == Some("cloud") {
+        return Err(
+            "This automation uses App-only actions (Inbox/CRM/Social local engine) and cannot run on Cloud Workers."
+                .into(),
+        );
+    }
+
+    let worker_url = match explicit_target.as_deref() {
+        Some("local") | Some("app") => None,
+        Some("cloud") => {
+            let url = resolve_worker_base_url(state.inner(), &profile_id)
+                .await
+                .ok_or_else(|| "Cloudflare Worker is not deployed for this profile.".to_string())?;
+            Some(url)
+        }
+        _ => {
+            if !local_only && agent.is_published {
+                resolve_worker_base_url(state.inner(), &profile_id).await
+            } else {
+                None
+            }
+        }
     };
 
     if let Some(w_url) = worker_url {
@@ -1450,5 +1542,34 @@ mod tests {
             r#"[{"id":"b1","type":"branch","field":"trigger.data.amount_due","op":"gt","value":0,"thenSteps":[{"id":"t1","type":"action","action":"system.noop"}],"elseSteps":[{"id":"e1","type":"delay","duration":"10 seconds"}]}]"#,
         );
         assert!(branch_valid.is_ok());
+    }
+
+    #[test]
+    fn test_flow_steps_require_local_only_detection() {
+        assert!(!flow_steps_require_local_only(None));
+        assert!(!flow_steps_require_local_only(Some("")));
+        assert!(!flow_steps_require_local_only(Some(
+            r#"[{"id":"s1","type":"action","action":"crm.create_task"}]"#
+        )));
+        for act in [
+            "inbox.primary_brief",
+            "inbox_run_primary_brief",
+            "inbox.daily_digest",
+            "inbox_run_daily_digest",
+            "inbox.run_triage",
+            "inbox_run_triage",
+            "crm.run_proactive",
+            "crm_run_proactive",
+            "social.run_triage",
+            "social_run_triage",
+        ] {
+            let raw = format!(r#"[{{"id":"s1","type":"action","action":"{act}"}}]"#);
+            assert!(
+                flow_steps_require_local_only(Some(&raw)),
+                "expected {act} to be flagged local-only"
+            );
+        }
+        let nested = r#"[{"id":"b1","type":"branch","field":"trigger.ok","op":"eq","value":true,"thenSteps":[{"id":"t1","type":"action","action":"inbox.primary_brief"}],"elseSteps":[]}]"#;
+        assert!(flow_steps_require_local_only(Some(nested)));
     }
 }

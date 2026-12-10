@@ -20,8 +20,9 @@ The visual page editor (`/dashboard/pages/[id]/edit`) provides an interactive st
 - **In-Place Editing**: Click headings, body copy, and button labels to edit text directly.
 - **Section Deletion**: Remove unwanted sections with instant undo safeguards.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Working with the Visual Stage</h2>
 <p>The visual editor renders each section exactly as your visitors will see it, with subtle editor overlays for inline content manipulation.</p>
 <div data-type="info-card" class="tech-callout tech-callout--tip" role="note">
@@ -52,10 +53,11 @@ The visual page editor (`/dashboard/pages/[id]/edit`) provides an interactive st
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">How do I save changes in the editor?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How do I save changes in the editor?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>The editor automatically persists drafts as you work. Clicking <strong>Save Page</strong> creates a permanent database revision.</p>
     </div>
   </div>
 </div>
+```

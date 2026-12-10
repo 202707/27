@@ -90,12 +90,134 @@ To activate Chat Agent in your workspace, follow [Install Chat Agent](/docs/chat
 - [What Is CRM](/docs/crm/what-is-crm): Managing leads and contacts captured from chat sessions.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding profile database storage.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Chat Agent provides an embeddable customer service chat widget on your storefront, connecting visitors to live agents or automated AI support.</p>
-<h2>Key Capabilities</h2>
+<p><strong>BusinessKit Chat Agent provides automated live messaging and voice call handling for your storefront visitors.</strong> The app manages live website chat sessions, automates customer inquiries using AI, logs inbound phone conversations with full audio transcripts, and routes qualified leads directly to your team or CRM.</p>
+
+<h2>Core Capabilities</h2>
+
+<p>Chat Agent bridges online storefront traffic and your operational database:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Capability</th>
+      <th>What It Does</th>
+      <th>Supported Channels</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Live Web Chat</strong></td>
+      <td>Engages website visitors in real-time conversations</td>
+      <td>Deployed storefronts and landing pages</td>
+    </tr>
+    <tr>
+      <td><strong>AI Support Assistant</strong></td>
+      <td>Answers product questions and store hours automatically</td>
+      <td>Automated chatbot responses</td>
+    </tr>
+    <tr>
+      <td><strong>Human Handoff</strong></td>
+      <td>Allows staff to reassign conversations from AI to humans</td>
+      <td>Dashboard chat console</td>
+    </tr>
+    <tr>
+      <td><strong>Voice Call Logging</strong></td>
+      <td>Records inbound phone calls with transcripts and summaries</td>
+      <td>Integrated voice support telephony</td>
+    </tr>
+    <tr>
+      <td><strong>Booking &amp; Lead Sync</strong></td>
+      <td>Converts callers into CRM leads or appointment bookings</td>
+      <td>Linked CRM and reservation hubs</td>
+    </tr>
+  </tbody>
+</table>
+
+<pre><code class="language-plaintext">Storefront Visitor / Phone Caller
+               │
+               ▼
+┌──────────────────────────────────────────────┐
+│             Chat Agent Dispatch              │
+├──────────────────────┬───────────────────────┤
+│ Web Chat Session     │ Telephony Voice Call  │
+│ - Instant FAQ reply  │ - Audio recording     │
+│ - Product lookups    │ - Text transcript     │
+│ - Human handoff      │ - Caller contact sync │
+└──────────────┬───────┴───────────────┬───────┘
+               │                       │
+               ▼                       ▼
++──────────────────────────────────────────────+
+|          Profile Workspace Database          |
+|  - chat_sessions &amp; chat_messages tables      |
+|  - voice_calls logs &amp; CRM contacts link      |
++──────────────────────────────────────────────+</code></pre>
+
+<h2>Live Chat Workflow</h2>
+
+<p>When a visitor opens the chat widget on your deployed website:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. A session record is created</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>A session record is created in <code>chat_sessions</code> tagged with the visitor's ID and contact details.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. The AI assistant responds to common</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>The AI assistant responds to common questions regarding catalog pricing, inventory availability, or store hours.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. If the customer requests complex assistance</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If the customer requests complex assistance, the conversation flag changes from <code>ai</code> to <code>human</code>, notifying available team members.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Messages are logged chronologically in chat_messages</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Messages are logged chronologically in <code>chat_messages</code> within your profile database.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Inbound Voice Support</h2>
+
+<p>Chat Agent includes native telemetry for voice call operations:</p>
+
 <ul>
-  <li><strong>Instant Web Widget:</strong> Light, zero-dependency chat bubble embedding across storefronts.</li>
-  <li><strong>Unified Inbox:</strong> Answer live website inquiries directly from your desktop app.</li>
-  <li><strong>AI Fallback:</strong> Automatically answers order tracking and store hours questions when staff are offline.</li>
+  <li><strong>Caller Identification</strong>: Captures the caller's phone number, name, and email address.</li>
+  <li><strong>Transcript Logs</strong>: Stores full speech-to-text transcripts alongside automated summaries.</li>
+  <li><strong>Conversion Tracking</strong>: Tracks whether a phone call produced an appointment booking or direct invoice purchase.</li>
 </ul>
+
+<p>To activate Chat Agent in your workspace, follow <a href="/docs/chat-agent/install-chat-agent">Install Chat Agent</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can human staff take over conversations from the AI Chat Agent?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Chat sessions support both automated AI handling and manual human assignment, letting team members take over conversations when needed.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does Chat Agent record voice calls and store transcripts?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Incoming voice calls log call duration, audio recordings, structured text transcripts, and caller contact information in your profile database.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can conversations automatically create customer leads in the CRM?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. Visitor contact details and phone numbers captured during chat or voice interactions sync directly into your CRM contact directory.</p>
+    </div>
+  </div>
+</div>
 ```

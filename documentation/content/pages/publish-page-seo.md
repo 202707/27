@@ -21,8 +21,9 @@ Configuring metadata and publication status prepares your website for public tra
 - **OpenGraph Image**: High-resolution 1200x630px preview image displayed on Twitter, LinkedIn, and WhatsApp shares.
 - **Publish Status**: Instant toggle controlling whether the route responds publicly or returns a 404 draft notice.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Publishing &amp; Indexing Controls</h2>
 <p>Each page record holds dedicated SEO properties optimized for search crawlers and social platform link scrapers.</p>
 <div data-type="steps" class="tech-steps">
@@ -47,10 +48,11 @@ Configuring metadata and publication status prepares your website for public tra
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">How quickly do published changes go live?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How quickly do published changes go live?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Changes are instant for direct workspace and custom domain visitors. Edge cached assets revalidate based on your cache headers.</p>
     </div>
   </div>
 </div>
+```

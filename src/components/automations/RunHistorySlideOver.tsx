@@ -3,8 +3,8 @@
 // WHAT: Run history SlideOver for an automation, reading agent_tasks from Rust/Turso.
 // HOW:  Displays status pills, step logs, auto_paused warnings, and inline Approve/Reject controls.
 
-import { component$, $, useSignal, useStylesScoped$, type PropFunction, type Signal } from "@builder.io/qwik";
-import { LuCheck, LuX, LuRefreshCw, LuPlay, LuAlertTriangle } from "@qwikest/icons/lucide";
+import { component$, $, useSignal, useTask$, useStylesScoped$, type PropFunction, type Signal } from "@builder.io/qwik";
+import { LuCheck, LuX, LuRefreshCw, LuPlay, LuAlertTriangle, LuChevronDown, LuChevronRight } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { resolveAgentApproval } from "~/lib/ipc";
 import type { AutomationAgentRow, AutomationRunRow, AutomationStepLog } from "~/lib/types";
@@ -72,6 +72,11 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .rhs-run:hover {
+    border-color: var(--text-secondary);
   }
   .rhs-run-head {
     display: flex;
@@ -79,6 +84,23 @@ const STYLES = `
     justify-content: space-between;
     gap: 0.5rem;
     flex-wrap: wrap;
+  }
+  .rhs-run-head-left {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    flex: 1;
+  }
+  .rhs-run-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+  }
+  .rhs-step-count {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
   }
   .rhs-run-title {
     font-size: 0.86rem;
@@ -103,9 +125,14 @@ const STYLES = `
   .rhs-steps {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.45rem;
     border-top: 1px solid var(--border);
-    padding-top: 0.5rem;
+    padding-top: 0.55rem;
+  }
+  .rhs-step-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
   }
   .rhs-step {
     font-size: 0.78rem;
@@ -113,7 +140,32 @@ const STYLES = `
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .rhs-step-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.72rem;
     color: var(--text-secondary);
+    font-weight: 400;
+    flex-shrink: 0;
+  }
+  .rhs-step-out {
+    margin: 0;
+    padding: 0.45rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.73rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 180px;
+    overflow-y: auto;
   }
   .rhs-err {
     font-size: 0.78rem;
@@ -163,23 +215,67 @@ const STYLES = `
   }
 `;
 
-function parseRunSteps(outputRaw: string | null): AutomationStepLog[] {
-  if (!outputRaw) return [];
+function parseRunOutput(outputRaw: string | null): { steps: AutomationStepLog[]; textOutput: string | null } {
+  if (!outputRaw || !outputRaw.trim()) return { steps: [], textOutput: null };
+  const trimmed = outputRaw.trim();
   try {
-    const parsed = JSON.parse(outputRaw);
-    if (Array.isArray(parsed?.steps)) return parsed.steps;
-    return [];
+    const parsed = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) {
+      return { steps: parsed, textOutput: null };
+    }
+    if (Array.isArray(parsed?.steps)) {
+      const extra =
+        typeof parsed.summary === "string"
+          ? parsed.summary
+          : typeof parsed.output === "string"
+            ? parsed.output
+            : null;
+      return { steps: parsed.steps, textOutput: extra };
+    }
+    return { steps: [], textOutput: JSON.stringify(parsed, null, 2) };
   } catch {
-    return [];
+    return { steps: [], textOutput: trimmed };
+  }
+}
+
+function formatStepOutput(st: AutomationStepLog): string | null {
+  if (st.error && String(st.error).trim()) return String(st.error).trim();
+  const raw = st.summary !== undefined && st.summary !== null ? st.summary : st.output;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === "string") {
+    const t = raw.trim();
+    if (!t) return null;
+    if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+      try {
+        return JSON.stringify(JSON.parse(t), null, 2);
+      } catch {
+        return t;
+      }
+    }
+    return t;
+  }
+  try {
+    return JSON.stringify(raw, null, 2);
+  } catch {
+    return String(raw);
   }
 }
 
 export const RunHistorySlideOver = component$<RunHistorySlideOverProps>((props) => {
   useStylesScoped$(STYLES);
   const resolvingId = useSignal<string | null>(null);
+  const expandedRunId = useSignal<string | null>(null);
   const auto = props.automation.value;
   const cfg = parseTriggerConfig(auto?.trigger_config);
   const autoPaused = cfg.auto_paused;
+
+  useTask$(({ track }) => {
+    const isOpen = track(() => props.open.value);
+    track(() => props.automation.value?.id);
+    if (!isOpen) {
+      expandedRunId.value = null;
+    }
+  });
 
   const handleResolve$ = $(async (taskId: string, approve: boolean) => {
     resolvingId.value = taskId;
@@ -237,37 +333,79 @@ export const RunHistorySlideOver = component$<RunHistorySlideOverProps>((props) 
           <div class="rhs-empty">No runs yet. Click "Test Run Now" to execute this automation immediately.</div>
         ) : (
           props.runs.value.map((run) => {
-            const stepLogs = parseRunSteps(run.output);
+            const { steps: stepLogs, textOutput } = parseRunOutput(run.output);
             const pillClass = `rhs-pill rhs-pill-${run.status}`;
+            const isExpanded = expandedRunId.value === run.id;
+            const hasDetails = Boolean(run.error || textOutput || stepLogs.length > 0);
             return (
-              <div class="rhs-run" key={run.id}>
+              <div
+                class="rhs-run"
+                key={run.id}
+                onClick$={() => {
+                  expandedRunId.value = isExpanded ? null : run.id;
+                }}
+              >
                 <div class="rhs-run-head">
-                  <span class="rhs-run-title">{run.title}</span>
-                  <span class={pillClass}>{run.status.replace(/_/g, " ")}</span>
+                  <div class="rhs-run-head-left">
+                    {hasDetails ? (
+                      isExpanded ? (
+                        <LuChevronDown style="width:0.85rem;height:0.85rem;color:var(--text-secondary);flex-shrink:0;" />
+                      ) : (
+                        <LuChevronRight style="width:0.85rem;height:0.85rem;color:var(--text-secondary);flex-shrink:0;" />
+                      )
+                    ) : null}
+                    <span class="rhs-run-title">{run.title}</span>
+                  </div>
+                  <div class="rhs-run-head-right">
+                    {stepLogs.length > 0 && (
+                      <span class="rhs-step-count">
+                        {stepLogs.length} step{stepLogs.length === 1 ? "" : "s"}
+                      </span>
+                    )}
+                    <span class={pillClass}>{run.status.replace(/_/g, " ")}</span>
+                  </div>
                 </div>
                 <div class="rhs-meta">
                   Started {formatUnixTs(run.started_at || run.created_at)}
                   {run.completed_at ? ` · Finished ${formatUnixTs(run.completed_at)}` : ""}
                   {run.workflow_instance_id ? ` · ${run.workflow_instance_id.slice(0, 18)}` : ""}
+                  {hasDetails && !isExpanded ? " · Click card to view output" : ""}
                 </div>
 
-                {run.error && <div class="rhs-err">{run.error}</div>}
+                {isExpanded && run.error && <div class="rhs-err">{run.error}</div>}
 
-                {stepLogs.length > 0 && (
+                {isExpanded && textOutput && <pre class="rhs-step-out">{textOutput}</pre>}
+
+                {isExpanded && stepLogs.length > 0 && (
                   <div class="rhs-steps">
-                    {stepLogs.map((st, idx) => (
-                      <div class="rhs-step" key={`${run.id}-${idx}`}>
-                        <span>
-                          {idx + 1}. {st.action || st.stepType || st.stepId || "step"}
-                        </span>
-                        <span>{st.status || "ok"}</span>
-                      </div>
-                    ))}
+                    {stepLogs.map((st, idx) => {
+                      const stepOut = formatStepOutput(st);
+                      return (
+                        <div class="rhs-step-item" key={`${run.id}-${idx}`}>
+                          <div class="rhs-step">
+                            <span>
+                              {idx + 1}. {st.id || st.action || st.stepType || st.stepId || "step"}
+                              {st.action && st.id && st.id !== st.action ? ` (${st.action})` : ""}
+                            </span>
+                            <span class="rhs-step-meta">
+                              {typeof st.ms === "number" ? <span>{st.ms}ms</span> : null}
+                              <span>{st.status || "ok"}</span>
+                            </span>
+                          </div>
+                          {stepOut && <pre class="rhs-step-out">{stepOut}</pre>}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
                 {run.status === "awaiting_approval" && (
-                  <div class="rhs-actions">
+                  <div
+                    class="rhs-actions"
+                    onClick$={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
                     <button
                       class="rhs-approve"
                       type="button"

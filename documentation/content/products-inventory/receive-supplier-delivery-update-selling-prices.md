@@ -71,29 +71,166 @@ The revised selling price applies immediately to new point-of-sale bills and onl
 
 For enterprise accounts with contract agreements, review and update tiered pricing under [price lists and customer pricing](/docs/shop/price-lists-customer-pricing).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Step-by-step cashier and warehouse recipe for receiving supplier deliveries, validating purchase costs, and updating retail prices on the shelf.</p>
-<h2>Operational Sequence</h2>
-<div class="steps">
-  <div class="step-item">
-    <div class="step-num">1</div>
-    <div class="step-body">
-      <strong>Open Goods Receipt Screen</strong>
-      <p>Navigate to <em>Inventory</em> > <em>Goods Receipts</em> and click <em>+ New Inward Delivery</em>.</p>
+<p>When wholesale vendor costs increase or packaging designs change, receiving a delivery requires <strong>logging inward stock counts and adjusting retail selling prices</strong>. This recipe walks through recording commercial purchase invoices, allocating freight expenses, and updating catalog rates to maintain healthy profit margins.</p>
+
+<p>Receipts write permanent purchase documents into <a href="/docs/products-inventory/goods-receipts">goods receipts (purchases)</a>.</p>
+
+<h2>Step 1: Record the Supplier Inward Delivery</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Products &gt; Inventory</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Shop</strong> &gt; <strong>Products</strong> &gt; <strong>Inventory</strong> and click <strong>Receive Stock</strong>.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">2</div>
-    <div class="step-body">
-      <strong>Scan Delivered Items</strong>
-      <p>Verify quantities, purchase unit costs, batch numbers, and expiry dates.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select your receiving warehouse and choose</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select your receiving warehouse and choose the supplier contact.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">3</div>
-    <div class="step-body">
-      <strong>Review Margin & Update Rates</strong>
-      <p>Adjust retail selling price or MRP if supplier purchase costs have increased.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Enter the vendor's commercial invoice number</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the vendor's commercial invoice number in the <strong>Ref Number</strong> field.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Set the Vendor Bill Date matching</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Set the <strong>Vendor Bill Date</strong> matching the supplier receipt.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. In the items table</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the items table, search for each delivered product and enter the verified quantities.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Enter the line item Unit Cost</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the line item <strong>Unit Cost Price</strong> stated on the supplier invoice.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. If your supplier included free promotional</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If your supplier included free promotional units, enter them in the <strong>Free Qty</strong> column.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">8. If the delivery involves regulated goods</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>If the delivery involves regulated goods, assign lot numbers and expiry dates using <a href="/docs/products-inventory/batches-expiry-mrp">batches, expiry, and MRP</a>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">9. In the Inward Expense field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Inward Expense</strong> field, enter any courier or freight handling charges.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">10. Click Receive Stock to credit warehouse</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Receive Stock</strong> to credit warehouse balances.</p>
+    </div>
+  </div>
+</div>
+
+<pre><code class="language-plaintext">Step 1: Supplier Intake
+  Vendor Invoice: #INV-88192
+  ├── Item: Espresso Beans 1kg (50 bags @ $14.00)
+  ├── Inward Freight: $35.00
+  └── Calculated Landing Cost: $14.70 / bag</code></pre>
+
+<h2>Step 2: Recalculate Profit Margins</h2>
+
+<p>With the new landing cost established, determine whether your current retail price covers higher wholesale expenses:</p>
+
+<div data-type="info-card" class="tech-callout tech-callout--info" role="note">
+  <div class="tech-callout__content">
+    <p><strong>Formula:</strong> <code>Margin % = (Selling Price - Landing Cost / Selling Price) × 100</code></p>
+  </div>
+</div>
+
+<p>If landing costs rose from $12.00 to $14.70, maintaining a 40% margin requires raising the retail rate from $20.00 to $24.50.</p>
+
+<h2>Step 3: Update Catalog Selling Prices</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Products</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Products</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Locate the item in the table</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the item in the table and click on it to open the editor.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Switch to the Pricing section</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Switch to the <strong>Pricing</strong> section.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Update the Selling Price to your</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Update the <strong>Selling Price</strong> to your newly calculated retail rate.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Verify the Cost Price matches</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Verify the <strong>Cost Price</strong> matches the latest landing figure.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Update the Default MRP ceiling if</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Update the <strong>Default MRP</strong> ceiling if manufacturer packaging indicates a revised cap.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. Click Save Product to commit</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Save Product</strong> to commit the changes to your catalog.</p>
+    </div>
+  </div>
+</div>
+
+<p>The revised selling price applies immediately to new point-of-sale bills and online storefront listings configured in <a href="/docs/products-inventory/products-services-bundles">products, services, and bundles</a>.</p>
+
+<p>For enterprise accounts with contract agreements, review and update tiered pricing under <a href="/docs/shop/price-lists-customer-pricing">price lists and customer pricing</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does updating the purchase cost automatically update existing retail prices?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No, BusinessKit preserves existing selling prices until you manually edit the product or price list, preventing unexpected retail rate shifts during checkout.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can you update both standard price and customer tier prices after delivery?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, you can edit the base item price under Products and adjust specific wholesale or VIP tier rates in the price lists module.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How are freight surcharges reflected in the new item cost?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>BusinessKit divides total inward logistics expenses across received items, updating the landing cost field used for profit margin calculations.</p>
     </div>
   </div>
 </div>

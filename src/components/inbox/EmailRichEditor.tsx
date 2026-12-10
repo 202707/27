@@ -56,6 +56,7 @@ export interface DraftAttachment {
 export interface EmailRichEditorProps {
   placeholder?: string;
   initialHtml?: string;
+  initialAttachments?: DraftAttachment[];
   sendLabel?: string;
   compact?: boolean;
   busy?: boolean;
@@ -68,7 +69,7 @@ export interface EmailRichEditorProps {
     mode: "send" | "draft" | "schedule";
     sendAfter?: number;
     attachments?: DraftAttachment[];
-  }) => void>;
+  }) => boolean | void | Promise<boolean | void>>;
   onDiscard$?: PropFunction<() => void>;
   onExpand$?: PropFunction<(payload: { html: string; text: string }) => void>;
 }
@@ -254,6 +255,11 @@ const STYLES = `
     justify-content: center;
   }
   .send-split:hover:not(:disabled) { opacity: 0.85; }
+  .send-btn:disabled,
+  .send-split:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
 
   .aa-btn {
     height: 2rem;
@@ -406,14 +412,25 @@ export const EmailRichEditor = component$<EmailRichEditorProps>((props) => {
   const scheduleValue = useSignal("");
   const showMediaPicker = useSignal(false);
   const attachments = useSignal<DraftAttachment[]>([]);
+  const submitting = useSignal(false);
+  const submittingMode = useSignal<"send" | "draft" | "schedule" | null>(null);
 
-  // Sync initialHtml when provided cleanly
+  // Sync initialHtml & initialAttachments cleanly when opening / editing a draft
   useTask$(({ track }) => {
     const init = track(() => props.initialHtml);
+    const initAtts = track(() => props.initialAttachments);
+    if (initAtts !== undefined) {
+      attachments.value = [...initAtts];
+    } else if (init === undefined) {
+      attachments.value = [];
+    }
     if (typeof window === "undefined") return;
     const el = editorRef.value;
-    if (el && init !== undefined && el.innerHTML !== init) {
-      el.innerHTML = init;
+    if (el) {
+      const nextHtml = init ?? "";
+      if (el.innerHTML !== nextHtml) {
+        el.innerHTML = nextHtml;
+      }
     }
   });
 
@@ -437,22 +454,33 @@ export const EmailRichEditor = component$<EmailRichEditorProps>((props) => {
     linkUrl.value = "https://";
   });
 
-  const emitSubmit$ = $((mode: "send" | "draft" | "schedule", sendAfter?: number) => {
+  const emitSubmit$ = $(async (mode: "send" | "draft" | "schedule", sendAfter?: number) => {
+    if (submitting.value || props.busy) return;
     const el = editorRef.value;
     const html = el?.innerHTML?.trim() || "";
     const text = (el?.innerText || "").trim();
-    if (!text && !html && attachments.value.length === 0) return;
-    props.onSubmit$({
-      html,
-      text,
-      mode,
-      sendAfter,
-      attachments: attachments.value.length > 0 ? [...attachments.value] : undefined,
-    });
-    if (el) el.innerHTML = "";
-    attachments.value = [];
-    showDraftChoice.value = false;
-    showScheduleBox.value = false;
+    if (mode !== "draft" && !text && !html && attachments.value.length === 0) return;
+    submitting.value = true;
+    submittingMode.value = mode;
+    try {
+      const ok = await props.onSubmit$({
+        html,
+        text,
+        mode,
+        sendAfter,
+        attachments: attachments.value.length > 0 ? [...attachments.value] : undefined,
+      });
+      if (ok === false) return;
+      if (el) el.innerHTML = "";
+      attachments.value = [];
+      showDraftChoice.value = false;
+      showScheduleBox.value = false;
+    } catch {
+      // Preserve body & attachments on error so the user never loses typed text
+    } finally {
+      submitting.value = false;
+      submittingMode.value = null;
+    }
   });
 
   const handleDiscardClick$ = $(() => {
@@ -579,6 +607,9 @@ export const EmailRichEditor = component$<EmailRichEditorProps>((props) => {
           >
             ✕
           </button>
+          <span style="flex-basis:100%;font-size:0.68rem;color:var(--text-tertiary);margin-top:0.15rem;">
+            Scheduled sends are dispatched while the BusinessKit app is open.
+          </span>
         </div>
       )}
 
@@ -674,17 +705,23 @@ export const EmailRichEditor = component$<EmailRichEditorProps>((props) => {
             <button
               type="button"
               class="send-btn"
-              disabled={props.busy}
+              disabled={props.busy || submitting.value}
               onClick$={() => emitSubmit$("send")}
             >
               <LuSend style="width:0.8rem;height:0.8rem;" />
-              {props.sendLabel ?? "Send"}
+              {submitting.value || props.busy
+                ? submittingMode.value === "draft"
+                  ? "Saving…"
+                  : submittingMode.value === "schedule"
+                    ? "Scheduling…"
+                    : "Sending…"
+                : (props.sendLabel ?? "Send")}
             </button>
             <button
               type="button"
               class="send-split"
               title="More send options"
-              disabled={props.busy}
+              disabled={props.busy || submitting.value}
               onClick$={() => { showDraftChoice.value = !showDraftChoice.value; }}
             >
               <LuChevronDown style="width:0.75rem;height:0.75rem;" />
@@ -696,7 +733,7 @@ export const EmailRichEditor = component$<EmailRichEditorProps>((props) => {
               <button
                 type="button"
                 class="draft-btn"
-                disabled={props.busy}
+                disabled={props.busy || submitting.value}
                 onClick$={openScheduleBox$}
               >
                 <LuClock style="width:0.75rem;height:0.75rem;" />
@@ -705,10 +742,10 @@ export const EmailRichEditor = component$<EmailRichEditorProps>((props) => {
               <button
                 type="button"
                 class="draft-btn"
-                disabled={props.busy}
+                disabled={props.busy || submitting.value}
                 onClick$={() => emitSubmit$("draft")}
               >
-                Save Draft Only
+                {submitting.value && submittingMode.value === "draft" ? "Saving…" : "Save Draft Only"}
               </button>
             </>
           )}

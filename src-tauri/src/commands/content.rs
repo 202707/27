@@ -221,6 +221,9 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
         ("cc55cc55-0001-4000-8000-000000000048", "Podcast", "podcast", "Podcast episodes and shows", "cat_48"),
         ("cc55cc55-0001-4000-8000-000000000002", "Tools", "tools", "Tools and Resources", "cat_2"),
         ("cc55cc55-0001-4000-8000-000000000051", "AI Tools", "ai-tools", "AI tools and software", "cat_51"),
+        ("cc55cc55-0001-4000-8000-000000000052", "Changelog", "changelog", "Product updates and release notes", "cat_52"),
+        ("cc55cc55-0001-4000-8000-000000000053", "Use Cases", "use-cases", "Real-world use cases and workflows", "cat_53"),
+        ("cc55cc55-0001-4000-8000-000000000054", "Solutions", "solutions", "Industry and role-based solutions", "cat_54"),
         ("cc55cc55-0001-4000-8000-000000000006", "Shop", "shop", "Shop list", "cat_6"),
         ("cc55cc55-0001-4000-8000-000000000005", "Store", "store", "Store list", "cat_5"),
     ];
@@ -314,7 +317,8 @@ pub async fn update_cms(
 }
 
 /// List content entries. Optionally filter by cms_id.
-/// Returns newest first, limited to `limit` rows (default 50).
+/// Returns all matching rows when `limit` is `None` (since ProductTable paginates client-side),
+/// or applies `LIMIT`/`OFFSET` when `limit` is explicitly provided.
 #[tauri::command]
 pub async fn list_content(
     cms_id: Option<String>,
@@ -327,9 +331,7 @@ pub async fn list_content(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn
-        .query(
-            "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, media_id, slug, title,
+    let base_sql = "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, media_id, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
                 image_ads, ai_summary, sections, hide_default_sections, created_at, updated_at,
@@ -337,12 +339,21 @@ pub async fn list_content(
          FROM content
          WHERE profile_id = ?1
            AND (?2 IS NULL OR cms_id = ?2)
-         ORDER BY COALESCE(order_index, 0) ASC, updated_at DESC
-         LIMIT ?3 OFFSET ?4",
-            crate::turso_params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
+         ORDER BY COALESCE(order_index, 0) ASC, updated_at DESC";
+
+    let mut rows = if let Some(lim) = limit {
+        let paged_sql = format!("{base_sql} LIMIT ?3 OFFSET ?4");
+        conn.query(
+            &paged_sql,
+            crate::turso_params![profile_id, cms_id, lim, offset.unwrap_or(0)],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+    } else {
+        conn.query(base_sql, crate::turso_params![profile_id, cms_id])
+            .await
+            .map_err(|e| e.to_string())?
+    };
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {

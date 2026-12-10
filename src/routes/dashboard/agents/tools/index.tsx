@@ -110,7 +110,7 @@ const TOOLS_PAGE_STYLES = `
   }
 `;
 
-const CANONICAL_DOMAIN_ORDER = ["shop", "crm", "inbox", "social", "automation", "content", "pages", "domains", "artifacts", "system"];
+const CANONICAL_DOMAIN_ORDER = ["shop", "crm", "inbox", "social", "agents", "automation", "content", "pages", "domains", "artifacts", "system"];
 
 export default component$(() => {
   useStyles$(TOOLS_PAGE_STYLES);

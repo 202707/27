@@ -21,6 +21,7 @@ import {
   $,
 } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   LuSearch,
@@ -40,13 +41,16 @@ import {
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { safeInvoke } from "~/components/insights/types";
-import { inboxGetToday } from "~/lib/ipc";
+import { inboxGetToday, inboxListThreadAttachments } from "~/lib/ipc";
+import type { DraftAttachment } from "~/components/inbox/EmailRichEditor";
 import {
   ThreadList,
   ThreadSlideOver,
   ComposeModal,
   RulesSlideOver,
   MailboxSetupWizard,
+  InboxSelectPopover,
+  type InboxSelectOption,
 } from "~/components/inbox";
 import type { CategoryTabKey, DropTarget, MoveCategoryPrompt } from "~/components/inbox/ThreadList";
 import type {
@@ -169,12 +173,14 @@ function matchesFolder(th: InboxThread, folder: FolderKey): boolean {
     return labels.includes("DRAFT") || th.latest_send_status === "draft";
   }
   if (folder === "all") return true;
-  // inbox: explicit INBOX label or threads without folder/send tags (ignore category & flag labels)
+  // inbox: explicit INBOX label, inbound reply needing action on a sent thread,
+  // or threads without folder/send tags (ignore category & flag labels)
   const folderOnlyLabels = labels.filter(
     (l) => !l.startsWith("CATEGORY_") && l !== "UNREAD" && l !== "IMPORTANT" && l !== "STARRED"
   );
   return (
     labels.includes("INBOX") ||
+    (th.state === "needs_reply" && th.latest_send_status !== "draft") ||
     (folderOnlyLabels.length === 0 && th.latest_send_status !== "draft" && th.latest_send_status !== "sent")
   );
 }
@@ -266,7 +272,7 @@ const STYLES = `
     width: 100%;
     height: 2rem;
     padding: 0 2rem 0 2rem;
-    background: var(--field-fill);
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 0.375rem;
     color: var(--text-primary);
@@ -488,9 +494,9 @@ const STYLES = `
 
   .contacts-search-input {
     width: 100%;
-    height: 1.875rem;
+    height: 2rem;
     padding: 0 0.625rem;
-    background: var(--field-fill);
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 0.375rem;
     color: var(--text-primary);
@@ -666,33 +672,12 @@ const STYLES = `
     display: none;
   }
 
-  .mobile-controls-row {
+  .mobile-primary-select-wrap {
     display: contents;
   }
 
-  .mobile-folder-icon-wrap {
-    position: relative;
-    height: 2rem;
-    width: 2rem;
-    border-radius: 0.375rem;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--text-primary);
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    cursor: pointer;
-    overflow: hidden;
-  }
-  .mobile-folder-select-overlay {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-    appearance: none;
-    border: none;
+  .mobile-secondary-row {
+    display: none;
   }
 
   .btn-icon-mobile {
@@ -755,38 +740,61 @@ const STYLES = `
   }
   .spin { animation: spin 0.9s linear infinite; }
 
+  .mailbox-select-slot {
+    min-width: 0;
+    max-width: 16rem;
+    flex: 0 1 auto;
+  }
+
+  .mobile-secondary-slot {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   @media (max-width: 960px) {
     .mobile-only {
       display: inline-flex;
     }
-    .topbar-left {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 0.5rem;
-      width: 100%;
+    .hide-on-mobile {
+      display: none !important;
     }
-    .mobile-controls-row {
+    .inbox-topbar {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      flex-wrap: nowrap;
-      gap: 0.375rem;
-      width: 100%;
-      min-width: 0;
+      gap: 0.5rem;
     }
-    .mobile-controls-row .mailbox-select {
+    .topbar-left {
+      display: contents;
+    }
+    .mailbox-select-slot {
+      order: 1;
       flex: 1 1 0;
       min-width: 0;
       max-width: none;
     }
-    .mobile-controls-row .mobile-state-select {
-      flex: 0 1 7.75rem;
-      min-width: 0;
-      max-width: 7.75rem;
+    .topbar-actions {
+      order: 2;
+      flex-shrink: 0;
+      gap: 0.375rem;
+    }
+    .topbar-actions .btn-action {
+      padding: 0 0.6rem;
     }
     .search-wrap {
+      order: 3;
+      flex: 0 0 100%;
       min-width: 0;
       max-width: none;
       width: 100%;
+    }
+    .mobile-secondary-row {
+      order: 4;
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      width: 100%;
+      min-width: 0;
     }
     .inbox-body {
       flex-direction: column;
@@ -871,10 +879,14 @@ export default component$(() => {
   const loadingRules = useSignal(false);
   const error = useSignal<string | null>(null);
   const showCompose = useSignal(false);
+  const composeDraftId = useSignal<string | undefined>(undefined);
+  const composeDraftMailboxId = useSignal<string | undefined>(undefined);
   const composeReplyTo = useSignal<string | undefined>(undefined);
+  const composeInitialCc = useSignal<string | undefined>(undefined);
   const composeReplySubject = useSignal<string | undefined>(undefined);
   const composeReplyThreadId = useSignal<string | undefined>(undefined);
   const composeInitialHtml = useSignal<string | undefined>(undefined);
+  const composeInitialAttachments = useSignal<DraftAttachment[] | undefined>(undefined);
   const showRules = useSignal(false);
   const showWizard = useSignal(false);
   const showThread = useSignal(false);
@@ -915,26 +927,17 @@ export default component$(() => {
         selectedMailboxId.value !== "__all__" &&
         !inboxSessionCache.mailboxes.some((m) => m.id === selectedMailboxId.value)
       ) {
-        selectedMailboxId.value = inboxSessionCache.mailboxes[0]?.id ?? "__all__";
+        selectedMailboxId.value = "__all__";
       }
     } else {
       loading.value = true;
       error.value = null;
       try {
-        const result = await safeInvoke<InboxMailbox[]>(
-          "inbox_list_mailboxes",
-          undefined,
-          [],
-          1500
-        );
+        const result = await invoke<InboxMailbox[]>("inbox_list_mailboxes");
         inboxSessionCache.mailboxes = result ?? [];
         mailboxes.value = inboxSessionCache.mailboxes;
-
-        if (inboxSessionCache.mailboxes.length > 0 && selectedMailboxId.value === "__all__") {
-          selectedMailboxId.value = inboxSessionCache.mailboxes[0].id;
-        }
       } catch (e: any) {
-        error.value = e?.message ?? "Failed to load mailboxes";
+        error.value = typeof e === "string" ? e : (e?.message ?? "Failed to load mailboxes");
       } finally {
         loading.value = false;
       }
@@ -972,36 +975,51 @@ export default component$(() => {
     flushQueues();
     safeInvoke<number>("inbox_tick_warmup", undefined, 0, 1500);
 
-    // Sync active mailboxes automatically as soon as the user opens the Inbox app
-    const activeNonAlias = mailboxes.value.filter((m) => m.is_active && m.kind !== "alias");
-    if (activeNonAlias.length > 0) {
+    // Sync active mailboxes automatically on open and periodically while viewing Inbox
+    let autoSyncInFlight = false;
+    const runAutoSync = (refreshWhenEmpty = false) => {
+      if (autoSyncInFlight) return;
+      const activeNonAlias = mailboxes.value.filter((m) => m.is_active && m.kind !== "alias");
+      if (activeNonAlias.length === 0) return;
+      autoSyncInFlight = true;
       Promise.allSettled(
-        activeNonAlias.map((mb) => safeInvoke<number>("inbox_sync_mailbox", { mailboxId: mb.id }, 0, 15000))
-      ).then((results) => {
-        const syncedNew = results.some((r) => r.status === "fulfilled" && (r.value ?? 0) > 0);
-        if (syncedNew) {
-          inboxSessionCache.threads.clear();
-          const curMb = selectedMailboxId.value;
-          safeInvoke<InboxThread[]>(
-            "inbox_list_threads",
-            { mailboxId: curMb === "__all__" ? null : curMb, stateFilter: null, limit: 150, offset: 0 },
-            threads.value,
-            2500
-          ).then((list) => {
-            if (Array.isArray(list)) {
-              inboxSessionCache.threads.set(curMb, list);
-              threads.value = list;
-            }
-          });
-          refreshReviewCount();
-        }
-      });
-    }
+        activeNonAlias.map((mb) => safeInvoke<number>("inbox_sync_mailbox", { mailboxId: mb.id }, 0, 45000))
+      )
+        .then((results) => {
+          const syncedNew = results.some((r) => r.status === "fulfilled" && (r.value ?? 0) > 0);
+          if (syncedNew || (refreshWhenEmpty && threads.value.length === 0)) {
+            inboxSessionCache.threads.clear();
+            const curMb = selectedMailboxId.value;
+            invoke<InboxThread[]>(
+              "inbox_list_threads",
+              { mailboxId: curMb === "__all__" ? null : curMb, stateFilter: null, limit: 150, offset: 0 },
+            )
+              .then((list) => {
+                if (Array.isArray(list)) {
+                  inboxSessionCache.threads.set(curMb, list);
+                  threads.value = list;
+                }
+              })
+              .catch(() => {});
+            refreshReviewCount();
+          }
+        })
+        .finally(() => {
+          autoSyncInFlight = false;
+        });
+    };
+    runAutoSync(true);
 
     const flushTimer = setInterval(flushQueues, 60_000);
+    const syncTimer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        runAutoSync(false);
+      }
+    }, 30_000);
 
     cleanup(() => {
       clearInterval(flushTimer);
+      clearInterval(syncTimer);
       unlisten?.();
     });
   });
@@ -1019,24 +1037,22 @@ export default component$(() => {
 
     const cacheKey = mbId;
     const cached = inboxSessionCache.threads.get(cacheKey);
-    if (cached) {
+    if (cached && cached.length > 0) {
       threads.value = cached;
       return;
     }
 
     loading.value = true;
     try {
-      const result = await safeInvoke<InboxThread[]>(
+      const result = await invoke<InboxThread[]>(
         "inbox_list_threads",
         { mailboxId: mbId === "__all__" ? null : mbId, stateFilter: null, limit: 150, offset: 0 },
-        [],
-        2500
       );
-      const list = result ?? [];
+      const list = Array.isArray(result) ? result : [];
       inboxSessionCache.threads.set(cacheKey, list);
       threads.value = list;
     } catch (e: any) {
-      error.value = e?.message ?? "Failed to load threads";
+      error.value = typeof e === "string" ? e : (e?.message ?? "Failed to load threads");
     } finally {
       loading.value = false;
     }
@@ -1296,6 +1312,25 @@ export default component$(() => {
     }
   });
 
+  const refreshThreadsList = $(async () => {
+    const mbKey = selectedMailboxId.value;
+    inboxSessionCache.threads.clear();
+    try {
+      const list = await invoke<InboxThread[]>(
+        "inbox_list_threads",
+        { mailboxId: mbKey === "__all__" ? null : mbKey, stateFilter: null, limit: 150, offset: 0 },
+      );
+      if (Array.isArray(list)) {
+        inboxSessionCache.threads.set(mbKey, list);
+        if (selectedMailboxId.value === mbKey) {
+          threads.value = list;
+        }
+      }
+    } catch {
+      // keep current threads on transient list refresh error
+    }
+  });
+
   const handleSelectMailbox = $((id: string) => {
     selectedMailboxId.value = id;
     selectedThreadId.value = null;
@@ -1323,45 +1358,60 @@ export default component$(() => {
     const mbId = selectedThread.value?.mailbox_id || (selectedMailboxId.value !== "__all__" ? selectedMailboxId.value : mailboxes.value[0]?.id);
     if (!selectedThreadId.value || !mbId) return;
     try {
-      const draft = await safeInvoke<InboxMessage>(
+      const rawSubj = (selectedThread.value?.subject ?? "").trim();
+      const replySubject = rawSubj
+        ? /^re:/i.test(rawSubj)
+          ? rawSubj
+          : `Re: ${rawSubj}`
+        : "Re:";
+      const latestInbound = [...messages.value].reverse().find((m) => m.direction === "in");
+      const latestWithMid = [...messages.value]
+        .reverse()
+        .find((m) => Boolean(m.message_id_header && m.message_id_header.trim()));
+      const fallbackOut = [...messages.value].reverse().find((m) => m.direction === "out");
+      let replyToAddrs = selectedThread.value?.sender_email
+        ? JSON.stringify([selectedThread.value.sender_email])
+        : "[]";
+      if (latestInbound?.from_addr) {
+        replyToAddrs = JSON.stringify([latestInbound.from_addr]);
+      } else if (fallbackOut?.to_addrs) {
+        replyToAddrs = fallbackOut.to_addrs;
+      }
+
+      const draft = await invoke<InboxMessage>(
         "inbox_save_draft",
         {
           data: {
             thread_id: selectedThreadId.value,
             mailbox_id: mbId,
-            subject: selectedThread.value?.subject ?? "",
-            to_addrs: selectedThread.value?.sender_email ? JSON.stringify([selectedThread.value.sender_email]) : "[]",
+            subject: replySubject,
+            in_reply_to: latestWithMid?.message_id_header ?? null,
+            to_addrs: replyToAddrs,
             body_text: payload.text,
             body_html: payload.html || null,
             attachments: payload.attachments ?? null,
           },
         },
-        null as any,
-        2500
       );
       if (draft) {
         let finalMsg = draft;
         if (payload.mode === "schedule" && payload.sendAfter) {
-          const sched = await safeInvoke<InboxMessage>(
+          const sched = await invoke<InboxMessage>(
             "inbox_schedule_send",
             { messageId: draft.id, sendAfter: payload.sendAfter },
-            null as any,
-            2500
           );
           if (sched) finalMsg = sched;
         } else if (payload.mode === "send") {
-          const sent = await safeInvoke<InboxMessage>(
-            "inbox_send",
-            { draftId: draft.id },
-            null as any,
-            15000
-          );
+          const sent = await invoke<InboxMessage>("inbox_send", { draftId: draft.id });
           if (sent) finalMsg = sent;
         }
         messages.value = [...messages.value, finalMsg];
+        await refreshThreadsList();
       }
     } catch (e: any) {
-      error.value = e?.message ?? "Failed to send reply";
+      const msg = typeof e === "string" ? e : (e?.message ?? "Failed to send reply");
+      error.value = msg;
+      throw new Error(msg);
     }
   });
 
@@ -1803,56 +1853,133 @@ export default component$(() => {
     subject: string;
     body: string;
     bodyHtml?: string;
+    draftId?: string;
     threadId?: string;
     mode?: "send" | "draft" | "schedule";
     sendAfter?: number;
-    attachments?: { filename: string; url: string; content_type?: string; size_bytes?: number }[];
+    attachments?: DraftAttachment[];
   }) => {
-    showCompose.value = false;
+    error.value = null;
     try {
-      const ccList = (data.cc || "")
-        .split(",")
+      const toList = (data.to || "")
+        .split(/[,;]/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const draft = await safeInvoke<InboxMessage>(
-        "inbox_save_draft",
-        {
-          data: {
-            thread_id: data.threadId ?? null,
-            mailbox_id: data.mailboxId,
-            subject: data.subject,
-            to_addrs: JSON.stringify([data.to]),
-            cc_addrs: ccList.length > 0 ? JSON.stringify(ccList) : null,
-            body_text: data.body,
-            body_html: data.bodyHtml || null,
-            attachments: data.attachments ?? null,
-          },
-        },
-        null as any,
-        2500
-      );
-      if (draft && data.mode === "schedule" && data.sendAfter) {
-        await safeInvoke<InboxMessage>(
+      const ccList = (data.cc || "")
+        .split(/[,;]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const draftPayload = {
+        thread_id: data.threadId ?? null,
+        mailbox_id: data.mailboxId,
+        subject: data.subject,
+        to_addrs: JSON.stringify(toList),
+        cc_addrs: ccList.length > 0 ? JSON.stringify(ccList) : null,
+        body_text: data.body,
+        body_html: data.bodyHtml || null,
+        attachments: data.attachments ?? null,
+      };
+      const draft = data.draftId
+        ? await invoke<InboxMessage>("inbox_update_draft", {
+            draftId: data.draftId,
+            data: draftPayload,
+          })
+        : await invoke<InboxMessage>("inbox_save_draft", {
+            data: draftPayload,
+          });
+      if (!draft?.id) {
+        throw new Error("Draft could not be saved.");
+      }
+      if (data.mode === "schedule" && data.sendAfter) {
+        await invoke<InboxMessage>(
           "inbox_schedule_send",
           { messageId: draft.id, sendAfter: data.sendAfter },
-          null as any,
-          2500
         );
-      } else if (draft && data.mode !== "draft") {
-        await safeInvoke<InboxMessage>("inbox_send", { draftId: draft.id }, null as any, 15000);
-        if (data.threadId && data.threadId === selectedThreadId.value) {
-          const refreshedMsgs = await safeInvoke<InboxMessage[]>(
-            "inbox_list_messages",
-            { threadId: data.threadId },
-            messages.value,
-            1500
-          );
-          messages.value = refreshedMsgs;
-        }
+      } else if (data.mode !== "draft") {
+        await invoke<InboxMessage>("inbox_send", { draftId: draft.id });
       }
+      const tid = data.threadId || draft.thread_id || selectedThreadId.value;
+      if (tid && tid === selectedThreadId.value) {
+        const refreshedMsgs = await invoke<InboxMessage[]>(
+          "inbox_list_messages",
+          { threadId: tid },
+        );
+        messages.value = refreshedMsgs;
+      }
+      showCompose.value = false;
+      composeDraftId.value = undefined;
+      composeDraftMailboxId.value = undefined;
+      composeInitialCc.value = undefined;
+      composeInitialAttachments.value = undefined;
+      await refreshThreadsList();
     } catch (e: any) {
-      error.value = e?.message ?? "Failed to send email";
+      const msg = typeof e === "string" ? e : (e?.message ?? "Failed to process email");
+      error.value = msg;
+      throw new Error(msg);
     }
+  });
+
+  const handleEditDraft = $(async (draft: InboxMessage) => {
+    const parseAddrs = (raw?: string | null): string => {
+      if (!raw) return "";
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.map((x) => String(x).trim()).filter(Boolean).join(", ");
+        }
+      } catch {
+        // fallback raw string
+      }
+      return raw.trim();
+    };
+    let existingAtts: DraftAttachment[] = [];
+    if (draft.thread_id) {
+      try {
+        const allAtts = await inboxListThreadAttachments(draft.thread_id);
+        existingAtts = allAtts
+          .filter((a) => a.message_id === draft.id && Boolean(a.r2_key))
+          .map((a) => ({
+            id: a.id,
+            filename: a.filename,
+            url: String(a.r2_key),
+            content_type: a.content_type,
+            size_bytes: a.size_bytes,
+          }));
+      } catch {
+        existingAtts = [];
+      }
+    }
+    const plainHtml = draft.body_text
+      ? draft.body_text
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .split(/\n{2,}/)
+          .map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`)
+          .join("")
+      : "";
+    composeDraftId.value = draft.id;
+    composeDraftMailboxId.value = draft.mailbox_id || undefined;
+    composeReplyThreadId.value = draft.thread_id ?? undefined;
+    composeReplyTo.value = parseAddrs(draft.to_addrs);
+    composeInitialCc.value = parseAddrs(draft.cc_addrs) || undefined;
+    composeReplySubject.value = draft.subject ?? selectedThread.value?.subject ?? "";
+    composeInitialHtml.value = draft.body_html || plainHtml || "";
+    composeInitialAttachments.value = existingAtts;
+    showCompose.value = true;
+  });
+
+  const handleSendDraft = $(async (draft: InboxMessage) => {
+    await invoke<InboxMessage>("inbox_send", { draftId: draft.id });
+    if (selectedThreadId.value) {
+      const refreshed = await invoke<InboxMessage[]>(
+        "inbox_list_messages",
+        { threadId: selectedThreadId.value },
+      );
+      messages.value = refreshed;
+    }
+    await refreshThreadsList();
+    await refreshReviewCount();
   });
 
   const loadRules = $(async () => {
@@ -1939,78 +2066,45 @@ export default component$(() => {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  const mailboxOptions: InboxSelectOption[] = [
+    { value: "__all__", label: `All Mailboxes (${mailboxes.value.length})`, icon: "mailbox" },
+    ...mailboxes.value.map((mb) => ({
+      value: mb.id,
+      label: `${mb.address} (${mb.kind})`,
+      shortLabel: mb.address,
+      icon: "mail" as const,
+    })),
+  ];
+
+  const folderOptions: InboxSelectOption[] = [
+    { value: "inbox", label: "Inbox", icon: "inbox" },
+    { value: "sent", label: "Sent", icon: "send" },
+    { value: "drafts", label: "Drafts", icon: "file" },
+    { value: "spam", label: "Spam / Junk", icon: "spam" },
+    { value: "trash", label: "Trash", icon: "trash" },
+    { value: "all", label: "All Mail", icon: "mail" },
+  ];
+
+  const stateOptions: InboxSelectOption[] = STATE_SIDEBAR_ITEMS.map((st) => ({
+    value: st.key,
+    label: st.label,
+    dotColor: st.dotColor,
+    icon: st.dotColor ? undefined : "sliders",
+  }));
+
   return (
     <div class="inbox-page" data-dragging={dragState.value?.active ? "true" : "false"}>
       {/* Top bar — zero outer padding */}
       <div class="inbox-topbar">
         <div class="topbar-left">
-          <div class="mobile-controls-row">
-            <div class="mobile-folder-icon-wrap mobile-only" title={`Folder: ${activeFolder.value}`}>
-              {activeFolder.value === "sent" ? (
-                <LuSend style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-              ) : activeFolder.value === "drafts" ? (
-                <LuFileText style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-              ) : activeFolder.value === "spam" ? (
-                <LuAlertOctagon style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-              ) : activeFolder.value === "trash" ? (
-                <LuTrash2 style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-              ) : activeFolder.value === "all" ? (
-                <LuMail style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-              ) : (
-                <LuInbox style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-              )}
-              <select
-                class="mobile-folder-select-overlay"
-                aria-label="Select folder"
-                value={activeFolder.value}
-                onChange$={(e) => { activeFolder.value = (e.target as HTMLSelectElement).value as FolderKey; }}
-              >
-                <option value="inbox">Inbox</option>
-                <option value="sent">Sent</option>
-                <option value="drafts">Drafts</option>
-                <option value="spam">Spam / Junk</option>
-                <option value="trash">Trash</option>
-                <option value="all">All Mail</option>
-              </select>
-            </div>
-
-            <select
-              class="mailbox-select"
+          <div class="mailbox-select-slot">
+            <InboxSelectPopover
+              fullWidth
               value={selectedMailboxId.value}
-              aria-label="Select mailbox"
-              onChange$={(e) => handleSelectMailbox((e.target as HTMLSelectElement).value)}
-            >
-              <option value="__all__">{`All Mailboxes (${mailboxes.value.length})`}</option>
-              {mailboxes.value.map((mb) => (
-                <option key={mb.id} value={mb.id}>
-                  {`${mb.address} (${mb.kind})`}
-                </option>
-              ))}
-            </select>
-
-            <select
-              class="mailbox-select mobile-state-select mobile-only"
-              aria-label="Select state"
-              value={activeState.value}
-              onChange$={(e) => { activeState.value = (e.target as HTMLSelectElement).value as StateFilterKey; }}
-            >
-              {STATE_SIDEBAR_ITEMS.map((st) => (
-                <option key={st.key} value={st.key}>
-                  {st.label}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              class="btn-icon-mobile mobile-only"
-              data-active={mobileContactsOpen.value ? "true" : "false"}
-              title="Contacts"
-              aria-label="Toggle contacts"
-              onClick$={() => { mobileContactsOpen.value = !mobileContactsOpen.value; }}
-            >
-              <LuUsers style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
-            </button>
+              options={mailboxOptions}
+              ariaLabel="Select mailbox"
+              onChange$={handleSelectMailbox}
+            />
           </div>
 
           <div class="search-wrap">
@@ -2020,7 +2114,7 @@ export default component$(() => {
               class="search-input"
               placeholder="Search emails by sender, email, or subject…"
               value={searchQuery.value}
-              onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
+              onInput$={(_, el) => { searchQuery.value = el.value; }}
             />
             {searchQuery.value && (
               <button
@@ -2032,6 +2126,43 @@ export default component$(() => {
                 <LuX style="width:0.85rem;height:0.85rem;" />
               </button>
             )}
+          </div>
+
+          <div class="mobile-secondary-row mobile-only">
+            <div class="mobile-secondary-slot">
+              <InboxSelectPopover
+                fullWidth
+                value={activeFolder.value}
+                options={folderOptions}
+                ariaLabel="Select folder"
+                onChange$={(val) => {
+                  activeFolder.value = val as FolderKey;
+                  activeState.value = "all";
+                }}
+              />
+            </div>
+
+            <div class="mobile-secondary-slot">
+              <InboxSelectPopover
+                fullWidth
+                align="right"
+                value={activeState.value}
+                options={stateOptions}
+                ariaLabel="Select state"
+                onChange$={(val) => { activeState.value = val as StateFilterKey; }}
+              />
+            </div>
+
+            <button
+              type="button"
+              class="btn-icon-mobile mobile-only"
+              data-active={mobileContactsOpen.value ? "true" : "false"}
+              title="Contacts"
+              aria-label="Toggle contacts"
+              onClick$={() => { mobileContactsOpen.value = !mobileContactsOpen.value; }}
+            >
+              <LuUsers style="width:0.95rem;height:0.95rem;" stroke-width="1.25" />
+            </button>
           </div>
         </div>
 
@@ -2049,14 +2180,14 @@ export default component$(() => {
           )}
           <button
             type="button"
-            class="btn-action"
+            class="btn-action hide-on-mobile"
             onClick$={() => nav("/dashboard/inbox/review/")}
           >
             <LuSparkles style="width:0.85rem;height:0.85rem;" stroke-width="1.25" />
             Review
             {pendingReviewCount.value > 0 && (
               <span
-                style="margin-left:0.2rem;padding:0.05rem 0.4rem;border-radius:999px;background:var(--accent);color:#fff;font-size:0.7rem;font-weight:600;line-height:1.3;"
+                style="margin-left:0.2rem;padding:0.05rem 0.4rem;border-radius:999px;background:var(--accent);color:var(--button-primary-text);font-size:0.7rem;font-weight:600;line-height:1.3;"
               >
                 {pendingReviewCount.value}
               </span>
@@ -2064,7 +2195,7 @@ export default component$(() => {
           </button>
           <button
             type="button"
-            class="btn-action"
+            class="btn-action hide-on-mobile"
             onClick$={async () => {
               showRules.value = true;
               await loadRules();
@@ -2075,7 +2206,7 @@ export default component$(() => {
           </button>
           <button
             type="button"
-            class="btn-action"
+            class="btn-action hide-on-mobile"
             onClick$={() => { showWizard.value = true; }}
           >
             <LuPlus style="width:0.85rem;height:0.85rem;" stroke-width="1" />
@@ -2083,12 +2214,16 @@ export default component$(() => {
           </button>
           <button
             type="button"
-            class="btn-action btn-action-primary"
+            class="btn-action"
             onClick$={() => {
+              composeDraftId.value = undefined;
+              composeDraftMailboxId.value = undefined;
               composeReplyTo.value = undefined;
+              composeInitialCc.value = undefined;
               composeReplySubject.value = undefined;
               composeReplyThreadId.value = undefined;
               composeInitialHtml.value = undefined;
+              composeInitialAttachments.value = undefined;
               showCompose.value = true;
             }}
           >
@@ -2123,7 +2258,7 @@ export default component$(() => {
             data-drop-kind="folder"
             data-drop-value="inbox"
             data-drop-hover={dropTarget.value?.kind === "folder" && dropTarget.value?.value === "inbox" ? "true" : "false"}
-            onClick$={() => { activeFolder.value = "inbox"; }}
+            onClick$={() => { activeFolder.value = "inbox"; activeState.value = "all"; }}
           >
             <span class="folder-left">
               <LuInbox style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
@@ -2136,7 +2271,7 @@ export default component$(() => {
             type="button"
             class="folder-btn"
             data-active={activeFolder.value === "sent" ? "true" : "false"}
-            onClick$={() => { activeFolder.value = "sent"; }}
+            onClick$={() => { activeFolder.value = "sent"; activeState.value = "all"; }}
           >
             <span class="folder-left">
               <LuSend style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
@@ -2149,7 +2284,7 @@ export default component$(() => {
             type="button"
             class="folder-btn"
             data-active={activeFolder.value === "drafts" ? "true" : "false"}
-            onClick$={() => { activeFolder.value = "drafts"; }}
+            onClick$={() => { activeFolder.value = "drafts"; activeState.value = "all"; }}
           >
             <span class="folder-left">
               <LuFileText style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
@@ -2165,7 +2300,7 @@ export default component$(() => {
             data-drop-kind="folder"
             data-drop-value="spam"
             data-drop-hover={dropTarget.value?.kind === "folder" && dropTarget.value?.value === "spam" ? "true" : "false"}
-            onClick$={() => { activeFolder.value = "spam"; }}
+            onClick$={() => { activeFolder.value = "spam"; activeState.value = "all"; }}
           >
             <span class="folder-left">
               <LuAlertOctagon style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
@@ -2181,7 +2316,7 @@ export default component$(() => {
             data-drop-kind="folder"
             data-drop-value="trash"
             data-drop-hover={dropTarget.value?.kind === "folder" && dropTarget.value?.value === "trash" ? "true" : "false"}
-            onClick$={() => { activeFolder.value = "trash"; }}
+            onClick$={() => { activeFolder.value = "trash"; activeState.value = "all"; }}
           >
             <span class="folder-left">
               <LuTrash2 style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
@@ -2194,7 +2329,7 @@ export default component$(() => {
             type="button"
             class="folder-btn"
             data-active={activeFolder.value === "all" ? "true" : "false"}
-            onClick$={() => { activeFolder.value = "all"; }}
+            onClick$={() => { activeFolder.value = "all"; activeState.value = "all"; }}
           >
             <span class="folder-left">
               <LuMail style="width:0.9rem;height:0.9rem;" stroke-width="1.25" />
@@ -2226,7 +2361,9 @@ export default component$(() => {
                     ? "true"
                     : "false"
                 }
-                onClick$={() => { activeState.value = st.key; }}
+                onClick$={() => {
+                  activeState.value = activeState.value === st.key && st.key !== "all" ? "all" : st.key;
+                }}
               >
                 <span class="folder-left">
                   {st.dotColor && (
@@ -2252,7 +2389,7 @@ export default component$(() => {
               threads={filteredThreads.value}
               selectedId={selectedThreadId.value}
               loading={loading.value}
-              showCategories={activeFolder.value === "inbox" || activeFolder.value === "all"}
+              showCategories={(activeFolder.value === "inbox" || activeFolder.value === "all") && activeState.value === "all"}
               draggingThreadId={dragState.value?.active ? dragState.value.threadId : null}
               dropTarget={dropTarget.value}
               activeContact={
@@ -2393,12 +2530,18 @@ export default component$(() => {
           showThread.value = false;
         })}
         onExpandReply$={(payload) => {
+          composeDraftId.value = undefined;
+          composeDraftMailboxId.value = undefined;
+          composeInitialCc.value = undefined;
+          composeInitialAttachments.value = undefined;
           composeReplyThreadId.value = selectedThread.value?.id;
           composeReplyTo.value = selectedThread.value?.sender_email || "";
           composeReplySubject.value = selectedThread.value?.subject || "";
           composeInitialHtml.value = payload.html || undefined;
           showCompose.value = true;
         }}
+        onEditDraft$={handleEditDraft}
+        onSendDraft$={handleSendDraft}
         onRefresh$={$(async () => {
           if (selectedThreadId.value) {
             const refreshed = await safeInvoke<InboxMessage[]>(
@@ -2428,18 +2571,25 @@ export default component$(() => {
       <ComposeModal
         open={showCompose.value}
         mailboxes={mailboxes.value}
-        defaultMailboxId={composeDefaultMailboxId}
+        defaultMailboxId={composeDraftMailboxId.value ?? composeDefaultMailboxId}
+        draftId={composeDraftId.value}
         replyThreadId={composeReplyThreadId.value}
         replySubject={composeReplySubject.value}
         replyTo={composeReplyTo.value}
+        initialCc={composeInitialCc.value}
         initialBodyHtml={composeInitialHtml.value}
+        initialAttachments={composeInitialAttachments.value}
         onSend$={handleComposeSend}
         onClose$={$(() => {
           showCompose.value = false;
+          composeDraftId.value = undefined;
+          composeDraftMailboxId.value = undefined;
           composeReplyTo.value = undefined;
+          composeInitialCc.value = undefined;
           composeReplySubject.value = undefined;
           composeReplyThreadId.value = undefined;
           composeInitialHtml.value = undefined;
+          composeInitialAttachments.value = undefined;
         })}
       />
 

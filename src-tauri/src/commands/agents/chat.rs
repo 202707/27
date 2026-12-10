@@ -2091,26 +2091,40 @@ pub(crate) async fn execute_chat_turn_for_profile(
                     &tool_use.input,
                 )
                 .await
-            } else if let Some(ref bot) = active_bot {
-                if super::bots::requires_bot_approval(&bot.approval_mode, &tool_use.name) {
-                    super::bots::queue_bot_approval_task(
-                        &conn,
-                        &profile_id,
-                        bot,
-                        &session_id,
-                        &tool_use.name,
-                        &tool_use.input,
-                    )
-                    .await
-                } else {
-                    tools::execute(&tool_use.name, tool_use.input.clone(), &ctx).await
-                }
+            } else if active_bot.as_ref().is_some_and(|bot| {
+                super::bots::requires_bot_approval(&bot.approval_mode, &tool_use.name)
+            }) {
+                let bot = active_bot.as_ref().unwrap();
+                super::bots::queue_bot_approval_task(
+                    &conn,
+                    &profile_id,
+                    bot,
+                    &session_id,
+                    &tool_use.name,
+                    &tool_use.input,
+                )
+                .await
+            } else if tool_use.name == "system_get_deploy_status"
+                || tool_use.name == "system_deploy_site"
+            {
+                crate::commands::deploy::execute_agent_deploy_tool(
+                    &tool_use.name,
+                    &tool_use.input,
+                    &app,
+                    &state,
+                    &conn,
+                    &profile_id,
+                )
+                .await
             } else {
                 tools::execute(&tool_use.name, tool_use.input.clone(), &ctx).await
             };
 
             match exec_res {
                 Ok(val) => {
+                    if tool_use.name == "system_repair_db" {
+                        state.schema_cache.write().await.remove(&profile_id);
+                    }
                     let _ = app.emit(
                         "chat-tool-call",
                         ToolCallEvent {

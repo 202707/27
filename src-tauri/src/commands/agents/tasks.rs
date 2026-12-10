@@ -99,6 +99,7 @@ pub struct AgentNotificationItem {
     pub task_type: Option<String>,
     pub action: Option<String>,
     pub reason: Option<String>,
+    pub output: Option<String>,
     pub sources: Vec<String>,
     pub payload: serde_json::Value,
     pub is_read: bool,
@@ -644,6 +645,8 @@ pub async fn list_agent_notifications(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    prune_expired_agent_tasks_if_due(&conn, &profile_id).await;
+
     let mut items: Vec<AgentNotificationItem> = Vec::new();
     let max_rows = limit.unwrap_or(100).clamp(1, 200);
     let f = filter.unwrap_or_else(|| "all".into()).to_lowercase();
@@ -657,7 +660,7 @@ pub async fn list_agent_notifications(
     };
 
     let sql = format!(
-        "SELECT id, agent_id, title, status, task_type, input, is_read, error, created_at, updated_at \
+        "SELECT id, agent_id, title, status, task_type, input, output, is_read, error, created_at, updated_at \
          FROM agent_tasks \
          WHERE profile_id = ?1 {} \
          ORDER BY CASE WHEN status = 'awaiting_approval' THEN 0 ELSE 1 END, created_at DESC \
@@ -677,10 +680,14 @@ pub async fn list_agent_notifications(
         let status: String = r.get(3).unwrap_or_default();
         let task_type: Option<String> = r.get(4).unwrap_or(None);
         let input_str: String = r.get::<Option<String>>(5).unwrap_or(None).unwrap_or_else(|| "{}".into());
-        let is_read = r.get::<i64>(6).unwrap_or(0) != 0 && status != "awaiting_approval";
-        let error: Option<String> = r.get(7).unwrap_or(None);
-        let created_at: i64 = r.get(8).unwrap_or(0);
-        let updated_at: i64 = r.get(9).unwrap_or(0);
+        let output: Option<String> = r
+            .get::<Option<String>>(6)
+            .unwrap_or(None)
+            .filter(|s| !s.trim().is_empty());
+        let is_read = r.get::<i64>(7).unwrap_or(0) != 0 && status != "awaiting_approval";
+        let error: Option<String> = r.get(8).unwrap_or(None);
+        let created_at: i64 = r.get(9).unwrap_or(0);
+        let updated_at: i64 = r.get(10).unwrap_or(0);
 
         let parsed: serde_json::Value =
             serde_json::from_str(&input_str).unwrap_or_else(|_| serde_json::json!({}));
@@ -702,6 +709,7 @@ pub async fn list_agent_notifications(
             task_type,
             action,
             reason,
+            output,
             sources,
             payload,
             is_read,
@@ -750,6 +758,7 @@ pub async fn list_agent_notifications(
                     task_type: Some(typ.clone()),
                     action: Some(format!("crm_{}", typ)),
                     reason: if body.is_empty() { None } else { Some(body) },
+                    output: None,
                     sources: tid.into_iter().map(|t| format!("inbox:{}", t)).collect(),
                     payload: serde_json::json!({}),
                     is_read: false,
@@ -1041,4 +1050,323 @@ pub async fn resolve_agent_approval(
     }
 
     Ok(serde_json::json!({ "status": new_status }))
+}
+
+async fn reject_single_non_crm_approval(
+    state: &Arc<AppState>,
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    reason: &str,
+) -> Result<(), String> {
+    if crate::commands::agents::tools::artifacts::resolve_artifact_approval_internal(
+        conn,
+        profile_id,
+        approval_id,
+        false,
+        Some(reason.to_string()),
+    )
+    .await
+    .is_ok()
+    {
+        return Ok(());
+    }
+
+    if crate::commands::inbox::agent::resolve_inbox_approval_internal(
+        conn,
+        profile_id,
+        approval_id,
+        false,
+        Some(reason.to_string()),
+    )
+    .await
+    .is_ok()
+    {
+        return Ok(());
+    }
+
+    if crate::commands::social::agent::resolve_social_approval_internal(
+        conn,
+        profile_id,
+        approval_id,
+        false,
+        Some(reason.to_string()),
+    )
+    .await
+    .is_ok()
+    {
+        return Ok(());
+    }
+
+    if let Ok(mut wf_rows) = conn
+        .query(
+            "SELECT workflow_instance_id, task_type FROM agent_tasks \
+             WHERE id = ?1 AND profile_id = ?2 AND status = 'awaiting_approval' LIMIT 1",
+            crate::turso_params![approval_id.to_string(), profile_id.to_string()],
+        )
+        .await
+    {
+        if let Ok(Some(r)) = wf_rows.next().await {
+            let wf_id: Option<String> = r.get(0).unwrap_or(None);
+            let task_type: Option<String> = r.get(1).unwrap_or(None);
+            if task_type.as_deref() == Some("bot_approval") {
+                conn.execute(
+                    "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
+                    crate::turso_params![reason.to_string(), approval_id.to_string(), profile_id.to_string()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+            if matches!(task_type.as_deref(), Some("automation") | Some("automation_approval")) {
+                if crate::commands::agents::local_runner::resolve_local_flow_approval(
+                    conn,
+                    profile_id,
+                    approval_id,
+                    false,
+                    Some(reason.to_string()),
+                )
+                .await?
+                .is_some()
+                {
+                    return Ok(());
+                }
+                if let Some(instance_id) = wf_id.filter(|s| !s.trim().is_empty()) {
+                    if crate::commands::agents::automations::notify_worker_approval(
+                        state,
+                        profile_id,
+                        &instance_id,
+                        false,
+                        Some(reason.to_string()),
+                    )
+                    .await?
+                    .is_some()
+                    {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    conn.execute(
+        "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+         WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
+        crate::turso_params![reason.to_string(), approval_id.to_string(), profile_id.to_string()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn reject_all_agent_approvals(
+    reason: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    let err_msg = reason.unwrap_or_else(|| "Rejected by human (Reject all)".into());
+
+    let mut rejected_count = crate::commands::crm_agent::reject_all_crm_approvals_internal(
+        &conn,
+        &profile_id,
+        &err_msg,
+    )
+    .await?;
+
+    let mut remaining_ids = Vec::new();
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT id FROM agent_tasks WHERE profile_id = ?1 AND status = 'awaiting_approval' ORDER BY created_at DESC LIMIT 200",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await
+    {
+        while let Ok(Some(r)) = rows.next().await {
+            if let Ok(id) = r.get::<String>(0) {
+                if !id.is_empty() {
+                    remaining_ids.push(id);
+                }
+            }
+        }
+    }
+
+    for id in remaining_ids {
+        if reject_single_non_crm_approval(state.inner(), &conn, &profile_id, &id, &err_msg)
+            .await
+            .is_ok()
+        {
+            rejected_count += 1;
+        }
+    }
+
+    Ok(serde_json::json!({
+        "status": "rejected",
+        "rejected_count": rejected_count,
+    }))
+}
+
+const AGENT_TASKS_RETENTION_SECS: i64 = 120 * 86_400;
+const AGENT_TASKS_PRUNE_INTERVAL_SECS: i64 = 86_400;
+static AGENT_TASKS_LAST_PRUNED_AT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, i64>>> =
+    std::sync::OnceLock::new();
+
+/// Deletes terminal `agent_tasks` rows older than 120 days in a single SQL `DELETE` statement,
+/// plus stale ephemeral daily/weekly/scan marker keys in `crm_config`.
+/// Pending/active rows (`awaiting_approval`, `pending`, `running`, `delayed`) are never pruned.
+pub(crate) async fn prune_expired_agent_tasks(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    now: i64,
+) -> u64 {
+    let cutoff = now - AGENT_TASKS_RETENTION_SECS;
+    let deleted = conn
+        .execute(
+            "DELETE FROM agent_tasks \
+             WHERE profile_id = ?1 \
+               AND status IN ('completed', 'approved', 'rejected', 'failed') \
+               AND COALESCE(completed_at, updated_at, created_at) < ?2",
+            crate::turso_params![profile_id.to_string(), cutoff],
+        )
+        .await
+        .unwrap_or(0);
+
+    let cut_7d = now - 7 * 86_400;
+    let cut_30d = now - 30 * 86_400;
+    let cut_90d = now - 90 * 86_400;
+    let _ = conn
+        .execute(
+            "DELETE FROM crm_config \
+             WHERE profile_id = ?1 AND updated_at > 0 AND ( \
+               (config_key LIKE 'crm.drafted_task.%' AND updated_at < ?2) \
+               OR (config_key LIKE 'crm.chased_inv.%' AND updated_at < ?3) \
+               OR (config_key LIKE 'inbox.llm_usage:%' AND updated_at < ?3) \
+               OR (config_key LIKE 'inbox.xdom_scanned:%' AND updated_at < ?4) \
+             )",
+            crate::turso_params![profile_id.to_string(), cut_7d, cut_30d, cut_90d],
+        )
+        .await;
+
+    deleted
+}
+
+/// Runs the single-call 120-day batch cleanup at most once every 24h per profile (in-memory guard).
+pub(crate) async fn prune_expired_agent_tasks_if_due(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) {
+    let now = chrono::Utc::now().timestamp();
+    let map = AGENT_TASKS_LAST_PRUNED_AT.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let should_run = match map.lock() {
+        Ok(mut guard) => {
+            let last = guard.get(profile_id).copied().unwrap_or(0);
+            if now - last >= AGENT_TASKS_PRUNE_INTERVAL_SECS {
+                guard.insert(profile_id.to_string(), now);
+                true
+            } else {
+                false
+            }
+        }
+        Err(_) => false,
+    };
+    if should_run {
+        let _ = prune_expired_agent_tasks(conn, profile_id, now).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{prune_expired_agent_tasks, AGENT_TASKS_RETENTION_SECS};
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::schema::agents::AGENT_TASKS_CREATE_SQL;
+    use crate::db::turso::TursoConn;
+
+    #[tokio::test]
+    async fn test_prune_expired_agent_tasks_deletes_terminal_older_than_120d_in_one_call() {
+        let srv = start_sqlite_pipeline_server();
+        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "test");
+        conn.execute(AGENT_TASKS_CREATE_SQL, crate::turso_params![]).await.unwrap();
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS crm_config (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, config_key TEXT NOT NULL, config_val TEXT NOT NULL DEFAULT '{}', updated_at INTEGER NOT NULL DEFAULT 0)",
+            crate::turso_params![],
+        )
+        .await
+        .unwrap();
+
+        let now = 1_800_000_000i64;
+        let old_121d = now - AGENT_TASKS_RETENTION_SECS - 86_400;
+        let fresh_119d = now - AGENT_TASKS_RETENTION_SECS + 86_400;
+        let pid = "prof_prune";
+
+        let cfg_seed = [
+            ("cfg_old_draft", "crm.drafted_task.t1.100", now - 8 * 86_400),
+            ("cfg_fresh_draft", "crm.drafted_task.t2.200", now - 2 * 86_400),
+            ("cfg_old_chase", "crm.chased_inv.i1.10", now - 31 * 86_400),
+            ("cfg_old_llm", "inbox.llm_usage:2026-01-01", now - 31 * 86_400),
+            ("cfg_old_xdom", "inbox.xdom_scanned:th1", now - 91 * 86_400),
+            ("cfg_keep_wm", "crm.capture_watermark", now - 91 * 86_400),
+        ];
+        for (id, key, ts) in cfg_seed {
+            conn.execute(
+                "INSERT INTO crm_config (id, profile_id, config_key, config_val, updated_at) VALUES (?1, ?2, ?3, '1', ?4)",
+                crate::turso_params![id.to_string(), pid.to_string(), key.to_string(), ts],
+            )
+            .await
+            .unwrap();
+        }
+
+        let seed = [
+            ("t_comp_old", pid, "completed", old_121d),
+            ("t_appr_old", pid, "approved", old_121d),
+            ("t_rej_old", pid, "rejected", old_121d),
+            ("t_fail_old", pid, "failed", old_121d),
+            ("t_comp_fresh", pid, "completed", fresh_119d),
+            ("t_wait_old", pid, "awaiting_approval", old_121d),
+            ("t_run_old", pid, "running", old_121d),
+            ("t_other_prof", "other_prof", "completed", old_121d),
+        ];
+
+        for (id, p, status, ts) in seed {
+            conn.execute(
+                "INSERT INTO agent_tasks (id, agent_id, profile_id, title, status, completed_at, created_at, updated_at) \
+                 VALUES (?1, 'crm', ?2, ?1, ?3, ?4, ?4, ?4)",
+                crate::turso_params![id.to_string(), p.to_string(), status.to_string(), ts],
+            )
+            .await
+            .unwrap();
+        }
+
+        let deleted = prune_expired_agent_tasks(&conn, pid, now).await;
+        assert_eq!(deleted, 4);
+
+        let mut rows = conn
+            .query("SELECT id FROM agent_tasks ORDER BY id ASC", crate::turso_params![])
+            .await
+            .unwrap();
+        let mut remaining = Vec::new();
+        while let Ok(Some(r)) = rows.next().await {
+            remaining.push(r.get::<String>(0).unwrap());
+        }
+        assert_eq!(
+            remaining,
+            vec!["t_comp_fresh", "t_other_prof", "t_run_old", "t_wait_old"]
+        );
+
+        let mut cfg_rows = conn
+            .query("SELECT config_key FROM crm_config ORDER BY config_key ASC", crate::turso_params![])
+            .await
+            .unwrap();
+        let mut cfg_remaining = Vec::new();
+        while let Ok(Some(r)) = cfg_rows.next().await {
+            cfg_remaining.push(r.get::<String>(0).unwrap());
+        }
+        assert_eq!(
+            cfg_remaining,
+            vec!["crm.capture_watermark", "crm.drafted_task.t2.200"]
+        );
+    }
 }

@@ -11,16 +11,139 @@ use tokio::sync::RwLock;
 static BOOT_DB_READY: AtomicBool = AtomicBool::new(false);
 static LAST_CATCHUP_TRIGGER_TS: AtomicI64 = AtomicI64::new(0);
 static DOMAIN_BG_TICK_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+static KEEP_RUNNING_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
+static ALLOW_APP_QUIT: AtomicBool = AtomicBool::new(false);
 
-/// Runs the CRM/Inbox/Social background tick once across all authorized profiles.
+const BG_PREF_FILE: &str = "keep_running_in_background.txt";
+
+pub(crate) fn should_hide_on_close(
+    keep_in_background: bool,
+    allow_quit: bool,
+    open_window_count: usize,
+) -> bool {
+    keep_in_background && !allow_quit && open_window_count <= 1
+}
+
+pub(crate) fn load_keep_running_in_background_pref() -> bool {
+    let path = crate::license::get_app_storage_dir().join(BG_PREF_FILE);
+    let enabled = std::fs::read_to_string(path)
+        .ok()
+        .map(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false);
+    KEEP_RUNNING_IN_BACKGROUND.store(enabled, Ordering::Release);
+    enabled
+}
+
+pub(crate) fn get_keep_running_in_background_pref() -> bool {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        return false;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        load_keep_running_in_background_pref()
+    }
+}
+
+pub(crate) fn set_keep_running_in_background_pref(app: &tauri::AppHandle, enabled: bool) {
+    let path = crate::license::get_app_storage_dir().join(BG_PREF_FILE);
+    let _ = crate::license::write_secure_file(&path, if enabled { "true" } else { "false" });
+    KEEP_RUNNING_IN_BACKGROUND.store(enabled, Ordering::Release);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        sync_desktop_tray(app, enabled);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn show_main_or_first_window(app: &tauri::AppHandle) {
+    if let Some(window) = app
+        .get_webview_window("main")
+        .or_else(|| app.webview_windows().values().next().cloned())
+    {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn sync_desktop_tray(app: &tauri::AppHandle, enabled: bool) {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    const TRAY_ID: &str = "bk-bg-tray";
+    if let Some(existing) = app.tray_by_id(TRAY_ID) {
+        let _ = existing.set_visible(enabled);
+        return;
+    }
+    if !enabled {
+        return;
+    }
+
+    let Ok(show_item) = MenuItem::with_id(app, "tray_show", "Show BusinessKit", true, None::<&str>) else {
+        return;
+    };
+    let Ok(quit_item) = MenuItem::with_id(app, "tray_quit", "Quit BusinessKit", true, None::<&str>) else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&show_item, &quit_item]) else {
+        return;
+    };
+
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .menu(&menu)
+        .tooltip("BusinessKit (running in background)")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            if event.id() == "tray_show" {
+                show_main_or_first_window(app);
+            } else if event.id() == "tray_quit" {
+                ALLOW_APP_QUIT.store(true, Ordering::Release);
+                app.exit(0);
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_or_first_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    if let Err(e) = builder.build(app) {
+        log::warn!("[tray] Failed to build desktop tray icon: {}", e);
+    }
+}
+
+/// Runs the CRM/Inbox/Social background tick once across active or all authorized profiles.
 /// Protected by `DOMAIN_BG_TICK_LOCK.try_lock()` so boot, resume, and interval ticks never overlap.
-pub(crate) async fn tick_domain_background_jobs_if_due(state: &Arc<AppState>) -> bool {
+pub(crate) async fn tick_domain_background_jobs_if_due_scoped(
+    state: &Arc<AppState>,
+    active_only: bool,
+) -> bool {
     let lock = DOMAIN_BG_TICK_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
     let Ok(_guard) = lock.try_lock() else {
         return false;
     };
-    let targets = commands::onboarding::resolve_all_user_profile_dbs(state).await;
+    let targets = if active_only {
+        commands::onboarding::resolve_active_profile_db(state).await
+    } else {
+        commands::onboarding::resolve_all_user_profile_dbs(state).await
+    };
     for (profile_id, db) in targets {
+        if !active_only
+            && !commands::onboarding::should_sweep_bg_profile(state, "domain", &profile_id, 1800).await
+        {
+            continue;
+        }
         if let Ok(conn) = db.conn() {
             crate::commands::crm_agent::tick_crm_jobs_if_due(&conn, &profile_id).await;
             crate::commands::inbox::agent::tick_inbox_jobs_if_due(&conn, &profile_id).await;
@@ -30,17 +153,24 @@ pub(crate) async fn tick_domain_background_jobs_if_due(state: &Arc<AppState>) ->
     true
 }
 
+#[allow(dead_code)]
+pub(crate) async fn tick_domain_background_jobs_if_due(state: &Arc<AppState>) -> bool {
+    tick_domain_background_jobs_if_due_scoped(state, false).await
+}
+
 #[cfg(test)]
 pub(crate) fn domain_bg_tick_lock_for_test() -> &'static tokio::sync::Mutex<()> {
     DOMAIN_BG_TICK_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-/// Non-blocking catch-up trigger used on boot (`min_debounce_secs = 0`) and foreground resume (`15`).
+/// Non-blocking catch-up trigger used on boot (`min_debounce_secs = 0`, `active_only = true`)
+/// and foreground resume (`FOREGROUND_CATCHUP_DEBOUNCE_SECS`, `active_only = false`).
 /// Spawns background tasks and returns immediately so it never blocks UI or window events.
 pub(crate) fn spawn_catchup_tick(
     app_handle: tauri::AppHandle,
     state: Arc<AppState>,
     min_debounce_secs: i64,
+    active_only: bool,
 ) -> bool {
     if min_debounce_secs > 0 {
         let now = chrono::Utc::now().timestamp();
@@ -60,24 +190,27 @@ pub(crate) fn spawn_catchup_tick(
 
     let domain_state = state.clone();
     tauri::async_runtime::spawn(async move {
-        tick_domain_background_jobs_if_due(&domain_state).await;
+        tick_domain_background_jobs_if_due_scoped(&domain_state, active_only).await;
     });
 
     tauri::async_runtime::spawn(async move {
-        crate::commands::agents::bots::tick_local_agent_routines_if_due(
+        crate::commands::agents::bots::tick_local_agent_routines_if_due_scoped(
             Some(&app_handle),
             &state,
+            active_only,
         )
         .await;
     });
     true
 }
 
+const FOREGROUND_CATCHUP_DEBOUNCE_SECS: i64 = 600;
+
 pub(crate) fn trigger_catchup_from_command(app: tauri::AppHandle, state: Arc<AppState>) {
     if !BOOT_DB_READY.load(Ordering::Acquire) {
         return;
     }
-    let _ = spawn_catchup_tick(app, state, 15);
+    let _ = spawn_catchup_tick(app, state, FOREGROUND_CATCHUP_DEBOUNCE_SECS, true);
 }
 
 pub mod commands;
@@ -470,6 +603,9 @@ pub fn run() {
                 let _ = app.emit("app:undo", ());
             } else if event.id() == "app_redo" {
                 let _ = app.emit("app:redo", ());
+            } else if event.id() == "app_quit" {
+                ALLOW_APP_QUIT.store(true, Ordering::Release);
+                app.exit(0);
             }
         });
     }
@@ -493,7 +629,7 @@ pub fn run() {
 
                 let app_menu = Submenu::with_items(
                     handle,
-                    pkg_name,
+                    pkg_name.clone(),
                     true,
                     &[
                         &PredefinedMenuItem::about(handle, None, Some(about_meta))?,
@@ -503,7 +639,7 @@ pub fn run() {
                         &PredefinedMenuItem::hide(handle, None)?,
                         &PredefinedMenuItem::hide_others(handle, None)?,
                         &PredefinedMenuItem::separator(handle)?,
-                        &PredefinedMenuItem::quit(handle, None)?,
+                        &MenuItem::with_id(handle, "app_quit", format!("Quit {pkg_name}"), true, Some("CmdOrCtrl+Q"))?,
                     ],
                 )?;
                 let file_menu = Submenu::with_items(
@@ -629,8 +765,8 @@ pub fn run() {
                     Ok(_) => {
                         log::info!("BusinessKit ready");
                         BOOT_DB_READY.store(true, Ordering::Release);
-                        // Phase 2 boot catch-up tick immediately after setup_app connects
-                        let _ = spawn_catchup_tick(app_handle.clone(), state.clone(), 0);
+                        // Phase 2 boot catch-up tick immediately after setup_app connects (active profile only)
+                        let _ = spawn_catchup_tick(app_handle.clone(), state.clone(), 0, true);
                     }
                     Err(e) => {
                         let msg = format!("{}", e);
@@ -640,10 +776,10 @@ pub fn run() {
                     }
                 }
 
-                // 1b. App-open CRM/Inbox/Social background scheduler (ticks every 5 minutes across ALL orgs -> ALL profiles while app is open)
+                // 1b. App-open CRM/Inbox/Social background scheduler (ticks every 15 minutes across ALL orgs -> ALL profiles while app is open)
                 let crm_timer_state = state.clone();
                 tauri::async_runtime::spawn(async move {
-                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(900));
                     interval.tick().await; // initial catch-up already triggered above after setup_app
                     loop {
                         interval.tick().await;
@@ -651,11 +787,11 @@ pub fn run() {
                     }
                 });
 
-                // 1c. App-open local Bot & Routine cron scheduler (ticks every 60 seconds while app is open)
+                // 1c. App-open local Bot & Routine cron scheduler (ticks every 10 minutes while app is open)
                 let routine_timer_state = state.clone();
                 let routine_app_handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
-                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(600));
                     interval.tick().await; // skip immediate tick right at boot
                     loop {
                         interval.tick().await;
@@ -685,20 +821,40 @@ pub fn run() {
                     }
                 }
             });
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            sync_desktop_tray(app.handle(), load_keep_running_in_background_pref());
+
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Focused(true) = event {
-                if BOOT_DB_READY.load(Ordering::Acquire) {
-                    let app = window.app_handle();
-                    if let Some(state) = app.try_state::<Arc<AppState>>() {
-                        let _ = spawn_catchup_tick(app.clone(), state.inner().clone(), 15);
+            match event {
+                tauri::WindowEvent::Focused(true) => {
+                    if BOOT_DB_READY.load(Ordering::Acquire) {
+                        let app = window.app_handle();
+                        if let Some(state) = app.try_state::<Arc<AppState>>() {
+                            let _ = spawn_catchup_tick(app.clone(), state.inner().clone(), FOREGROUND_CATCHUP_DEBOUNCE_SECS, true);
+                        }
                     }
                 }
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    let open_windows = window.app_handle().webview_windows().len();
+                    if should_hide_on_close(
+                        KEEP_RUNNING_IN_BACKGROUND.load(Ordering::Acquire),
+                        ALLOW_APP_QUIT.load(Ordering::Acquire),
+                        open_windows,
+                    ) {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
             commands::window::trigger_foreground_catchup,
+            commands::window::get_keep_running_in_background,
+            commands::window::set_keep_running_in_background,
             // Window controls
             commands::window::app_minimize_window,
             commands::window::app_toggle_maximize_window,
@@ -748,6 +904,8 @@ pub fn run() {
             commands::onboarding::recreate_user_table,
             commands::onboarding::recreate_user_triggers,
             commands::onboarding::recreate_single_trigger,
+            commands::onboarding::recreate_user_indexes,
+            commands::onboarding::recreate_single_index,
             commands::onboarding::execute_raw_sql,
             // Phase 2 — Profile
             commands::profile::get_profile,
@@ -1031,6 +1189,7 @@ pub fn run() {
             commands::agents::list_agent_notifications,
             commands::agents::mark_agent_notification_read,
             commands::agents::resolve_agent_approval,
+            commands::agents::reject_all_agent_approvals,
             commands::agents::check_automation_cf_status,
             commands::agents::list_automations,
             commands::agents::create_automation,
@@ -1229,6 +1388,7 @@ pub fn run() {
             commands::inbox::inbox_record_draft_edit,
             commands::inbox::inbox_list_aging_reminders,
             commands::inbox::inbox_generate_digest_now,
+            commands::inbox::inbox_generate_primary_brief_now,
             commands::inbox::inbox_auto_file_thread_attachments,
             commands::inbox::inbox_list_thread_attachments,
             commands::inbox::inbox_update_draft,
@@ -1505,8 +1665,22 @@ pub fn run() {
             commands::fin::gateway::fin_match_gateway_transaction,
             commands::fin::gateway::fin_reconcile_gateway_transactions,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                show_main_or_first_window(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (app, event);
+            }
+        });
 }
 
 async fn setup_app(
@@ -1770,5 +1944,19 @@ pub struct PayoutAccount {
     pub is_verified: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[cfg(test)]
+mod bg_tray_tests {
+    use super::should_hide_on_close;
+
+    #[test]
+    fn test_should_hide_only_when_opt_in_last_window_and_not_quitting() {
+        assert!(!should_hide_on_close(false, false, 1));
+        assert!(!should_hide_on_close(true, false, 2));
+        assert!(should_hide_on_close(true, false, 1));
+        assert!(should_hide_on_close(true, false, 0));
+        assert!(!should_hide_on_close(true, true, 1));
+    }
 }
 // force rebuild lib.rs

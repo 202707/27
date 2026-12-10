@@ -24,6 +24,7 @@ import {
   LuMail,
   LuShare2,
   LuZap,
+  LuBot,
   LuSearch,
   LuChevronDown,
   LuChevronUp,
@@ -35,7 +36,7 @@ import {
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  domain: "shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "artifacts" | "system" | (string & {});
+  domain: "shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "agents" | "automation" | "artifacts" | "system" | (string & {});
   description: string;
   tokens: number;
   inputSchema?: any;
@@ -378,17 +379,59 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
   },
   // Inbox tools
   {
+    name: "inbox_tool_get_digest",
+    label: "Get Inbox Digest",
+    domain: "inbox",
+    description: "Summarize Reply Zero counts, pending drafts, held mail, and overdue items",
+    tokens: 95,
+  },
+  {
+    name: "inbox_tool_list_mailboxes",
+    label: "List Mailboxes",
+    domain: "inbox",
+    description: "List connected mailboxes, policies, and daily send caps",
+    tokens: 85,
+  },
+  {
+    name: "inbox_tool_search_threads",
+    label: "Search Email Threads",
+    domain: "inbox",
+    description: "Search and filter inbox threads by state, category, sender, or query",
+    tokens: 105,
+  },
+  {
+    name: "inbox_tool_get_thread",
+    label: "Read Email Thread",
+    domain: "inbox",
+    description: "Read clean thread messages wrapped as untrusted data plus linked CRM contact",
+    tokens: 115,
+  },
+  {
+    name: "inbox_tool_list_drafts",
+    label: "List Pending Drafts",
+    domain: "inbox",
+    description: "List outbound email drafts waiting for approval or send",
+    tokens: 85,
+  },
+  {
+    name: "inbox_tool_list_rules",
+    label: "List Inbox Rules",
+    domain: "inbox",
+    description: "Inspect automation rules and sender allow/block rules",
+    tokens: 85,
+  },
+  {
     name: "inbox_tool_set_category",
     label: "Classify Inbox Thread",
     domain: "inbox",
-    description: "Classify an email thread into a category bucket (billing, support, sales)",
+    description: "Classify an email thread into a category bucket (primary, updates, support, sales)",
     tokens: 95,
   },
   {
     name: "inbox_tool_set_state",
     label: "Transition Inbox Thread State",
     domain: "inbox",
-    description: "Transition an email thread state between open, snoozed, closed, and archived",
+    description: "Transition an email thread state between needs_reply, awaiting, done, and snoozed",
     tokens: 95,
   },
   {
@@ -399,6 +442,27 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     tokens: 90,
   },
   {
+    name: "inbox_tool_remove_label",
+    label: "Remove Inbox Label",
+    domain: "inbox",
+    description: "Remove a label tag from an email thread",
+    tokens: 80,
+  },
+  {
+    name: "inbox_tool_mark_read",
+    label: "Mark Thread Read/Unread",
+    domain: "inbox",
+    description: "Update unread status on a clean email thread",
+    tokens: 80,
+  },
+  {
+    name: "inbox_tool_snooze",
+    label: "Snooze Inbox Thread",
+    domain: "inbox",
+    description: "Snooze a thread until a Unix timestamp",
+    tokens: 85,
+  },
+  {
     name: "inbox_tool_link_entity",
     label: "Link Thread to CRM Entity",
     domain: "inbox",
@@ -406,11 +470,32 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     tokens: 95,
   },
   {
+    name: "inbox_tool_save_summary",
+    label: "Save Thread Summary",
+    domain: "inbox",
+    description: "Save a concise agent summary onto an email thread",
+    tokens: 85,
+  },
+  {
     name: "inbox_tool_draft_reply",
     label: "Draft Inbox Reply",
     domain: "inbox",
     description: "Save an agent email reply draft for review before sending",
     tokens: 105,
+  },
+  {
+    name: "inbox_tool_compose_draft",
+    label: "Compose New Draft",
+    domain: "inbox",
+    description: "Create a new outbound email draft on a connected mailbox",
+    tokens: 100,
+  },
+  {
+    name: "inbox_tool_propose_send",
+    label: "Propose Draft Send",
+    domain: "inbox",
+    description: "Queue a draft reply for human send approval (never bypasses approval)",
+    tokens: 95,
   },
   {
     name: "inbox_tool_schedule_send",
@@ -435,10 +520,24 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
   },
   {
     name: "inbox_tool_save_attachments",
-    label: "Save Message Attachments",
+    label: "Auto-File Clean Attachments",
     domain: "inbox",
-    description: "Flag attachments on a message to file into the media library",
+    description: "Copy safe non-executable attachments on a message to private R2 storage",
     tokens: 95,
+  },
+  {
+    name: "inbox_tool_create_rule",
+    label: "Create Inbox Rule",
+    domain: "inbox",
+    description: "Create a plain-English inbox triage automation rule",
+    tokens: 95,
+  },
+  {
+    name: "inbox_tool_add_address_rule",
+    label: "Add Address Rule",
+    domain: "inbox",
+    description: "Add an inbound or outbound email/domain allow or block rule",
+    tokens: 90,
   },
   // Social tools
   { name: "social_tool_list_accounts", label: "List Social Accounts", domain: "social", description: "List connected social accounts and Composio/Zernio providers", tokens: 90 },
@@ -461,6 +560,21 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
   { name: "social_tool_analyze_competitor", label: "Analyze Competitor", domain: "social", description: "Save AI topic, hook, CTA, and score onto competitor items", tokens: 95 },
   { name: "social_tool_list_sequences", label: "List DM Sequences", domain: "social", description: "List branching DM drip sequences and broadcasts", tokens: 95 },
   { name: "social_tool_draft_broadcast", label: "Draft DM Broadcast", domain: "social", description: "Save a draft DM broadcast requiring human approval", tokens: 100 },
+  // Agents, Bots, Commands & Cost Analytics tools
+  { name: "agent_bot_list", label: "List Bots", domain: "agents", description: "List custom AI bots (@slug), models, allowed_tools, runs, and token costs", tokens: 75 },
+  { name: "agent_bot_create", label: "Create Bot", domain: "agents", description: "Create a custom AI bot with role, domain, system prompt, model, and scoped tools", tokens: 170 },
+  { name: "agent_bot_update", label: "Update Bot", domain: "agents", description: "Update a custom AI bot's prompt, tools, model, memory, active state, or schedule", tokens: 140 },
+  { name: "agent_command_list", label: "List Commands", domain: "agents", description: "List built-in and custom user /slash commands across domains", tokens: 65 },
+  { name: "agent_command_create", label: "Create Command", domain: "agents", description: "Create a custom /slash command with prompt template, domain tags, and tools", tokens: 125 },
+  { name: "agent_command_update", label: "Update Command", domain: "agents", description: "Update a user-created custom /slash command (built-ins are read-only)", tokens: 105 },
+  { name: "agent_analytics_get", label: "Agent Cost Analytics", domain: "agents", description: "Read AI spend, token usage, period series, model/provider/tool breakdowns, and per-bot costs", tokens: 105 },
+  // Automation tools
+  { name: "automation_list", label: "List Automations", domain: "automation", description: "List cloud automations, trigger types, active states, and run counts", tokens: 65 },
+  { name: "automation_get", label: "Get Automation", domain: "automation", description: "Inspect an automation's full step graph, trigger config, and prompt", tokens: 65 },
+  { name: "automation_runs", label: "Automation Runs", domain: "automation", description: "Inspect recent workflow runs, step logs, approvals, and token cost", tokens: 70 },
+  { name: "automation_create", label: "Create Automation", domain: "automation", description: "Draft an inactive cloud workflow or scheduled AI routine for user review", tokens: 150 },
+  { name: "automation_update", label: "Update Automation", domain: "automation", description: "Modify workflow steps, schedule, or approval policy", tokens: 140 },
+  { name: "automation_run_now", label: "Run Automation", domain: "automation", description: "Queue a manual test run of an automation workflow", tokens: 65 },
   // Artifacts tools
   { name: "artifact_list", label: "List Artifacts", domain: "artifacts", description: "List created slides, reports, carousels, and video compositions", tokens: 65 },
   { name: "artifact_get", label: "Get Artifact", domain: "artifacts", description: "Fetch an artifact by id or slug with current rev and HTML", tokens: 65 },
@@ -478,6 +592,34 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     description: "Query and inspect active BusinessKit platform capabilities, domains, and tool counts",
     tokens: 75,
   },
+  {
+    name: "system_get_db_status",
+    label: "Check DB Status",
+    domain: "system",
+    description: "Inspect UserDB tables, missing columns, and installed app schema health",
+    tokens: 85,
+  },
+  {
+    name: "system_repair_db",
+    label: "Repair DB / Install App",
+    domain: "system",
+    description: "Install an app schema or repair missing tables and additive column migrations",
+    tokens: 110,
+  },
+  {
+    name: "system_get_deploy_status",
+    label: "Check Deploy Status",
+    domain: "system",
+    description: "Check Cloudflare connection, deployed URL, and release version status",
+    tokens: 65,
+  },
+  {
+    name: "system_deploy_site",
+    label: "Deploy Website",
+    domain: "system",
+    description: "Deploy or redeploy the active profile website & Worker to Cloudflare",
+    tokens: 95,
+  },
 ];
 
 export const TOOL_DOMAIN_INFO: Record<
@@ -489,10 +631,12 @@ export const TOOL_DOMAIN_INFO: Record<
   content: { label: "Blog, Docs & Guides", shortLabel: "Content", color: "#8B5CF6", bg: "rgba(139,92,246,0.1)",  icon: LuFileText },
   pages:   { label: "Website & Pages",     shortLabel: "Pages",   color: "#0EA5E9", bg: "rgba(14,165,233,0.1)",  icon: LuLaptop },
   domains: { label: "Domains & Renewal",   shortLabel: "Domains", color: "#F59E0B", bg: "rgba(245,158,11,0.1)",  icon: LuGlobe },
-  inbox:   { label: "Inbox & Triage",      shortLabel: "Inbox",   color: "#EC4899", bg: "rgba(236,72,153,0.1)",  icon: LuMail },
-  social:    { label: "Social Media",        shortLabel: "Social",    color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuShare2 },
-  artifacts: { label: "Artifacts Studio",    shortLabel: "Artifacts", color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuLayers },
-  system:    { label: "System",              shortLabel: "System",    color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
+  inbox:      { label: "Inbox & Triage",      shortLabel: "Inbox",      color: "#EC4899", bg: "rgba(236,72,153,0.1)",  icon: LuMail },
+  social:     { label: "Social Media",        shortLabel: "Social",     color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuShare2 },
+  agents:     { label: "Agents & Analytics",  shortLabel: "Agents",     color: "#06B6D4", bg: "rgba(6,182,212,0.1)",   icon: LuBot },
+  automation: { label: "Automations",         shortLabel: "Automations",color: "#F97316", bg: "rgba(249,115,22,0.1)",  icon: LuZap },
+  artifacts:  { label: "Artifacts Studio",    shortLabel: "Artifacts",  color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuLayers },
+  system:     { label: "System",              shortLabel: "System",     color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
 };
 
 /**

@@ -9,7 +9,7 @@
 
 use crate::commands::agents::tools::crm::{
     crm_draft_followup, crm_draft_payment_chase, execute_approved_crm_action, get_crm_config_val,
-    is_in_rejection_cooldown, queue_approval_item, record_rejection_cooldown, set_crm_config_val,
+    queue_approval_item, record_rejection_cooldown, set_crm_config_val,
 };
 use crate::commands::agents::tools::ToolCtx;
 use crate::db::turso::{TursoConn, TursoParam};
@@ -132,10 +132,25 @@ pub struct AgentDraftSummary {
     pub created_at: i64,
 }
 
+pub(crate) async fn is_opt_in_enabled(
+    conn: &TursoConn,
+    profile_id: &str,
+    config_key: &str,
+) -> bool {
+    get_crm_config_val(conn, profile_id, config_key)
+        .await
+        .map(|s| {
+            let v = s.trim();
+            v == "true" || v == "1"
+        })
+        .unwrap_or(false)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrmConfigPayload {
     pub stale_days: i64,
     pub jobs_enabled: bool,
+    pub proactive_enabled: bool,
     pub digest_day: i64, // 0=Sun..6=Sat, default 1 (Mon)
     pub last_run_at: Option<i64>,
 }
@@ -191,6 +206,7 @@ pub async fn load_crm_config(conn: &TursoConn, profile_id: &str) -> CrmConfigPay
         .await
         .map(|s| s != "false" && s != "0")
         .unwrap_or(true);
+    let proactive_enabled = is_opt_in_enabled(conn, profile_id, "crm.proactive_enabled").await;
     let digest_day = get_crm_config_val(conn, profile_id, "crm.digest_day")
         .await
         .and_then(|s| s.parse::<i64>().ok())
@@ -203,6 +219,7 @@ pub async fn load_crm_config(conn: &TursoConn, profile_id: &str) -> CrmConfigPay
     CrmConfigPayload {
         stale_days,
         jobs_enabled,
+        proactive_enabled,
         digest_day,
         last_run_at,
     }
@@ -229,9 +246,123 @@ fn is_freemail_domain(domain: &str) -> bool {
 
 fn is_noise_category(cat: Option<&str>) -> bool {
     matches!(
-        cat.map(|c| c.trim().to_lowercase()).as_deref(),
-        Some("newsletter") | Some("notification") | Some("marketing") | Some("cold_email") | Some("spam")
+        cat.map(|c| c.trim().to_ascii_lowercase()).as_deref(),
+        Some("promotion")
+            | Some("promotions")
+            | Some("update")
+            | Some("updates")
+            | Some("forum")
+            | Some("forums")
+            | Some("social")
+            | Some("notification")
+            | Some("notifications")
+            | Some("newsletter")
+            | Some("marketing")
+            | Some("cold_email")
+            | Some("spam")
+            | Some("trash")
+            | Some("junk")
+            | Some("banking")
+            | Some("bank")
+            | Some("finance")
+            | Some("receipt")
+            | Some("receipts")
+            | Some("alert")
+            | Some("alerts")
+            | Some("security")
+            | Some("otp")
+            | Some("verification")
+            | Some("automated")
+            | Some("system")
     )
+}
+
+fn is_non_primary_labels(labels_json: Option<&str>) -> bool {
+    let raw = labels_json.unwrap_or("").trim();
+    if raw.is_empty() {
+        return false;
+    }
+    let upper = raw.to_ascii_uppercase();
+    if upper.contains("CATEGORY_PROMOTIONS")
+        || upper.contains("CATEGORY_UPDATES")
+        || upper.contains("CATEGORY_FORUMS")
+        || upper.contains("CATEGORY_SOCIAL")
+        || upper.contains("SPAM")
+        || upper.contains("TRASH")
+        || upper.contains("JUNK")
+    {
+        return true;
+    }
+    // If an explicit CATEGORY_* label is set and it is not Primary/Personal, skip it
+    if upper.contains("CATEGORY_")
+        && !upper.contains("CATEGORY_PERSONAL")
+        && !upper.contains("CATEGORY_PRIMARY")
+    {
+        return true;
+    }
+    false
+}
+
+fn is_automated_or_banking_signal(peer_email: &str, subject: &str, snippet: &str) -> bool {
+    let combined = format!("{subject} {snippet}");
+    // Pass empty labels_json so outbound ["SENT"] threads aren't blocked by should_skip_llm_prefilter's SENT label check.
+    if crate::commands::inbox::provider::should_skip_llm_prefilter(
+        peer_email,
+        &combined,
+        "",
+        false,
+        "clean",
+    ) {
+        return true;
+    }
+
+    let local = peer_email
+        .trim()
+        .to_ascii_lowercase()
+        .split('@')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    if local.contains("do_not_reply")
+        || local.contains("donot-reply")
+        || local.starts_with("alerts")
+        || local.starts_with("alert@")
+        || local == "alert"
+        || local.starts_with("security")
+        || local.starts_with("otp")
+        || local.starts_with("verify")
+        || local.starts_with("verification")
+        || local.starts_with("statement")
+        || local.starts_with("banking")
+        || local == "bank"
+        || local == "update"
+    {
+        return true;
+    }
+
+    let text_l = combined.to_ascii_lowercase();
+    text_l.contains("one-time password")
+        || text_l.contains("verification code")
+        || text_l.contains("security alert")
+        || text_l.contains("transaction alert")
+        || text_l.contains("bank alert")
+        || text_l.contains("account statement")
+        || text_l.contains("your otp is")
+        || text_l.contains("do not share this otp")
+}
+
+/// Only Primary/personal correspondence should be processed by CRM capture;
+/// Promotions, Updates, Forums, Social, Notifications, and Banking alerts are skipped.
+pub(crate) fn should_skip_crm_capture_message(
+    category: Option<&str>,
+    labels_json: Option<&str>,
+    peer_email: &str,
+    subject: &str,
+    snippet: &str,
+) -> bool {
+    is_noise_category(category)
+        || is_non_primary_labels(labels_json)
+        || is_automated_or_banking_signal(peer_email, subject, snippet)
 }
 
 fn extract_first_email(raw: &str) -> Option<String> {
@@ -286,16 +417,109 @@ fn detect_deal_signal(subject: &str, snippet: &str) -> Option<&'static str> {
     None
 }
 
+static CAPTURE_WATERMARKS: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<String, String>>,
+> = std::sync::OnceLock::new();
+
+fn capture_watermarks(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<String, String>> {
+    CAPTURE_WATERMARKS.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
 /// Captures recently synced Inbox messages into CRM activities, thread links,
 /// new-contact proposals, contact briefs, and deal-signal proposals.
 pub async fn capture_inbox_messages_to_crm(
     conn: &TursoConn,
     profile_id: &str,
 ) -> Result<CaptureSummary, String> {
+    let proactive = is_opt_in_enabled(conn, profile_id, "crm.proactive_enabled").await;
+    capture_inbox_messages_to_crm_opts(conn, profile_id, proactive).await
+}
+
+async fn capture_inbox_messages_to_crm_opts(
+    conn: &TursoConn,
+    profile_id: &str,
+    allow_unsolicited_proposals: bool,
+) -> Result<CaptureSummary, String> {
+    let wm_now = {
+        let mut w_rows = conn
+            .query(
+                "SELECT \
+                   (SELECT COALESCE(MAX(created_at), 0) FROM inbox_messages WHERE profile_id = ?1), \
+                   (SELECT COUNT(*) FROM inbox_messages WHERE profile_id = ?1), \
+                   (SELECT COUNT(*) FROM crm_contacts WHERE profile_id = ?1 AND archived = 0)",
+                turso_params![profile_id],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(r) = w_rows.next().await.map_err(|e| e.to_string())? {
+            format!(
+                "{}:{}:{}:{}",
+                r.get::<i64>(0).unwrap_or(0),
+                r.get::<i64>(1).unwrap_or(0),
+                r.get::<i64>(2).unwrap_or(0),
+                if allow_unsolicited_proposals { 1 } else { 0 }
+            )
+        } else {
+            String::new()
+        }
+    };
+
+    if !wm_now.is_empty() {
+        let ram_hit = capture_watermarks()
+            .read()
+            .await
+            .get(profile_id)
+            .map(|s| s == &wm_now)
+            .unwrap_or(false);
+        let unchanged = if ram_hit {
+            true
+        } else {
+            let db_wm = get_crm_config_val(conn, profile_id, "crm.capture_watermark")
+                .await
+                .unwrap_or_default();
+            if db_wm == wm_now {
+                capture_watermarks()
+                    .write()
+                    .await
+                    .insert(profile_id.to_string(), wm_now.clone());
+                true
+            } else {
+                false
+            }
+        };
+        if unchanged {
+            return Ok(CaptureSummary {
+                scanned: 0,
+                activities_logged: 0,
+                new_contact_proposals: 0,
+                deal_proposals: 0,
+                briefs_created: 0,
+            });
+        }
+    }
+
+    struct CandidateMsg {
+        msg_id: String,
+        thread_id_opt: Option<String>,
+        direction_raw: String,
+        msg_author: String,
+        from_addr: String,
+        from_name: Option<String>,
+        to_addrs: String,
+        subject: String,
+        snippet: String,
+        received_at: i64,
+        category: Option<String>,
+        labels_json: Option<String>,
+        linked_type: Option<String>,
+        linked_id: Option<String>,
+    }
+
     let mut rows = conn
         .query(
             "SELECT m.id, m.thread_id, m.direction, m.author, m.from_addr, m.from_name, m.to_addrs, \
-                    m.subject, m.snippet, m.received_at, t.category, t.linked_entity_type, t.linked_entity_id \
+                    m.subject, m.snippet, m.received_at, t.category, t.labels_json, t.linked_entity_type, t.linked_entity_id \
              FROM inbox_messages m \
              LEFT JOIN inbox_threads t ON t.id = m.thread_id AND t.profile_id = m.profile_id \
              WHERE m.profile_id = ?1 \
@@ -316,21 +540,156 @@ pub async fn capture_inbox_messages_to_crm(
         briefs_created: 0,
     };
 
+    let mut candidates = Vec::new();
     while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
-        summary.scanned += 1;
-        let msg_id: String = r.get(0).unwrap_or_default();
-        let thread_id_opt: Option<String> = r.get(1).unwrap_or(None);
-        let direction_raw: String = r.get(2).unwrap_or_else(|_| "in".into());
-        let msg_author: String = r.get(3).unwrap_or_else(|_| "external".into());
-        let from_addr: String = r.get(4).unwrap_or_default();
-        let from_name: Option<String> = r.get(5).unwrap_or(None);
-        let to_addrs: String = r.get(6).unwrap_or_else(|_| "[]".into());
-        let subject: String = r.get::<Option<String>>(7).unwrap_or(None).unwrap_or_default();
-        let snippet: String = r.get::<Option<String>>(8).unwrap_or(None).unwrap_or_default();
-        let received_at: i64 = r.get::<i64>(9).unwrap_or_else(|_| now_ts());
-        let category: Option<String> = r.get(10).unwrap_or(None);
-        let linked_type: Option<String> = r.get(11).unwrap_or(None);
-        let linked_id: Option<String> = r.get(12).unwrap_or(None);
+        candidates.push(CandidateMsg {
+            msg_id: r.get(0).unwrap_or_default(),
+            thread_id_opt: r.get(1).unwrap_or(None),
+            direction_raw: r.get(2).unwrap_or_else(|_| "in".into()),
+            msg_author: r.get(3).unwrap_or_else(|_| "external".into()),
+            from_addr: r.get(4).unwrap_or_default(),
+            from_name: r.get(5).unwrap_or(None),
+            to_addrs: r.get(6).unwrap_or_else(|_| "[]".into()),
+            subject: r.get::<Option<String>>(7).unwrap_or(None).unwrap_or_default(),
+            snippet: r.get::<Option<String>>(8).unwrap_or(None).unwrap_or_default(),
+            received_at: r.get::<i64>(9).unwrap_or_else(|_| now_ts()),
+            category: r.get(10).unwrap_or(None),
+            labels_json: r.get(11).unwrap_or(None),
+            linked_type: r.get(12).unwrap_or(None),
+            linked_id: r.get(13).unwrap_or(None),
+        });
+    }
+    summary.scanned = candidates.len() as i64;
+    if candidates.is_empty() {
+        return Ok(summary);
+    }
+
+    // Batch-load all lookup sets in parallel to avoid N+1 HTTP round-trips across 60 messages.
+    let mail_prefix = format!("mail:{}:%", profile_id);
+    let (
+        activities_res,
+        contacts_res,
+        customers_res,
+        vendors_res,
+        cooldowns_raw,
+        approvals_res,
+    ) = tokio::join!(
+        conn.query(
+            "SELECT idempotency_key FROM crm_activities WHERE idempotency_key LIKE ?1",
+            turso_params![mail_prefix],
+        ),
+        conn.query(
+            "SELECT id, LOWER(email) FROM crm_contacts WHERE profile_id = ?1 AND archived = 0 AND email IS NOT NULL AND email <> ''",
+            turso_params![profile_id],
+        ),
+        conn.query(
+            "SELECT id, contact_id, LOWER(email) FROM shop_customers WHERE profile_id = ?1 AND email IS NOT NULL AND email <> ''",
+            turso_params![profile_id],
+        ),
+        conn.query(
+            "SELECT id, contact_id, LOWER(email) FROM shop_vendors WHERE profile_id = ?1 AND email IS NOT NULL AND email <> ''",
+            turso_params![profile_id],
+        ),
+        get_crm_config_val(conn, profile_id, "crm.rejected_cooldowns"),
+        conn.query(
+            "SELECT idempotency_key FROM agent_tasks WHERE profile_id = ?1 AND status = 'awaiting_approval' AND idempotency_key IS NOT NULL",
+            turso_params![profile_id],
+        ),
+    );
+
+    let mut captured_idem_keys = std::collections::HashSet::<String>::new();
+    if let Ok(mut ar) = activities_res {
+        while let Ok(Some(row)) = ar.next().await {
+            if let Ok(Some(k)) = row.get::<Option<String>>(0) {
+                if !k.is_empty() {
+                    captured_idem_keys.insert(k);
+                }
+            }
+        }
+    }
+
+    let mut contacts_by_email = std::collections::HashMap::<String, String>::new();
+    let mut contacts_by_domain = std::collections::HashMap::<String, String>::new();
+    if let Ok(mut cr) = contacts_res {
+        while let Ok(Some(row)) = cr.next().await {
+            let cid: String = row.get(0).unwrap_or_default();
+            let em: String = row.get(1).unwrap_or_default();
+            if cid.is_empty() || em.is_empty() {
+                continue;
+            }
+            contacts_by_email.entry(em.clone()).or_insert_with(|| cid.clone());
+            if let Some((_, domain)) = em.split_once('@') {
+                if !is_freemail_domain(domain) {
+                    contacts_by_domain.entry(domain.to_string()).or_insert(cid);
+                }
+            }
+        }
+    }
+
+    let mut customers_by_email = std::collections::HashMap::<String, (String, Option<String>)>::new();
+    if let Ok(mut cur) = customers_res {
+        while let Ok(Some(row)) = cur.next().await {
+            let cust_id: String = row.get(0).unwrap_or_default();
+            let crm_cid: Option<String> = row.get(1).unwrap_or(None);
+            let em: String = row.get(2).unwrap_or_default();
+            if !cust_id.is_empty() && !em.is_empty() {
+                customers_by_email.entry(em).or_insert((cust_id, crm_cid));
+            }
+        }
+    }
+
+    let mut vendors_by_email = std::collections::HashMap::<String, (String, Option<String>)>::new();
+    if let Ok(mut vr) = vendors_res {
+        while let Ok(Some(row)) = vr.next().await {
+            let vend_id: String = row.get(0).unwrap_or_default();
+            let crm_cid: Option<String> = row.get(1).unwrap_or(None);
+            let em: String = row.get(2).unwrap_or_default();
+            if !vend_id.is_empty() && !em.is_empty() {
+                vendors_by_email.entry(em).or_insert((vend_id, crm_cid));
+            }
+        }
+    }
+
+    let now = now_ts();
+    let mut active_cooldowns = std::collections::HashSet::<String>::new();
+    if let Some(raw) = cooldowns_raw {
+        if let Ok(map) = serde_json::from_str::<serde_json::Map<String, Value>>(&raw) {
+            for (k, v) in map {
+                if v.as_i64().unwrap_or(0) > now {
+                    active_cooldowns.insert(k);
+                }
+            }
+        }
+    }
+
+    let mut awaiting_approval_keys = std::collections::HashSet::<String>::new();
+    if let Ok(mut apr) = approvals_res {
+        while let Ok(Some(row)) = apr.next().await {
+            if let Ok(Some(k)) = row.get::<Option<String>>(0) {
+                if !k.is_empty() {
+                    awaiting_approval_keys.insert(k);
+                }
+            }
+        }
+    }
+
+    let mut linked_threads_updated = std::collections::HashSet::<String>::new();
+
+    for cand in candidates {
+        let msg_id = cand.msg_id;
+        let thread_id_opt = cand.thread_id_opt;
+        let direction_raw = cand.direction_raw;
+        let msg_author = cand.msg_author;
+        let from_addr = cand.from_addr;
+        let from_name = cand.from_name;
+        let to_addrs = cand.to_addrs;
+        let subject = cand.subject;
+        let snippet = cand.snippet;
+        let received_at = cand.received_at;
+        let category = cand.category;
+        let labels_json = cand.labels_json;
+        let linked_type = cand.linked_type;
+        let linked_id = cand.linked_id;
 
         let is_inbound = direction_raw == "in";
         let peer_email = if is_inbound {
@@ -343,82 +702,54 @@ pub async fn capture_inbox_messages_to_crm(
         let tid_str = thread_id_opt.clone().unwrap_or_else(|| msg_id.clone());
         let idem_key = format!("mail:{}:{}:{}", profile_id, tid_str, msg_id);
 
-        // Skip if already captured
-        let mut already = conn
-            .query(
-                "SELECT id FROM crm_activities WHERE idempotency_key = ?1 LIMIT 1",
-                turso_params![idem_key.clone()],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        if already.next().await.map_err(|e| e.to_string())?.is_some() {
+        if captured_idem_keys.contains(&idem_key) {
+            continue;
+        }
+
+        // Only process Primary emails in CRM (skip Promotions, Updates, Forums, Social, Notifications, Banking)
+        if should_skip_crm_capture_message(
+            category.as_deref(),
+            labels_json.as_deref(),
+            &email,
+            &subject,
+            &snippet,
+        ) {
             continue;
         }
 
         // 1. Exact email match in crm_contacts
-        let mut matched_contact_id: Option<String> = None;
-        if let Ok(mut c_rows) = conn
-            .query(
-                "SELECT id FROM crm_contacts WHERE profile_id = ?1 AND archived = 0 AND LOWER(email) = LOWER(?2) LIMIT 1",
-                turso_params![profile_id, email.clone()],
-            )
-            .await
-        {
-            if let Ok(Some(cr)) = c_rows.next().await {
-                matched_contact_id = Some(cr.get::<String>(0).unwrap_or_default());
-            }
-        }
+        let mut matched_contact_id: Option<String> = contacts_by_email.get(&email).cloned();
 
         // 2. shop_customers / shop_vendors link (do not copy into crm_contacts unless already linked)
         if matched_contact_id.is_none() {
-            if let Ok(mut cust_rows) = conn
-                .query(
-                    "SELECT id, contact_id FROM shop_customers WHERE profile_id = ?1 AND LOWER(email) = LOWER(?2) LIMIT 1",
-                    turso_params![profile_id, email.clone()],
-                )
-                .await
-            {
-                if let Ok(Some(cr)) = cust_rows.next().await {
-                    let cid: String = cr.get(0).unwrap_or_default();
-                    let crm_cid: Option<String> = cr.get(1).unwrap_or(None);
-                    if let Some(c) = crm_cid.filter(|s| !s.is_empty()) {
-                        matched_contact_id = Some(c);
-                    } else if let Some(ref tid) = thread_id_opt {
-                        if linked_id.is_none() {
-                            let _ = conn
-                                .execute(
-                                    "UPDATE inbox_threads SET linked_entity_type = 'customer', linked_entity_id = ?1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
-                                    turso_params![cid, now_ts(), tid.clone(), profile_id],
-                                )
-                                .await;
-                        }
+            if let Some((cid, crm_cid)) = customers_by_email.get(&email) {
+                if let Some(c) = crm_cid.as_ref().filter(|s| !s.is_empty()) {
+                    matched_contact_id = Some(c.clone());
+                } else if let Some(ref tid) = thread_id_opt {
+                    if linked_id.is_none() && linked_threads_updated.insert(tid.clone()) {
+                        let _ = conn
+                            .execute(
+                                "UPDATE inbox_threads SET linked_entity_type = 'customer', linked_entity_id = ?1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
+                                turso_params![cid.clone(), now_ts(), tid.clone(), profile_id],
+                            )
+                            .await;
                     }
                 }
             }
         }
 
         if matched_contact_id.is_none() {
-            if let Ok(mut vend_rows) = conn
-                .query(
-                    "SELECT id, contact_id FROM shop_vendors WHERE profile_id = ?1 AND LOWER(email) = LOWER(?2) LIMIT 1",
-                    turso_params![profile_id, email.clone()],
-                )
-                .await
-            {
-                if let Ok(Some(vr)) = vend_rows.next().await {
-                    let vid: String = vr.get(0).unwrap_or_default();
-                    let crm_cid: Option<String> = vr.get(1).unwrap_or(None);
-                    if let Some(c) = crm_cid.filter(|s| !s.is_empty()) {
-                        matched_contact_id = Some(c);
-                    } else if let Some(ref tid) = thread_id_opt {
-                        if linked_id.is_none() {
-                            let _ = conn
-                                .execute(
-                                    "UPDATE inbox_threads SET linked_entity_type = 'vendor', linked_entity_id = ?1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
-                                    turso_params![vid, now_ts(), tid.clone(), profile_id],
-                                )
-                                .await;
-                        }
+            if let Some((vid, crm_cid)) = vendors_by_email.get(&email) {
+                if let Some(c) = crm_cid.as_ref().filter(|s| !s.is_empty()) {
+                    matched_contact_id = Some(c.clone());
+                } else if let Some(ref tid) = thread_id_opt {
+                    if linked_id.is_none() && linked_threads_updated.insert(tid.clone()) {
+                        let _ = conn
+                            .execute(
+                                "UPDATE inbox_threads SET linked_entity_type = 'vendor', linked_entity_id = ?1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
+                                turso_params![vid.clone(), now_ts(), tid.clone(), profile_id],
+                            )
+                            .await;
                     }
                 }
             }
@@ -428,17 +759,8 @@ pub async fn capture_inbox_messages_to_crm(
         if matched_contact_id.is_none() {
             if let Some((_, domain)) = email.split_once('@') {
                 if !is_freemail_domain(domain) {
-                    let pattern = format!("%@{}", domain);
-                    if let Ok(mut d_rows) = conn
-                        .query(
-                            "SELECT id FROM crm_contacts WHERE profile_id = ?1 AND archived = 0 AND LOWER(email) LIKE LOWER(?2) LIMIT 1",
-                            turso_params![profile_id, pattern],
-                        )
-                        .await
-                    {
-                        if let Ok(Some(dr)) = d_rows.next().await {
-                            matched_contact_id = Some(dr.get::<String>(0).unwrap_or_default());
-                        }
+                    if let Some(cid) = contacts_by_domain.get(domain) {
+                        matched_contact_id = Some(cid.clone());
                     }
                 }
             }
@@ -453,7 +775,9 @@ pub async fn capture_inbox_messages_to_crm(
                 )
                 .await;
             if let Some(ref tid) = thread_id_opt {
-                if linked_id.is_none() || linked_type.as_deref() != Some("contact") {
+                if (linked_id.is_none() || linked_type.as_deref() != Some("contact"))
+                    && linked_threads_updated.insert(tid.clone())
+                {
                     let _ = conn
                         .execute(
                             "UPDATE inbox_threads SET linked_entity_type = 'contact', linked_entity_id = ?1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
@@ -500,12 +824,14 @@ pub async fn capture_inbox_messages_to_crm(
                         meta,
                         received_at,
                         now_ts(),
-                        idem_key,
+                        idem_key.clone(),
                         tid_str.clone()
                     ],
                 )
                 .await
                 .unwrap_or(0);
+
+            captured_idem_keys.insert(idem_key);
 
             if inserted > 0 {
                 summary.activities_logged += 1;
@@ -521,53 +847,57 @@ pub async fn capture_inbox_messages_to_crm(
                     .await;
             }
 
-            // Deal signal check on inbound messages
-            if is_inbound {
+            // Deal signal check on inbound messages (opt-in proactive or explicit job run)
+            if is_inbound && allow_unsolicited_proposals {
                 if let Some(signal_reason) = detect_deal_signal(&subject, &snippet) {
-                    let mut open_deals = conn
-                        .query(
-                            "SELECT COUNT(*) FROM crm_deals WHERE profile_id = ?1 AND contact_id = ?2 AND stage NOT IN ('won','lost')",
-                            turso_params![profile_id, contact_id.clone()],
-                        )
-                        .await
-                        .ok();
-                    let has_open_deal = match open_deals.as_mut() {
-                        Some(rows) => rows
-                            .next()
+                    let deal_idem = format!("deal_sig:{}:{}", profile_id, tid_str);
+                    if !active_cooldowns.contains(&deal_idem) && !awaiting_approval_keys.contains(&deal_idem) {
+                        let mut open_deals = conn
+                            .query(
+                                "SELECT COUNT(*) FROM crm_deals WHERE profile_id = ?1 AND contact_id = ?2 AND stage NOT IN ('won','lost')",
+                                turso_params![profile_id, contact_id.clone()],
+                            )
                             .await
-                            .ok()
-                            .flatten()
-                            .and_then(|r| r.get::<i64>(0).ok())
-                            .unwrap_or(0)
-                            > 0,
-                        None => false,
-                    };
-                    if !has_open_deal {
-                        let deal_title = if subject.trim().is_empty() {
-                            "New opportunity from email".to_string()
-                        } else {
-                            format!("Opportunity: {}", subject.trim().chars().take(60).collect::<String>())
+                            .ok();
+                        let has_open_deal = match open_deals.as_mut() {
+                            Some(rows) => rows
+                                .next()
+                                .await
+                                .ok()
+                                .flatten()
+                                .and_then(|r| r.get::<i64>(0).ok())
+                                .unwrap_or(0)
+                                > 0,
+                            None => false,
                         };
-                        let res = queue_approval_item(
-                            conn,
-                            profile_id,
-                            "crm_propose_deal",
-                            &format!("Propose deal \"{}\"", deal_title),
-                            json!({
-                                "contact_id": contact_id.clone(),
-                                "title": deal_title,
-                                "stage": "new",
-                                "notes": snippet.chars().take(200).collect::<String>(),
-                            }),
-                            signal_reason,
-                            vec![format!("thread:{}", tid_str), format!("msg:{}", msg_id)],
-                            Some(&tid_str),
-                            Some(&format!("deal_sig:{}:{}", profile_id, tid_str)),
-                        )
-                        .await;
-                        if let Ok(v) = res {
-                            if v.get("deduped").is_none() && v.get("status").and_then(Value::as_str) == Some("awaiting_approval") {
-                                summary.deal_proposals += 1;
+                        if !has_open_deal {
+                            let deal_title = if subject.trim().is_empty() {
+                                "New opportunity from email".to_string()
+                            } else {
+                                format!("Opportunity: {}", subject.trim().chars().take(60).collect::<String>())
+                            };
+                            let res = queue_approval_item(
+                                conn,
+                                profile_id,
+                                "crm_propose_deal",
+                                &format!("Propose deal \"{}\"", deal_title),
+                                json!({
+                                    "contact_id": contact_id.clone(),
+                                    "title": deal_title,
+                                    "stage": "new",
+                                    "notes": snippet.chars().take(200).collect::<String>(),
+                                }),
+                                signal_reason,
+                                vec![format!("thread:{}", tid_str), format!("msg:{}", msg_id)],
+                                Some(&tid_str),
+                                Some(&deal_idem),
+                            )
+                            .await;
+                            awaiting_approval_keys.insert(deal_idem);
+                            if let Ok(v) = res {
+                                if v.get("deduped").is_none() && v.get("status").and_then(Value::as_str) == Some("awaiting_approval") {
+                                    summary.deal_proposals += 1;
+                                }
                             }
                         }
                     }
@@ -592,20 +922,20 @@ pub async fn capture_inbox_messages_to_crm(
             if brief_inserted > 0 {
                 summary.briefs_created += 1;
             }
-        } else if is_inbound && !is_noise_category(category.as_deref()) {
-            // 4. Unknown inbound non-noise sender -> propose "New contact?" approval item
-            let sender_name = from_name
-                .as_deref()
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(email.as_str());
-            let company_guess = email
-                .split_once('@')
-                .map(|(_, d)| d)
-                .filter(|d| !is_freemail_domain(d))
-                .map(|d| d.split('.').next().unwrap_or(d).to_string());
+        } else if is_inbound && allow_unsolicited_proposals {
+            // 4. Unknown inbound Primary sender -> propose "New contact?" approval item (opt-in proactive or explicit run)
             let apr_idem = format!("new_contact:{}:{}", profile_id, email);
-            if !is_in_rejection_cooldown(conn, profile_id, &apr_idem).await {
+            if !active_cooldowns.contains(&apr_idem) && !awaiting_approval_keys.contains(&apr_idem) {
+                let sender_name = from_name
+                    .as_deref()
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(email.as_str());
+                let company_guess = email
+                    .split_once('@')
+                    .map(|(_, d)| d)
+                    .filter(|d| !is_freemail_domain(d))
+                    .map(|d| d.split('.').next().unwrap_or(d).to_string());
                 let res = queue_approval_item(
                     conn,
                     profile_id,
@@ -627,6 +957,7 @@ pub async fn capture_inbox_messages_to_crm(
                     Some(&apr_idem),
                 )
                 .await;
+                awaiting_approval_keys.insert(apr_idem);
                 if let Ok(v) = res {
                     if v.get("deduped").is_none() && v.get("status").and_then(Value::as_str) == Some("awaiting_approval") {
                         summary.new_contact_proposals += 1;
@@ -636,22 +967,45 @@ pub async fn capture_inbox_messages_to_crm(
         }
     }
 
+    if !wm_now.is_empty() {
+        capture_watermarks()
+            .write()
+            .await
+            .insert(profile_id.to_string(), wm_now.clone());
+        let _ = set_crm_config_val(conn, profile_id, "crm.capture_watermark", &wm_now).await;
+    }
+
     Ok(summary)
 }
 
 // ── Proactive Jobs ────────────────────────────────────────────────────────────
 
-pub async fn run_crm_job_internal(
+async fn run_crm_job_internal_opts(
     conn: &TursoConn,
     profile_id: &str,
     job_name: &str,
+    write_last_run_at: bool,
+    force_proactive: bool,
 ) -> Result<JobRunSummary, String> {
     let now = now_ts();
     let cfg = load_crm_config(conn, profile_id).await;
-    let capture = capture_inbox_messages_to_crm(conn, profile_id).await?;
+    let proactive = force_proactive || cfg.proactive_enabled;
+    let capture = capture_inbox_messages_to_crm_opts(conn, profile_id, proactive).await?;
     let mut drafts_created = 0i64;
     let mut tasks_created = 0i64;
     let mut digest_created = false;
+
+    if !proactive && job_name != "weekly_digest" {
+        return Ok(JobRunSummary {
+            job: if job_name.is_empty() { "capture_only".into() } else { job_name.into() },
+            findings_count: capture.activities_logged,
+            capture,
+            drafts_created: 0,
+            tasks_created: 0,
+            digest_created: false,
+            ran_at: now,
+        });
+    }
 
     let ctx = ToolCtx {
         user_db: conn,
@@ -869,7 +1223,9 @@ pub async fn run_crm_job_internal(
         }
     }
 
-    let _ = set_crm_config_val(conn, profile_id, "crm.last_run_at", &now.to_string()).await;
+    if write_last_run_at {
+        let _ = set_crm_config_val(conn, profile_id, "crm.last_run_at", &now.to_string()).await;
+    }
 
     Ok(JobRunSummary {
         job: if job_name.is_empty() { "all".into() } else { job_name.into() },
@@ -882,9 +1238,53 @@ pub async fn run_crm_job_internal(
     })
 }
 
+pub async fn run_crm_job_internal(
+    conn: &TursoConn,
+    profile_id: &str,
+    job_name: &str,
+) -> Result<JobRunSummary, String> {
+    run_crm_job_internal_opts(conn, profile_id, job_name, true, true).await
+}
+
 /// Atomically claims a timed background job lease in `crm_config` using `idx_crm_config_profile_key`
 /// (`UNIQUE(profile_id, config_key)`) + conditional `UPDATE ... RETURNING`.
 /// Ensures at most one device runs the interval window when multiple devices are open.
+static IN_MEM_INTERVAL_LEASES: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>>,
+> = std::sync::OnceLock::new();
+
+static BG_DOMAIN_IDLE_CACHE: std::sync::OnceLock<
+    tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>>,
+> = std::sync::OnceLock::new();
+
+fn in_mem_interval_leases(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>> {
+    IN_MEM_INTERVAL_LEASES.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+fn bg_domain_idle_cache(
+) -> &'static tokio::sync::RwLock<std::collections::HashMap<(String, String), i64>> {
+    BG_DOMAIN_IDLE_CACHE.get_or_init(|| tokio::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+pub(crate) async fn is_bg_domain_idle_cached(profile_id: &str, domain: &str, now: i64) -> bool {
+    let key = (profile_id.to_string(), domain.to_string());
+    if let Some(&skip_until) = bg_domain_idle_cache().read().await.get(&key) {
+        if now < skip_until {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) async fn mark_bg_domain_idle(profile_id: &str, domain: &str, now: i64, ttl_secs: i64) {
+    let key = (profile_id.to_string(), domain.to_string());
+    bg_domain_idle_cache()
+        .write()
+        .await
+        .insert(key, now + ttl_secs);
+}
+
 pub(crate) async fn try_claim_interval_lease(
     conn: &TursoConn,
     profile_id: &str,
@@ -892,16 +1292,48 @@ pub(crate) async fn try_claim_interval_lease(
     min_interval_secs: i64,
     now: i64,
 ) -> bool {
-    let row_id = format!("{profile_id}:{config_key}");
-    let _ = conn
-        .execute(
-            "INSERT OR IGNORE INTO crm_config (id, profile_id, config_key, config_val, updated_at) \
-             VALUES (?1, ?2, ?3, '0', 0)",
-            turso_params![row_id, profile_id.to_string(), config_key.to_string()],
-        )
-        .await;
+    let interval = min_interval_secs.max(1);
+    let lease_key = (profile_id.to_string(), config_key.to_string());
+    {
+        if let Some(&cached_ts) = in_mem_interval_leases().read().await.get(&lease_key) {
+            if now >= cached_ts && now - cached_ts < interval {
+                return false;
+            }
+        }
+    }
 
-    let cutoff = now - min_interval_secs.max(1);
+    let cutoff = now - interval;
+    let existing_val: Option<i64> = match conn
+        .query(
+            "SELECT COALESCE(CAST(config_val AS INTEGER), 0) FROM crm_config \
+             WHERE profile_id = ?1 AND config_key = ?2 LIMIT 1",
+            turso_params![profile_id.to_string(), config_key.to_string()],
+        )
+        .await
+    {
+        Ok(mut rows) => rows.next().await.ok().flatten().and_then(|r| r.get::<i64>(0).ok()),
+        Err(_) => return false,
+    };
+
+    if let Some(prev_ts) = existing_val {
+        if prev_ts > cutoff {
+            in_mem_interval_leases()
+                .write()
+                .await
+                .insert(lease_key, prev_ts);
+            return false;
+        }
+    } else {
+        let row_id = format!("{profile_id}:{config_key}");
+        let _ = conn
+            .execute(
+                "INSERT OR IGNORE INTO crm_config (id, profile_id, config_key, config_val, updated_at) \
+                 VALUES (?1, ?2, ?3, '0', 0)",
+                turso_params![row_id, profile_id.to_string(), config_key.to_string()],
+            )
+            .await;
+    }
+
     match conn
         .query(
             "UPDATE crm_config SET config_val = ?1, updated_at = ?1 \
@@ -917,22 +1349,53 @@ pub(crate) async fn try_claim_interval_lease(
         )
         .await
     {
+        Ok(mut rows) => {
+            let claimed = rows.next().await.ok().flatten().is_some();
+            if claimed {
+                in_mem_interval_leases()
+                    .write()
+                    .await
+                    .insert(lease_key, now);
+            }
+            claimed
+        }
+        Err(_) => false,
+    }
+}
+
+async fn has_crm_background_work(conn: &TursoConn, profile_id: &str) -> bool {
+    match conn
+        .query(
+            "SELECT 1 WHERE \
+             EXISTS (SELECT 1 FROM crm_contacts WHERE profile_id = ?1) \
+             OR EXISTS (SELECT 1 FROM crm_deals WHERE profile_id = ?1) \
+             OR EXISTS (SELECT 1 FROM crm_tasks WHERE profile_id = ?1 AND status = 'open') \
+             OR EXISTS (SELECT 1 FROM crm_invoices WHERE profile_id = ?1 AND paid_at IS NULL) \
+             OR EXISTS (SELECT 1 FROM inbox_threads WHERE profile_id = ?1)",
+            turso_params![profile_id.to_string()],
+        )
+        .await
+    {
         Ok(mut rows) => rows.next().await.ok().flatten().is_some(),
         Err(_) => false,
     }
 }
 
-/// App-open periodic tick: silent unless jobs are enabled and 15+ minutes elapsed.
+/// App-open periodic tick: silent unless jobs are enabled, data exists, and 15+ minutes elapsed.
 pub async fn tick_crm_jobs_if_due(conn: &TursoConn, profile_id: &str) {
-    let cfg = load_crm_config(conn, profile_id).await;
-    if !cfg.jobs_enabled {
+    let now = now_ts();
+    if is_bg_domain_idle_cached(profile_id, "crm", now).await {
         return;
     }
-    let now = now_ts();
+    let cfg = load_crm_config(conn, profile_id).await;
+    if !cfg.jobs_enabled || !has_crm_background_work(conn, profile_id).await {
+        mark_bg_domain_idle(profile_id, "crm", now, 900).await;
+        return;
+    }
     if !try_claim_interval_lease(conn, profile_id, "crm.last_run_at", 900, now).await {
         return;
     }
-    let _ = run_crm_job_internal(conn, profile_id, "all").await;
+    let _ = run_crm_job_internal_opts(conn, profile_id, "all", false, cfg.proactive_enabled).await;
 }
 
 // ── Internal Query Builders ───────────────────────────────────────────────────
@@ -1403,6 +1866,71 @@ pub(crate) async fn resolve_crm_approval_internal(
     Ok(json!({ "status": new_status }))
 }
 
+pub(crate) async fn reject_all_crm_approvals_internal(
+    conn: &TursoConn,
+    profile_id: &str,
+    reason: &str,
+) -> Result<u64, String> {
+    let now = now_ts();
+    let mut rows = conn
+        .query(
+            "SELECT input, idempotency_key FROM agent_tasks \
+             WHERE profile_id = ?1 AND agent_id = 'crm' AND status = 'awaiting_approval'",
+            turso_params![profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut cooldown_keys = Vec::new();
+    while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        let input_str: String = r.get::<Option<String>>(0).unwrap_or(None).unwrap_or_else(|| "{}".into());
+        let idem_opt: Option<String> = r.get(1).unwrap_or(None);
+        let parsed: Value = serde_json::from_str(&input_str).unwrap_or_else(|_| json!({}));
+        let ck = parsed
+            .get("cooldown_key")
+            .and_then(Value::as_str)
+            .map(String::from)
+            .or(idem_opt);
+        if let Some(key) = ck.filter(|s| !s.is_empty()) {
+            cooldown_keys.push(key);
+        }
+    }
+
+    if !cooldown_keys.is_empty() {
+        let mut map = get_crm_config_val(conn, profile_id, "crm.rejected_cooldowns")
+            .await
+            .and_then(|s| serde_json::from_str::<serde_json::Map<String, Value>>(&s).ok())
+            .unwrap_or_default();
+        map.retain(|_, v| v.as_i64().unwrap_or(0) > now);
+        let exp = now + 14 * 86_400;
+        for ck in cooldown_keys {
+            map.insert(ck, json!(exp));
+        }
+        let serialized = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string());
+        let _ = set_crm_config_val(conn, profile_id, "crm.rejected_cooldowns", &serialized).await;
+    }
+
+    let task_count = conn
+        .execute(
+            "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = ?2, updated_at = ?2 \
+             WHERE profile_id = ?3 AND agent_id = 'crm' AND status = 'awaiting_approval'",
+            turso_params![reason.to_string(), now, profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let activity_count = conn
+        .execute(
+            "UPDATE crm_activities SET approval_status = 'rejected' \
+             WHERE profile_id = ?1 AND approval_status = 'pending_approval'",
+            turso_params![profile_id.to_string()],
+        )
+        .await
+        .unwrap_or(0);
+
+    Ok(task_count + activity_count)
+}
+
 #[tauri::command]
 pub async fn crm_resolve_approval(
     approval_id: String,
@@ -1734,4 +2262,168 @@ pub async fn crm_set_config(
     }
 
     Ok(load_crm_config(&conn, &profile_id).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_skip_crm_capture_message;
+
+    #[test]
+    fn test_crm_capture_processes_only_primary_emails() {
+        // Primary / client / outbound SENT should be processed
+        assert!(!should_skip_crm_capture_message(
+            None,
+            Some("[\"INBOX\",\"CATEGORY_PERSONAL\"]"),
+            "alex@acme.com",
+            "Re: Consulting proposal",
+            "Can we jump on a call tomorrow?",
+        ));
+        assert!(!should_skip_crm_capture_message(
+            Some("client"),
+            Some("[\"SENT\"]"),
+            "alex@acme.com",
+            "Invoice #104",
+            "Attached is your invoice.",
+        ));
+
+        // Promotions, Updates, Forums, Social categories & Gmail labels -> skipped
+        assert!(should_skip_crm_capture_message(
+            Some("promotions"),
+            Some("[\"INBOX\",\"CATEGORY_PROMOTIONS\"]"),
+            "offers@store.com",
+            "50% off today",
+            "Limited offer",
+        ));
+        assert!(should_skip_crm_capture_message(
+            None,
+            Some("[\"INBOX\",\"CATEGORY_UPDATES\"]"),
+            "team@service.com",
+            "Account update",
+            "Your settings changed",
+        ));
+        assert!(should_skip_crm_capture_message(
+            Some("forums"),
+            Some("[\"INBOX\",\"CATEGORY_FORUMS\"]"),
+            "digest@forum.org",
+            "Weekly thread",
+            "New replies",
+        ));
+        assert!(should_skip_crm_capture_message(
+            Some("social"),
+            Some("[\"INBOX\",\"CATEGORY_SOCIAL\"]"),
+            "notify@social.com",
+            "New follower",
+            "Check profile",
+        ));
+
+        // Banking & automated notification senders -> skipped even without labels
+        assert!(should_skip_crm_capture_message(
+            None,
+            Some("[\"INBOX\",\"CATEGORY_PERSONAL\"]"),
+            "alerts@hdfcbank.net",
+            "Transaction alert",
+            "Rs. 5000 debited",
+        ));
+        assert!(should_skip_crm_capture_message(
+            Some("notifications"),
+            None,
+            "noreply@company.com",
+            "Your OTP is 492811",
+            "Verification code",
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_crm_capture_watermark_and_interval_lease_in_mem_e2e() {
+        use super::{capture_inbox_messages_to_crm, try_claim_interval_lease};
+        use crate::commands::agents::tools::inbox::contract_tests::{
+            setup_provisioned_conn, start_sqlite_pipeline_server,
+        };
+        use crate::turso_params;
+
+        let srv = start_sqlite_pipeline_server();
+        let conn = setup_provisioned_conn(&srv).await;
+        let pid = "prof_crm_wm_e2e";
+        let now = chrono::Utc::now().timestamp();
+
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, send_provider, daily_send_cap, is_active, created_at, updated_at)
+             VALUES ('mb_crm', ?1, 'hosted', 'general', 'draft', 'open', 'open', 'me@biz.com', 'cf_email', 50, 1, ?2, ?2)",
+            turso_params![pid.to_string(), now],
+        )
+        .await
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, category, state, labels_json, is_unread, last_message_at, created_at, updated_at)
+             VALUES ('th_c1', ?1, 'mb_crm', 'k1', 'Q4 Proposal', 'lead', 'needs_reply', '[\"INBOX\",\"CATEGORY_PRIMARY\"]', 1, ?2, ?2, ?2)",
+            turso_params![pid.to_string(), now - 60],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages (id, profile_id, thread_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, snippet, body_text, body_status, screen_status, is_read, received_at, created_at)
+             VALUES ('m_c1', ?1, 'th_c1', 'mb_crm', 'mb_crm', 'pm1', 'in', 'external', 'alice@client.com', '[\"me@biz.com\"]', 'Q4 Proposal', 'Please send pricing', 'Please send pricing', 'ready', 'clean', 0, ?2, ?2)",
+            turso_params![pid.to_string(), now - 60],
+        )
+        .await
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, category, state, labels_json, is_unread, last_message_at, created_at, updated_at)
+             VALUES ('th_c2', ?1, 'mb_crm', 'k2', 'Flash Sale', 'promotions', 'done', '[\"INBOX\",\"CATEGORY_PROMOTIONS\"]', 1, ?2, ?2, ?2)",
+            turso_params![pid.to_string(), now - 30],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages (id, profile_id, thread_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, snippet, body_text, body_status, screen_status, is_read, received_at, created_at)
+             VALUES ('m_c2', ?1, 'th_c2', 'mb_crm', 'mb_crm', 'pm2', 'in', 'external', 'deals@promo.com', '[\"me@biz.com\"]', 'Flash Sale', 'Save 50%', 'Save 50%', 'ready', 'clean', 0, ?2, ?2)",
+            turso_params![pid.to_string(), now - 30],
+        )
+        .await
+        .unwrap();
+
+        // Default (crm.proactive_enabled = false): links existing contacts without unsolicited "New contact?" spam
+        let s_default = capture_inbox_messages_to_crm(&conn, pid).await.unwrap();
+        assert_eq!(s_default.scanned, 2);
+        assert_eq!(s_default.new_contact_proposals, 0);
+
+        // Opt-in / Automation mode (crm.proactive_enabled = true): creates 1 Primary contact proposal
+        super::set_crm_config_val(&conn, pid, "crm.proactive_enabled", "true")
+            .await
+            .unwrap();
+        let s1 = capture_inbox_messages_to_crm(&conn, pid).await.unwrap();
+        assert_eq!(s1.scanned, 2);
+        assert_eq!(s1.new_contact_proposals, 1);
+
+        // Repeat call with no new messages must short-circuit via watermark (0 scanned)
+        let s2 = capture_inbox_messages_to_crm(&conn, pid).await.unwrap();
+        assert_eq!(s2.scanned, 0);
+        assert_eq!(s2.new_contact_proposals, 0);
+
+        // New Primary inbound email invalidates watermark automatically
+        conn.execute(
+            "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, category, state, labels_json, is_unread, last_message_at, created_at, updated_at)
+             VALUES ('th_c3', ?1, 'mb_crm', 'k3', 'New Inquiry', 'lead', 'needs_reply', '[\"INBOX\",\"CATEGORY_PRIMARY\"]', 1, ?2, ?2, ?2)",
+            turso_params![pid.to_string(), now - 10],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages (id, profile_id, thread_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, snippet, body_text, body_status, screen_status, is_read, received_at, created_at)
+             VALUES ('m_c3', ?1, 'th_c3', 'mb_crm', 'mb_crm', 'pm3', 'in', 'external', 'bob@acme.com', '[\"me@biz.com\"]', 'New Inquiry', 'Need a quote', 'Need a quote', 'ready', 'clean', 0, ?2, ?2)",
+            turso_params![pid.to_string(), now - 10],
+        )
+        .await
+        .unwrap();
+
+        let s3 = capture_inbox_messages_to_crm(&conn, pid).await.unwrap();
+        assert_eq!(s3.scanned, 3);
+        assert_eq!(s3.new_contact_proposals, 1);
+
+        // In-memory + DB interval lease prevents double-run within 900s
+        assert!(try_claim_interval_lease(&conn, pid, "crm.last_run_at", 900, now).await);
+        assert!(!try_claim_interval_lease(&conn, pid, "crm.last_run_at", 900, now + 10).await);
+    }
 }

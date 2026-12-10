@@ -250,10 +250,219 @@ fn extract_target_column(sql: &str) -> Option<&str> {
     None
 }
 
+/// Provision all core schema statements idempotently on an existing connection.
+pub async fn provision_core_schema_on_conn(conn: &crate::db::turso::TursoConn) -> Result<()> {
+    let stmts = get_core_schema_sql();
+    if let Err(e) = conn.execute_statements(&stmts).await {
+        log::warn!("[provision_core] batch execute failed ({}), running sequential fallback...", e);
+        for stmt in stmts {
+            let _ = conn.execute(stmt, crate::turso_params![]).await;
+        }
+    }
+    Ok(())
+}
+
+fn extract_index_name(sql: &str) -> Option<String> {
+    let tokens: Vec<&str> = sql.split_whitespace().collect();
+    let mut i = 0;
+    while i < tokens.len() && !tokens[i].eq_ignore_ascii_case("INDEX") {
+        i += 1;
+    }
+    if i + 1 >= tokens.len() {
+        return None;
+    }
+    i += 1;
+    if i + 2 < tokens.len()
+        && tokens[i].eq_ignore_ascii_case("IF")
+        && tokens[i + 1].eq_ignore_ascii_case("NOT")
+        && tokens[i + 2].eq_ignore_ascii_case("EXISTS")
+    {
+        i += 3;
+    }
+    tokens
+        .get(i)
+        .map(|s| s.trim_matches('"').trim_matches('`').to_lowercase())
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MissingMigrationInfo {
+    pub id: &'static str,
+    pub version: &'static str,
+    pub table: &'static str,
+    pub reason: &'static str,
+}
+
+/// Inspect `_schema_migrations` and `sqlite_master` in 1 round-trip to find any migration
+/// up to `app_version` (plus optional module-level `ALTER TABLE` / core index migrations)
+/// that has not been added or run yet.
+pub async fn find_missing_migrations_on_conn(
+    conn: &crate::db::turso::TursoConn,
+    app_version: &str,
+    include_module_migrations: bool,
+) -> Result<(
+    usize,
+    Vec<MissingMigrationInfo>,
+    Vec<&'static crate::db::schema::Migration>,
+)> {
+    let mut recorded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut live_tables: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut live_indexes: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    let probe_sql = r#"
+        SELECT 'mig' AS kind, id FROM _schema_migrations
+        UNION ALL
+        SELECT 'tbl' AS kind, name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+        UNION ALL
+        SELECT 'idx' AS kind, name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'
+    "#;
+
+    let rows_res = conn.query(probe_sql, crate::turso_params![]).await;
+    match rows_res {
+        Ok(mut rows) => {
+            while let Ok(Some(row)) = rows.next().await {
+                let kind: String = row.get(0).unwrap_or_default();
+                let name: String = row.get(1).unwrap_or_default();
+                let low = name.to_lowercase();
+                match kind.as_str() {
+                    "mig" => {
+                        recorded_ids.insert(name);
+                    }
+                    "tbl" => {
+                        live_tables.insert(low);
+                    }
+                    "idx" => {
+                        live_indexes.insert(low);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Err(_) => {
+            // Fallback when `_schema_migrations` table does not exist yet
+            let fallback_sql = r#"
+                SELECT 'tbl' AS kind, name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+                UNION ALL
+                SELECT 'idx' AS kind, name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'
+            "#;
+            if let Ok(mut rows) = conn.query(fallback_sql, crate::turso_params![]).await {
+                while let Ok(Some(row)) = rows.next().await {
+                    let kind: String = row.get(0).unwrap_or_default();
+                    let name: String = row.get::<String>(1).unwrap_or_default().to_lowercase();
+                    if kind == "tbl" {
+                        live_tables.insert(name);
+                    } else if kind == "idx" {
+                        live_indexes.insert(name);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut candidates = crate::db::schema_version::versioned_migrations_up_to(app_version);
+    if include_module_migrations {
+        candidates.extend(crate::db::schema_version::module_migrations());
+    }
+
+    let mut missing_info: Vec<MissingMigrationInfo> = Vec::new();
+    let mut missing_migrations: Vec<&'static crate::db::schema::Migration> = Vec::new();
+    let mut seen_ids: std::collections::HashSet<&'static str> = std::collections::HashSet::new();
+
+    for (ver, m) in candidates {
+        if !seen_ids.insert(m.id) {
+            continue;
+        }
+        let table_low = m.table.to_lowercase();
+        let sql_upper = m.sql.trim().to_uppercase();
+
+        let reason_opt = if sql_upper.starts_with("CREATE TABLE") {
+            if !live_tables.contains(&table_low) {
+                Some("missing_table")
+            } else {
+                None
+            }
+        } else if sql_upper.starts_with("CREATE INDEX")
+            || sql_upper.starts_with("CREATE UNIQUE INDEX")
+        {
+            let idx_present = extract_index_name(m.sql)
+                .map(|idx| live_indexes.contains(&idx))
+                .unwrap_or_else(|| recorded_ids.contains(m.id));
+            if !idx_present {
+                Some("missing_index")
+            } else {
+                None
+            }
+        } else if live_tables.contains(&table_low) && !recorded_ids.contains(m.id) {
+            Some("not_recorded")
+        } else {
+            None
+        };
+
+        if let Some(reason) = reason_opt {
+            missing_info.push(MissingMigrationInfo {
+                id: m.id,
+                version: ver,
+                table: m.table,
+                reason,
+            });
+            missing_migrations.push(m);
+        }
+    }
+
+    Ok((recorded_ids.len(), missing_info, missing_migrations))
+}
+
+/// Run any missing or unapplied migrations up to `to_app_version` (and module-level
+/// additive migrations for existing tables). Returns `(0, 0)` immediately without
+/// touching the DB if `from_db_version > to_app_version`.
+pub async fn ensure_migrations_up_to_version(
+    db: &UserDb,
+    from_db_version: Option<&str>,
+    to_app_version: &str,
+) -> Result<(usize, usize)> {
+    if let Some(db_ver) = from_db_version {
+        if crate::db::schema_version::is_db_ahead(db_ver, to_app_version) {
+            return Ok((0, 0));
+        }
+    }
+
+    let conn = db.conn()?;
+    let (_, _, mut to_run) = find_missing_migrations_on_conn(&conn, to_app_version, true).await?;
+
+    // If upgrading versions (`from_db_version < to_app_version`), also guarantee all
+    // newly-introduced version bucket migrations are included in case `_schema_migrations`
+    // had stale entries or `CREATE TABLE` needs recording.
+    let upgrade_list = crate::db::schema_version::filter_migrations_for_upgrade(
+        crate::db::schema_version::VERSIONED_MIGRATIONS,
+        from_db_version,
+        to_app_version,
+    );
+    let mut seen: std::collections::HashSet<&'static str> =
+        to_run.iter().map(|m| m.id).collect();
+    for m in upgrade_list {
+        if seen.insert(m.id) {
+            to_run.push(m);
+        }
+    }
+
+    if to_run.is_empty() {
+        return Ok((0, 0));
+    }
+
+    run_migrations_list_on_conn(&conn, &to_run).await
+}
+
 /// Run all migrations across every app version bucket (used for fresh provision & manual repair).
 pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
+    let conn = db.conn()?;
+    run_migrations_on_conn(&conn).await
+}
+
+/// Run all migrations across every app version bucket directly on a `TursoConn`.
+pub async fn run_migrations_on_conn(
+    conn: &crate::db::turso::TursoConn,
+) -> Result<(usize, usize)> {
     let all_migrations = crate::db::schema_version::all_migrations();
-    run_migrations_list(db, &all_migrations).await
+    run_migrations_list_on_conn(conn, &all_migrations).await
 }
 
 /// Run only migrations strictly newer than `from_db_version` up to `SCHEMA_VERSION`.
@@ -268,14 +477,14 @@ pub async fn run_versioned_migrations(
     if pending.is_empty() {
         return Ok((0, 0));
     }
-    run_migrations_list(db, &pending).await
+    let conn = db.conn()?;
+    run_migrations_list_on_conn(&conn, &pending).await
 }
 
-async fn run_migrations_list(
-    db: &UserDb,
+async fn run_migrations_list_on_conn(
+    conn: &crate::db::turso::TursoConn,
     all_migrations: &[&crate::db::schema::Migration],
 ) -> Result<(usize, usize)> {
-    let conn = db.conn()?;
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS _schema_migrations (
@@ -994,6 +1203,9 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_49', 'Membership', 'membership', 'Membership groups and tiers', 49)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_50', 'Subscription', 'subscription', 'Subscription groups and tiers', 50)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_51', 'AI Tools', 'ai-tools', 'AI Tools and resources', 51)"#,
+    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_52', 'Changelog', 'changelog', 'Product updates and release notes', 52)"#,
+    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_53', 'Use Cases', 'use-cases', 'Real-world use cases and workflows', 53)"#,
+    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_54', 'Solutions', 'solutions', 'Industry and role-based solutions', 54)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_all_001', 'All', 'all', 'Home page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_landing_001', 'Landing', 'landing', 'Landing page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_about_001', 'About', 'about', 'About page section', 0)"#,

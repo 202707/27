@@ -63,17 +63,138 @@ The stock ledger query employs optimized pagination, loading 80 movement records
 
 When discrepancies arise between physical counts and system balances, post an audited correction through [stock adjustments and transfers](/docs/products-inventory/stock-adjustments-transfers).
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Maintain an immutable audit trail of every inventory movement, tracking purchase receipts, customer checkout deductions, returns, and write-offs.</p>
-<div class="info-card" data-variant="info">
-  <div class="info-card-title">Immutable Transaction Log</div>
-  <p>Every stock transaction writes a permanent record into the <code>stock_ledger</code> table with timestamp, reference document ID, warehouse, and running balance.</p>
+<p>The stock ledger serves as the immutable audit trail for every physical unit entering, moving within, or exiting your business. BusinessKit logs each transaction with timestamps, document references, quantities, and running balances, <strong>guaranteeing complete accounting transparency</strong>.</p>
+
+<p>Ledger entries directly substantiate the live balances visible on <a href="/docs/products-inventory/stock-levels-by-warehouse">stock levels by warehouse</a>.</p>
+
+<h2>Ledger Movement Types</h2>
+
+<p>Every inventory event generates an audited ledger line assigned to a specific movement type:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Movement Type</th>
+      <th>Direction</th>
+      <th>Valuation Impact</th>
+      <th>Triggering Document</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>purchase</code></td>
+      <td>Inflow (+Qty)</td>
+      <td>Adds inventory asset value at cost</td>
+      <td><a href="/docs/products-inventory/goods-receipts">Goods receipts (purchases)</a></td>
+    </tr>
+    <tr>
+      <td><code>sale</code></td>
+      <td>Outflow (-Qty)</td>
+      <td>Credits inventory and debits COGS</td>
+      <td><a href="/docs/shop/invoices-sales-orders">Invoices and sales orders</a></td>
+    </tr>
+    <tr>
+      <td><code>adjustment_in</code></td>
+      <td>Inflow (+Qty)</td>
+      <td>Increases count following physical audit</td>
+      <td>Stock adjustment slide-over</td>
+    </tr>
+    <tr>
+      <td><code>adjustment_out</code></td>
+      <td>Outflow (-Qty)</td>
+      <td>Decreases count due to damage or shrinkage</td>
+      <td>Stock adjustment slide-over</td>
+    </tr>
+    <tr>
+      <td><code>transfer_in</code></td>
+      <td>Inflow (+Qty)</td>
+      <td>Adds stock to destination warehouse</td>
+      <td>Inter-warehouse transfer</td>
+    </tr>
+    <tr>
+      <td><code>transfer_out</code></td>
+      <td>Outflow (-Qty)</td>
+      <td>Deducts stock from source warehouse</td>
+      <td>Inter-warehouse transfer</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Reviewing the Movements Tab</h2>
+
+<p>To inspect ledger entries, go to <strong>Shop</strong> &gt; <strong>Products</strong> &gt; <strong>Inventory</strong> and click the <strong>Movements</strong> tab.</p>
+
+<pre><code class="language-plaintext">Shop &gt; Products &gt; Inventory &gt; Movements Tab
+  ├── Columns: Date | Item | Warehouse | Type | Qty In | Qty Out | Unit Cost | Total Cost | Balance After | Ref</code></pre>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Date &amp; Time</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Date &amp; Time</strong>: Exact timestamp when the transaction was committed to the Turso profile database.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Item &amp; SKU</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Item &amp; SKU</strong>: Product name and identifier associated with the movement.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Movement Type</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Movement Type</strong>: Visual pill showing green for inflows and red for deductions.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Qty In &amp; Qty Out</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Qty In &amp; Qty Out</strong>: Exact quantity delta applied to the stock pool.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Balance After</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Balance After</strong>: The recalculated on-hand stock position immediately following the transaction.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Reference</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p><strong>Reference</strong>: Clickable link to the originating invoice, receipt, or adjustment ID.</p>
+    </div>
+  </div>
 </div>
-<h2>Transaction Entry Types</h2>
-<ul>
-  <li><code>PURCHASE_RECEIPT</code>: Inward stock addition from verified vendor deliveries.</li>
-  <li><code>SALES_INVOICE</code>: Outward stock deduction upon completed POS or online sales.</li>
-  <li><code>TRANSFER_IN / OUT</code>: Inter-warehouse stock balance adjustments.</li>
-  <li><code>AUDIT_ADJUSTMENT</code>: Reconciled count variance from physical audits.</li>
-</ul>
+
+<h2>Lazy-Loading and Performance</h2>
+
+<p>The stock ledger query employs optimized pagination, loading 80 movement records per roundtrip. Click <strong>Load More</strong> at the base of the table to stream historical transactions sequentially without degrading interface responsiveness during busy shifts.</p>
+
+<p>When discrepancies arise between physical counts and system balances, post an audited correction through <a href="/docs/products-inventory/stock-adjustments-transfers">stock adjustments and transfers</a>.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can a stock ledger entry be deleted or modified directly?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No, stock ledger rows are immutable audit logs. Correcting an erroneous quantity requires posting an offsetting adjustment entry.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What movement types are recorded in the BusinessKit stock ledger?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>The ledger logs purchase, sale, adjustment_in, adjustment_out, transfer_in, transfer_out, and return movement types.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does the stock ledger track unit purchase costs?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes, every inward receipt logs the landing cost per unit and total cost value, supporting FIFO and weighted-average inventory valuation.</p>
+    </div>
+  </div>
+</div>
 ```

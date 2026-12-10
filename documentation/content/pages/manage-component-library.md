@@ -19,8 +19,9 @@ Your profile maintains a central library of custom components stored in the `use
 - **Global Updates**: Editing a component definition updates all pages referencing that component block.
 - **Category Tabs**: Organizing components into categories (`Hero`, `Features`, `Conversion`, `Content`) ensures they appear in the corresponding editor drawer tabs.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Managing Reusable Blocks</h2>
 <p>Centralized component storage allows teams to maintain design consistency across dozens of landing pages.</p>
 <div data-type="steps" class="tech-steps">
@@ -45,10 +46,11 @@ Your profile maintains a central library of custom components stored in the `use
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">Are components shared across profiles?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Are components shared across profiles?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>Components are scoped to your active profile database to prevent accidental style collisions between different businesses.</p>
     </div>
   </div>
 </div>
+```

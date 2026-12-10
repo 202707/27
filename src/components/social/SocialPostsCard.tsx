@@ -5,6 +5,7 @@ import { SlideOver } from "~/components/SlideOver";
 import { SocialPostAnalytics } from "~/components/social/analytics/SocialPostAnalytics";
 import { invoke } from "@tauri-apps/api/core";
 import { socialApprovePostDraft, socialRejectPostDraft } from "~/lib/ipc";
+import { formatSendErrorWarning } from "~/lib/send-warning";
 
 export const STYLES = `
   .media-preview-container { width:100%; height:160px; border-radius:0.75rem 0.75rem 0 0; overflow:hidden; background:var(--surface-3); display:flex; align-items:center; justify-content:center; position:relative; }
@@ -260,11 +261,14 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
               </button>
             )}
           </div>
-          {post.errorMessage && (
-            <span style="color: var(--danger); max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title={post.errorMessage}>
-              Error
-            </span>
-          )}
+          {(() => {
+            const postWarn = formatSendErrorWarning(post.errorMessage);
+            return postWarn ? (
+              <span style="color: var(--danger); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title={postWarn}>
+                {postWarn}
+              </span>
+            ) : null;
+          })()}
           <span style="display:flex; align-items:center; margin-left: auto;">
             {getViaBadge(post, socialStore, ZERNIO_LOGO_WRAPPED, PLATFORM_ICONS)}
             {formatDate((post.scheduledFor || post.publishedAt || post.createdAt as number) * 1000)}

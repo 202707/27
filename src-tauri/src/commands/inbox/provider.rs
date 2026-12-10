@@ -3081,15 +3081,12 @@ pub async fn inbox_release_held(
 // ── inbox_send ────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn inbox_send(
-    draft_id: String,
-    state: State<'_, Arc<AppState>>,
+pub(crate) async fn inbox_send_by_id_internal(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    draft_id: &str,
+    state_opt: Option<&Arc<AppState>>,
 ) -> Result<InboxMessage, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
-
     // 1. Fetch the draft (must be outbound, draft or scheduled)
     let mut msg_rows = conn
         .query(
@@ -3097,7 +3094,7 @@ pub async fn inbox_send(
                 "{MSG_SELECT} WHERE id = ? AND profile_id = ? \
                  AND direction = 'out' AND send_status IN ('draft', 'scheduled')"
             ),
-            turso_params![draft_id.clone(), profile_id.clone()],
+            turso_params![draft_id.to_string(), profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -3111,7 +3108,7 @@ pub async fn inbox_send(
     let mut mb_rows = conn
         .query(
             &format!("{MB_SELECT} WHERE id = ? AND profile_id = ?"),
-            turso_params![msg.mailbox_id.clone(), profile_id.clone()],
+            turso_params![msg.mailbox_id.clone(), profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -3122,7 +3119,7 @@ pub async fn inbox_send(
     };
 
     // 3. Guard: enforce agent_access, outbound_policy, address rules, and daily_send_cap
-    enforce_outbound_send_gates(&conn, &profile_id, &msg, &mb, false).await?;
+    enforce_outbound_send_gates(conn, profile_id, &msg, &mb, false).await?;
 
     // 4. Atomic claim prevents racing a concurrent scheduled/manual flush
     let now = Utc::now().timestamp();
@@ -3134,7 +3131,7 @@ pub async fn inbox_send(
                AND send_status IN ('draft', 'scheduled') \
                AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
              RETURNING id",
-            turso_params![now, draft_id.clone(), profile_id.clone()],
+            turso_params![now, draft_id.to_string(), profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -3145,22 +3142,25 @@ pub async fn inbox_send(
     // 5. Route by send_provider (mark 'failed' on error so a failed send is never left in 'sending')
     let send_res: Result<InboxMessage, String> = match mb.send_provider.as_str() {
         "ses" => {
-            dispatch_ses_message(&msg, &mb, &profile_id, &conn).await?;
-            fetch_message_by_id(&conn, &draft_id, &profile_id).await
+            dispatch_ses_message(&msg, &mb, profile_id, conn).await?;
+            fetch_message_by_id(conn, draft_id, profile_id).await
         }
         "cf_email" => {
-            dispatch_cf_email_message(&msg, &mb, &profile_id, &conn).await?;
-            fetch_message_by_id(&conn, &draft_id, &profile_id).await
+            dispatch_cf_email_message(&msg, &mb, profile_id, conn).await?;
+            fetch_message_by_id(conn, draft_id, profile_id).await
         }
         "smtp" => {
-            if let Some((cid, svc)) = resolve_composio_override_for_smtp(&conn, &profile_id, &mb).await {
-                inbox_send_composio_with(&msg, &mb, draft_id.clone(), profile_id.clone(), conn.clone(), Some(&cid), &svc).await
+            if let Some((cid, svc)) = resolve_composio_override_for_smtp(conn, profile_id, &mb).await {
+                inbox_send_composio_with(&msg, &mb, draft_id.to_string(), profile_id.to_string(), conn.clone(), Some(&cid), &svc).await
+            } else if let Some(st) = state_opt {
+                inbox_send_smtp(&msg, &mb, draft_id.to_string(), profile_id.to_string(), conn.clone(), st.clone()).await
             } else {
-                inbox_send_smtp(&msg, &mb, draft_id.clone(), profile_id.clone(), conn.clone(), state.inner().clone()).await
+                send_message_smtp_by_id(draft_id, profile_id, conn).await?;
+                fetch_message_by_id(conn, draft_id, profile_id).await
             }
         }
         "provider" => {
-            inbox_send_composio(&msg, &mb, draft_id.clone(), profile_id.clone(), conn.clone()).await
+            inbox_send_composio(&msg, &mb, draft_id.to_string(), profile_id.to_string(), conn.clone()).await
         }
         other => Err(format!("Send via provider '{other}' not yet implemented")),
     };
@@ -3170,12 +3170,24 @@ pub async fn inbox_send(
             .execute(
                 "UPDATE inbox_messages SET send_status = 'failed', send_error = ?1, updated_at = ?2 \
                  WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
-                turso_params![err_msg.clone(), Utc::now().timestamp(), draft_id, profile_id],
+                turso_params![err_msg.clone(), Utc::now().timestamp(), draft_id.to_string(), profile_id.to_string()],
             )
             .await;
     }
 
     send_res
+}
+
+#[tauri::command]
+pub async fn inbox_send(
+    draft_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InboxMessage, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    inbox_send_by_id_internal(&conn, &profile_id, &draft_id, Some(state.inner())).await
 }
 
 // ── Composio Gmail / Outlook Sync & Send Helpers ──────────────────────────────

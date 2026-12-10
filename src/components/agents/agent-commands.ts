@@ -13,6 +13,7 @@ import {
   LuDatabase,
   LuMessageSquare,
   LuZap,
+  LuBot,
 } from "@qwikest/icons/lucide";
 import type { AgentCommand, CmsRow } from "~/lib/types";
 
@@ -26,11 +27,12 @@ export interface DomainOption {
  * Default always-available agent domains.
  * The rest are on-demand only if installed in installedApps.
  */
-export const DEFAULT_AGENT_DOMAINS = ["system", "crm", "content", "pages", "automation", "artifacts"];
+export const DEFAULT_AGENT_DOMAINS = ["system", "agents", "crm", "content", "pages", "automation", "artifacts"];
 
 export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "all", name: "All Domains", shortName: "All" },
   { id: "system", name: "System & Core", shortName: "System" },
+  { id: "agents", name: "Agents & Analytics", shortName: "Agents" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
   { id: "content", name: "Blog, Docs & Guides", shortName: "Content" },
   { id: "pages", name: "Website & Pages", shortName: "Pages" },
@@ -86,6 +88,8 @@ export const getDomainIcon = (id: string) => {
       return LuMessageSquare;
     case "automation":
       return LuZap;
+    case "agents":
+      return LuBot;
     case "artifacts":
       return LuLayers;
     default:
@@ -140,6 +144,9 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_seo_audit", cmd: "/seo-audit", name: "SEO & Keyword Audit", desc: "Audit SEO titles, meta descriptions, keywords & headings", iconType: "sparkles", requiredTools: ["content_list", "content_get", "content_update"] },
   ],
   system: [
+    { id: "cmd_db_status", cmd: "/db-status", name: "Check DB Status & Repair", desc: "Inspect tables, missing columns & app schemas, and auto-repair missing items", iconType: "sparkles", requiredTools: ["system_get_db_status", "system_repair_db"] },
+    { id: "cmd_deploy_site", cmd: "/deploy", name: "Deploy Website", desc: "Check Cloudflare status and deploy or redeploy your website", iconType: "sparkles", requiredTools: ["system_get_deploy_status", "system_deploy_site"] },
+    { id: "cmd_install_app", cmd: "/install-app", name: "Install App Schema", desc: "Install or repair a BusinessKit app module (shop, tax, inbox, social)", iconType: "package", requiredTools: ["system_get_db_status", "system_repair_db"] },
     { id: "cmd_capabilities", cmd: "/capabilities", name: "Platform Capabilities", desc: "Discover all available BusinessKit platform capabilities", iconType: "sparkles", requiredTools: ["system_get_capabilities"] },
   ],
   artifacts: [
@@ -181,6 +188,13 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_automation_test", cmd: "/test-automation", name: "Test Run Automation", desc: "Queue an immediate test run and inspect logs", iconType: "sparkles", requiredTools: ["automation_list", "automation_run_now", "automation_runs"] },
     { id: "cmd_automation_runs", cmd: "/automation-runs", name: "Automation Run Logs", desc: "Inspect recent runs, approvals, and token cost", iconType: "sparkles", requiredTools: ["automation_list", "automation_get", "automation_runs"] },
   ],
+  agents: [
+    { id: "cmd_agent_create_bot", cmd: "/create-bot", name: "Create Bot", desc: "Create a custom AI bot with role, system prompt, model, and scoped tools", iconType: "sparkles", requiredTools: ["agent_bot_create", "agent_bot_list", "system_get_capabilities"] },
+    { id: "cmd_agent_list_bots", cmd: "/bots", name: "List Bots", desc: "List custom bots, models, active state, runs, and token costs", iconType: "package", requiredTools: ["agent_bot_list"] },
+    { id: "cmd_agent_create_command", cmd: "/create-command", name: "Create Slash Command", desc: "Create a custom /slash command with prompt template and tools", iconType: "sparkles", requiredTools: ["agent_command_create", "agent_command_list", "system_get_capabilities"] },
+    { id: "cmd_agent_list_commands", cmd: "/commands", name: "List Commands", desc: "List built-in and custom slash commands across domains", iconType: "package", requiredTools: ["agent_command_list"] },
+    { id: "cmd_agent_analytics", cmd: "/agent-analytics", name: "Agent Cost & Usage Analytics", desc: "Inspect AI agent spend, token usage, model breakdowns & per-bot cost", iconType: "sparkles", requiredTools: ["agent_analytics_get", "agent_bot_list"] },
+  ],
 };
 
 export interface SlashCommandItem {
@@ -200,6 +214,7 @@ export const SLASH_CATEGORIES: { id: string; name: string }[] = [
   { id: "content", name: "Content" },
   { id: "pages", name: "Pages" },
   { id: "artifacts", name: "Artifacts" },
+  { id: "agents", name: "Agents" },
   { id: "automation", name: "Automations" },
   { id: "social", name: "Social" },
   { id: "inbox", name: "Inbox" },
@@ -417,6 +432,30 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
 
   // ── System Domain (Default) ──
   {
+    id: "cmd_db_status",
+    slash: "/db-status",
+    name: "Check DB Status & Repair",
+    desc: "Inspect tables, missing columns & installed app schemas; repair missing tables or migrations",
+    category: "system",
+    requiredTools: ["system_get_db_status", "system_repair_db"],
+  },
+  {
+    id: "cmd_deploy_site",
+    slash: "/deploy",
+    name: "Deploy Website",
+    desc: "Check Cloudflare connection and deploy or redeploy your website",
+    category: "system",
+    requiredTools: ["system_get_deploy_status", "system_deploy_site"],
+  },
+  {
+    id: "cmd_install_app",
+    slash: "/install-app",
+    name: "Install App Schema",
+    desc: "Install or repair a BusinessKit app module (shop, tax, accounts, inbox, social, etc.)",
+    category: "system",
+    requiredTools: ["system_get_db_status", "system_repair_db"],
+  },
+  {
     id: "cmd_capabilities",
     slash: "/capabilities",
     name: "Platform Capabilities",
@@ -632,6 +671,47 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     category: "automation",
     requiredTools: ["automation_list", "automation_get", "automation_runs"],
   },
+  // ── Agents, Bots, Commands & Cost Analytics Domain ──
+  {
+    id: "cmd_agent_create_bot",
+    slash: "/create-bot",
+    name: "Create Bot",
+    desc: "Create a custom AI bot with role, system prompt, model, and scoped tools",
+    category: "agents",
+    requiredTools: ["agent_bot_create", "agent_bot_list", "system_get_capabilities"],
+  },
+  {
+    id: "cmd_agent_list_bots",
+    slash: "/bots",
+    name: "List Bots",
+    desc: "List custom bots, models, active state, runs, and token costs",
+    category: "agents",
+    requiredTools: ["agent_bot_list"],
+  },
+  {
+    id: "cmd_agent_create_command",
+    slash: "/create-command",
+    name: "Create Slash Command",
+    desc: "Create a custom /slash command with prompt template, domain tags, and tools",
+    category: "agents",
+    requiredTools: ["agent_command_create", "agent_command_list", "system_get_capabilities"],
+  },
+  {
+    id: "cmd_agent_list_commands",
+    slash: "/commands",
+    name: "List Commands",
+    desc: "List built-in and custom slash commands across domains",
+    category: "agents",
+    requiredTools: ["agent_command_list"],
+  },
+  {
+    id: "cmd_agent_analytics",
+    slash: "/agent-analytics",
+    name: "Agent Cost & Usage Analytics",
+    desc: "Inspect AI agent spend, token usage, model/provider breakdowns, and per-bot cost",
+    category: "agents",
+    requiredTools: ["agent_analytics_get", "agent_bot_list"],
+  },
 ];
 
 export interface FollowupChip {
@@ -667,6 +747,8 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_write_newsletter", label: "Write newsletter", text: "/write-newsletter ", requiredTools: ["blog_post_create"] },
   { id: "cmd_write_docs", label: "Write docs", text: "/write-docs ", requiredTools: ["blog_post_create", "content_list"] },
   { id: "cmd_write_guide", label: "Write guide", text: "/write-guide ", requiredTools: ["blog_post_create", "content_list"] },
+  { id: "cmd_db_status", label: "Check DB status", text: "/db-status ", requiredTools: ["system_get_db_status", "system_repair_db"] },
+  { id: "cmd_deploy_site", label: "Deploy site", text: "/deploy ", requiredTools: ["system_get_deploy_status", "system_deploy_site"] },
   { id: "cmd_capabilities", label: "Capabilities", text: "/capabilities ", requiredTools: ["system_get_capabilities"] },
   { id: "cmd_add_inventory_from_invoice", label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE, requiredTools: ["inventory_receive_purchase_invoice"] },
   { id: "cmd_check_stock", label: "Check inventory", text: "/check-stock ", requiredTools: ["inventory_get_levels"] },
@@ -678,6 +760,9 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_automation_list", label: "List automations", text: "/automations ", requiredTools: ["automation_list"] },
   { id: "cmd_automation_create", label: "Create automation", text: "/create-automation ", requiredTools: ["automation_create", "system_get_capabilities"] },
   { id: "cmd_automation_test", label: "Test automation", text: "/test-automation ", requiredTools: ["automation_list", "automation_run_now", "automation_runs"] },
+  { id: "cmd_agent_create_bot", label: "Create bot", text: "/create-bot ", requiredTools: ["agent_bot_create", "agent_bot_list", "system_get_capabilities"] },
+  { id: "cmd_agent_create_command", label: "Create command", text: "/create-command ", requiredTools: ["agent_command_create", "agent_command_list", "system_get_capabilities"] },
+  { id: "cmd_agent_analytics", label: "Agent cost analytics", text: "/agent-analytics ", requiredTools: ["agent_analytics_get", "agent_bot_list"] },
 ];
 
 export function resolveCommandIdFromText(
@@ -823,6 +908,12 @@ export function detectDomainFromCommand(
 
   // 4b. Check system commands
   if (
+    trimmed.startsWith("/db-status") ||
+    trimmed.startsWith("/check-db") ||
+    trimmed.startsWith("/repair-db") ||
+    trimmed.startsWith("/install-app") ||
+    trimmed.startsWith("/deploy") ||
+    trimmed.startsWith("/redeploy") ||
     trimmed.startsWith("/capabilities") ||
     trimmed.startsWith("/system") ||
     trimmed.startsWith("/tools")
@@ -898,6 +989,9 @@ export function detectDomainFromRoute(pathname: string): string | null {
     p.includes("/links")
   ) {
     return "content";
+  }
+  if (p.includes("/settings") || p.includes("/deploy")) {
+    return "system";
   }
   return null;
 }

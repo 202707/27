@@ -6,6 +6,7 @@
 // - Tier 3: Command Directives (e.g. /create-page, /add-inventory-from-invoice)
 // - Critical Safety Rules
 
+pub mod agents;
 pub mod artifacts;
 pub mod automation;
 pub mod content;
@@ -14,7 +15,9 @@ pub mod inbox;
 pub mod pages;
 pub mod shop;
 pub mod social;
+pub mod system;
 
+pub use agents::*;
 pub use artifacts::*;
 pub use automation::*;
 pub use content::*;
@@ -23,6 +26,7 @@ pub use inbox::*;
 pub use pages::*;
 pub use shop::*;
 pub use social::*;
+pub use system::*;
 
 use crate::db::turso::TursoConn;
 use std::collections::HashSet;
@@ -90,6 +94,7 @@ pub async fn build_system_prompt_with_command(
     let trimmed_msg = message.map(str::trim);
     let is_inbox = d == "inbox" || is_all || trimmed_msg.map_or(false, |t| inbox::inbox_command_directive(t).is_some());
     let is_social = d == "social" || is_all || trimmed_msg.map_or(false, |t| social::social_command_directive(t).is_some());
+    let is_agents = d == "agents" || is_all || trimmed_msg.map_or(false, |t| agents::agents_command_directive(t).is_some());
     let is_automation = d == "automation" || is_all || trimmed_msg.map_or(false, |t| automation::automation_command_directive(t).is_some());
     let is_artifacts = d == "artifacts"
         || d == "artefacts"
@@ -365,6 +370,9 @@ pub async fn build_system_prompt_with_command(
     if is_social {
         prompt.push_str(social::social_domain_prompt());
     }
+    if is_agents {
+        prompt.push_str(agents::agents_domain_prompt());
+    }
     if is_automation {
         prompt.push_str(automation::automation_domain_prompt());
     }
@@ -431,6 +439,9 @@ pub async fn build_system_prompt_with_command(
     if is_social {
         prompt.push_str(social::social_commands_directory());
     }
+    if is_agents {
+        prompt.push_str(agents::agents_commands_directory());
+    }
     if is_automation {
         prompt.push_str(automation::automation_commands_directory());
     }
@@ -440,18 +451,22 @@ pub async fn build_system_prompt_with_command(
     if is_content {
         prompt.push_str(content::content_commands_directory());
     }
-    prompt.push_str("- `/capabilities`: Discover all platform abilities via `system_get_capabilities`\n");
+    prompt.push_str(system::system_commands_directory());
     prompt.push_str("==========================\n\n");
 
     // =========================================================================
     // TIER 3: COMMAND-LEVEL ACTION FOCUS (When explicit command is invoked)
     // =========================================================================
     if let Some(ref trimmed) = trimmed_msg {
-        if let Some(dir) = pages::pages_command_directive(trimmed) {
+        if let Some(dir) = system::system_command_directive(trimmed) {
+            prompt.push_str(dir);
+        } else if let Some(dir) = pages::pages_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = inbox::inbox_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = social::social_command_directive(trimmed) {
+            prompt.push_str(dir);
+        } else if let Some(dir) = agents::agents_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = automation::automation_command_directive(trimmed) {
             prompt.push_str(dir);

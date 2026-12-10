@@ -75,25 +75,152 @@ Add an item to a bill for a walk-in customer and note the standard rate. Then se
 - [Discount Codes](/docs/shop/discount-codes): Create promotional coupons and temporary sale discounts.
 - [Give a Wholesale Customer Their Own Prices](/docs/shop/give-wholesale-customer-own-prices): Walk through a step-by-step wholesale workflow.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">Create tiered pricing rules, wholesale contract schedules, and customer-specific price lists that apply automatically during checkout.</p>
-<div class="info-card" data-variant="tip">
-  <div class="info-card-title">Automated Rate Selection</div>
-  <p>When selecting a customer with an assigned price list, item rates instantly switch from default MRP to the negotiated wholesale rate.</p>
+<p>Create custom price lists to offer wholesale rates, trade pricing, or VIP discounts that apply automatically whenever an assigned customer is billed.</p>
+
+<h2>Requirements</h2>
+
+<ul>
+  <li>An active profile with the <strong>Shop</strong> app installed</li>
+  <li>Items registered in your product catalog</li>
+</ul>
+
+<h2>Create a Price List</h2>
+
+<p>Price lists combine an optional global percentage discount with item-specific fixed price overrides.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Settings &gt;</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Settings</strong> &gt; <strong>Price Lists</strong> (<code>/dashboard/shop/settings/price-lists</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select Add Price List</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Add Price List</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. In the form</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the form, enter a descriptive title in the <strong>Price List Name</strong> field (for example, <em>Wholesale Tier A</em> or <em>Distributor Rates</em>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. In the Default Discount % field</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Default Discount %</strong> field, enter a general percentage discount applied across all catalog items (for example, <code>15</code> for 15% off).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Under Item Overrides</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Under <strong>Item Overrides</strong>, search for specific products that require fixed negotiated prices rather than the standard percentage discount.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Enter the custom rate next</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Enter the custom rate next to each selected item.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">7. Select Save Price List</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Save Price List</strong>.</p>
+    </div>
+  </div>
 </div>
-<h2>Pricing Strategies</h2>
-<div class="accordion-group">
-  <details class="accordion-item" open>
-    <summary class="accordion-summary"><strong>Percentage Markdown</strong></summary>
-    <div class="accordion-content">
-      <p>Deduct a fixed percentage (e.g. 15% off MRP) across entire categories or brands.</p>
+
+<h2>Assign a Price List to a Customer</h2>
+
+<p>Once configured, link the price tier to specific customer accounts.</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Customers</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Shop</strong> &gt; <strong>Customers</strong> (<code>/dashboard/shop/customers</code>).</p>
     </div>
-  </details>
-  <details class="accordion-item">
-    <summary class="accordion-summary"><strong>Fixed Contract Rates</strong></summary>
-    <div class="accordion-content">
-      <p>Override rates with explicit per-item contract prices regardless of regular retail adjustments.</p>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Select the customer from the directory</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the customer from the directory to open their details slideout.</p>
     </div>
-  </details>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Locate the Price Tier or Price</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Locate the <strong>Price Tier</strong> or <strong>Price List</strong> selector.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Choose the created price list</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Choose the created price list from the dropdown.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Select Save Customer</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select <strong>Save Customer</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Automated Price Resolution at Checkout</h2>
+
+<p>During point of sale billing or sales order creation:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Select the customer in the checkout</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Select the customer in the checkout screen.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Add products to the invoice</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Add products to the invoice.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. BusinessKit evaluates prices automatically</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>BusinessKit evaluates prices automatically:</p>
+      <ul>
+        <li>If an item has an explicit fixed override in the price list, that custom rate applies.</li>
+        <li>If no item override exists but the price list includes a general percentage discount, that percentage deducts from the standard retail rate.</li>
+        <li>If neither condition matches, the default catalog rate applies.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<h2>Check It Worked</h2>
+
+<p>Add an item to a bill for a walk-in customer and note the standard rate. Then select the customer assigned to your wholesale tier. The line item rate updates automatically to the discounted price.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What happens if an item is not explicitly listed in a customer's price list?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>If the price list has a general discount percentage, that discount applies to the base price. Otherwise, the item sells at its standard retail rate.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Can different customers be assigned different price lists?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. You assign price lists per customer in their contact profile, allowing retail, trade, and VIP clients to receive distinct rates.</p>
+    </div>
+  </div>
 </div>
 ```

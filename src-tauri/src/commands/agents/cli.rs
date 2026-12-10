@@ -1169,6 +1169,7 @@ async fn emit_stream_words(
 }
 
 /// Executes a single CLI turn (Claude Code, Antigravity, or Codex) and streams events to the frontend.
+#[allow(dead_code)]
 pub async fn run_cli_turn(
     session_id: &str,
     message: &str,
@@ -1185,6 +1186,43 @@ pub async fn run_cli_turn(
 ) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
+    run_cli_turn_for_profile(
+        session_id,
+        message,
+        request_id,
+        provider,
+        model,
+        reasoning_effort,
+        domain,
+        source_command_id,
+        active_bot,
+        app,
+        state,
+        cancel_flag,
+        profile_id,
+        db,
+    )
+    .await
+}
+
+/// Executes a single CLI turn scoped explicitly to `profile_id` and `db`.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_cli_turn_for_profile(
+    session_id: &str,
+    message: &str,
+    request_id: &str,
+    provider: &str,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+    domain: Option<&str>,
+    source_command_id: Option<&str>,
+    active_bot: Option<&crate::commands::agents::tasks::AgentRow>,
+    app: &AppHandle,
+    _state: &Arc<AppState>,
+    cancel_flag: &Arc<AtomicBool>,
+    profile_id: String,
+    db: crate::db::user::UserDb,
+) -> Result<(), String> {
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let workspace_dir = get_profile_workspace_dir(&profile_id)?;

@@ -26,6 +26,7 @@ import {
   LuShare2,
   LuZap,
   LuLayers,
+  LuSettings,
 } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
 
@@ -62,7 +63,8 @@ export type AppsDashboardCardIconId =
   | "tax"
   | "accounts"
   | "payroll"
-  | "artifacts";
+  | "artifacts"
+  | "settings";
 
 export interface AppsDashboardCardProps {
   href: string;
@@ -182,6 +184,8 @@ export function IconForId(props: { id: AppsDashboardCardIconId | string; style?:
       return <LuUsers style={sizeStyle} />;
     case "artifacts":
       return <LuLayers style={sizeStyle} />;
+    case "settings":
+      return <LuSettings style={sizeStyle} />;
     default:
       return <LuLaptop style={sizeStyle} />;
   }

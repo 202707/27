@@ -50,25 +50,40 @@ pub struct InboxMailbox {
 pub struct CreateMailboxData {
     pub kind: String,
     pub address: String,
+    #[serde(alias = "displayName")]
     pub display_name: Option<String>,
     pub purpose: Option<String>,
+    #[serde(alias = "agentAccess")]
     pub agent_access: Option<String>,
+    #[serde(alias = "connectionId")]
     pub connection_id: Option<String>,
+    #[serde(alias = "sendProvider")]
     pub send_provider: Option<String>,
+    #[serde(alias = "sendConnectionId")]
     pub send_connection_id: Option<String>,
+    #[serde(alias = "userId")]
     pub user_id: Option<String>,
+    #[serde(alias = "staffId")]
     pub staff_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateMailboxData {
+    #[serde(alias = "displayName")]
     pub display_name: Option<String>,
+    #[serde(alias = "agentAccess")]
     pub agent_access: Option<String>,
+    #[serde(alias = "inboundPolicy")]
     pub inbound_policy: Option<String>,
+    #[serde(alias = "outboundPolicy")]
     pub outbound_policy: Option<String>,
+    #[serde(alias = "dailySendCap")]
     pub daily_send_cap: Option<i64>,
+    #[serde(alias = "isActive")]
     pub is_active: Option<i64>,
+    #[serde(alias = "updatedBy")]
     pub updated_by: Option<String>,
+    #[serde(alias = "syncCursor")]
     pub sync_cursor: Option<String>,
 }
 
@@ -317,4 +332,32 @@ pub async fn inbox_delete_mailbox(
     .await
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CreateMailboxData, UpdateMailboxData};
+
+    #[test]
+    fn test_mailbox_payloads_accept_camel_and_snake_case() {
+        let camel_upd: UpdateMailboxData = serde_json::from_str(
+            r#"{"displayName":"Sales","agentAccess":"draft","inboundPolicy":"allowlist","outboundPolicy":"open","dailySendCap":25,"isActive":0}"#,
+        )
+        .expect("camelCase update payload should deserialize");
+        assert_eq!(camel_upd.display_name.as_deref(), Some("Sales"));
+        assert_eq!(camel_upd.agent_access.as_deref(), Some("draft"));
+        assert_eq!(camel_upd.inbound_policy.as_deref(), Some("allowlist"));
+        assert_eq!(camel_upd.outbound_policy.as_deref(), Some("open"));
+        assert_eq!(camel_upd.daily_send_cap, Some(25));
+        assert_eq!(camel_upd.is_active, Some(0));
+
+        let camel_create: CreateMailboxData = serde_json::from_str(
+            r#"{"kind":"hosted","address":"hi@example.com","displayName":"Hi","sendProvider":"cf_email","connectionId":"c1","sendConnectionId":"c2"}"#,
+        )
+        .expect("camelCase create payload should deserialize");
+        assert_eq!(camel_create.display_name.as_deref(), Some("Hi"));
+        assert_eq!(camel_create.send_provider.as_deref(), Some("cf_email"));
+        assert_eq!(camel_create.connection_id.as_deref(), Some("c1"));
+        assert_eq!(camel_create.send_connection_id.as_deref(), Some("c2"));
+    }
 }

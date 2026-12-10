@@ -3,10 +3,10 @@
 // WHAT: Activation confirmation modal shown before setting an automation active.
 // HOW:  Summarizes trigger, timezone, flow steps, approval-gated steps, and zero-token/worker cost notes.
 
-import { component$, type PropFunction, type Signal, useStylesScoped$ } from "@builder.io/qwik";
-import { LuX, LuZap, LuShieldCheck, LuClock, LuPlay } from "@qwikest/icons/lucide";
+import { component$, useSignal, useTask$, type PropFunction, type Signal, useStylesScoped$ } from "@builder.io/qwik";
+import { LuX, LuZap, LuShieldCheck, LuClock, LuPlay, LuCloud, LuLaptop } from "@qwikest/icons/lucide";
 import type { AutomationAgentRow } from "~/lib/types";
-import { isSendClassActionUi, parseFlowSteps, parseTriggerConfig, stepSummary } from "./templates";
+import { hasLocalOnlyFlowSteps, isSendClassActionUi, parseFlowSteps, parseTriggerConfig, stepSummary, usesAiFlowSteps } from "./templates";
 
 export interface ActivateReviewModalProps {
   open: Signal<boolean>;
@@ -14,7 +14,7 @@ export interface ActivateReviewModalProps {
   profileTimezone: string;
   workerDeployed?: boolean;
   activating: Signal<boolean>;
-  onConfirm$: PropFunction<() => void>;
+  onConfirm$: PropFunction<(publishCloud: boolean) => void>;
 }
 
 const STYLES = `
@@ -167,12 +167,59 @@ const STYLES = `
     opacity: 0.6;
     cursor: not-allowed;
   }
+  .arm-target-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+    padding: 0.25rem;
+    border-radius: 8px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+  }
+  .arm-target-btn {
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .arm-target-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .arm-target-btn.active {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    font-weight: 600;
+  }
 `;
 
 export const ActivateReviewModal = component$<ActivateReviewModalProps>((props) => {
   useStylesScoped$(STYLES);
+  const publishCloud = useSignal(false);
+
+  useTask$(({ track }) => {
+    const open = track(() => props.open.value);
+    const a = track(() => props.automation.value);
+    if (!open || !a) return;
+    const isLocalOnly = a.mode === "cli" || hasLocalOnlyFlowSteps(a.flow_steps);
+    const canCloud = Boolean(props.workerDeployed) && !isLocalOnly;
+    publishCloud.value = canCloud ? (Number(a.is_published) === 1 || a.trigger_type === "webhook" || true) : false;
+  });
+
   const auto = props.automation.value;
   if (!props.open.value || !auto) return null;
+
+  const isLocalOnly = auto.mode === "cli" || hasLocalOnlyFlowSteps(auto.flow_steps);
+  const canCloud = Boolean(props.workerDeployed) && !isLocalOnly;
+  const effectiveCloud = canCloud && publishCloud.value;
 
   const steps = parseFlowSteps(auto.flow_steps);
   const cfg = parseTriggerConfig(auto.trigger_config);
@@ -186,7 +233,7 @@ export const ActivateReviewModal = component$<ActivateReviewModalProps>((props) 
           ? `Webhook (${cfg.webhook_token_hash ? "Token configured" : "Generate token first"})`
           : "Manual / On-demand";
 
-  const hasAiStep = isAutonomous || steps.some((s) => s.type === "ai");
+  const hasAiStep = isAutonomous || usesAiFlowSteps(steps);
   const gatedCount = isAutonomous
     ? auto.approval_mode === "always_ask"
       ? 1
@@ -247,10 +294,42 @@ export const ActivateReviewModal = component$<ActivateReviewModalProps>((props) 
               <span class="arm-label">Execution</span>
               <span class="arm-val">
                 {isAutonomous
-                  ? `Autonomous Cloud Agent (up to ${auto.max_steps || 8} turns)`
+                  ? `Autonomous Agent (up to ${auto.max_steps || 8} turns)`
                   : `${steps.length} step${steps.length === 1 ? "" : "s"} (${gatedCount} approval gate${gatedCount === 1 ? "" : "s"})`}
               </span>
             </div>
+          </div>
+
+          <div class="arm-target-tabs" role="group" aria-label="Activation run target">
+            <button
+              type="button"
+              class={`arm-target-btn ${!effectiveCloud ? "active" : ""}`}
+              disabled={auto.trigger_type === "webhook"}
+              onClick$={() => {
+                publishCloud.value = false;
+              }}
+            >
+              <LuLaptop style="width:0.82rem;height:0.82rem;" />
+              App only
+            </button>
+            <button
+              type="button"
+              class={`arm-target-btn ${effectiveCloud ? "active" : ""}`}
+              disabled={!canCloud}
+              onClick$={() => {
+                publishCloud.value = true;
+              }}
+              title={
+                isLocalOnly
+                  ? "Unavailable for App-only workflows (Inbox/CRM/Social local engine)"
+                  : canCloud
+                    ? "Run 24/7 on Cloudflare Worker + local sync"
+                    : "Deploy Cloudflare Worker first"
+              }
+            >
+              <LuCloud style="width:0.82rem;height:0.82rem;" />
+              App + Cloud
+            </button>
           </div>
 
           {isAutonomous ? (
@@ -284,20 +363,20 @@ export const ActivateReviewModal = component$<ActivateReviewModalProps>((props) 
           )}
 
           <div class="arm-note">
-            {!props.workerDeployed || auto.mode === "cli" ? (
+            {!effectiveCloud ? (
               <>
-                <strong>Runs only while the app is open</strong> (no Cloudflare Worker deployed).{" "}
+                <strong>App only</strong> — runs while BusinessKit is open.{" "}
                 {hasAiStep
                   ? "Uses your profile's local AI connection; send-class actions respect your Approval mode."
                   : "Deterministic workflow steps run locally at $0 LLM token cost."}
               </>
             ) : hasAiStep ? (
               <>
-                This automation uses hosted LLM turns (requires synced AI key in Worker Secrets). Send-class actions respect your Approval mode.
+                <strong>App + Cloud</strong> — runs 24/7 on your Cloudflare Worker using synced AI keys (desktop skips duplicate slots). Send-class actions respect your Approval mode.
               </>
             ) : (
               <>
-                Deterministic workflow steps run on your deployed Cloudflare Worker at <strong>$0 LLM token cost</strong>.
+                <strong>App + Cloud</strong> — deterministic workflow steps run 24/7 on your deployed Cloudflare Worker at <strong>$0 LLM token cost</strong>.
               </>
             )}{" "}
             If 5 consecutive runs fail, the runner automatically pauses this automation until you re-activate it.
@@ -319,10 +398,18 @@ export const ActivateReviewModal = component$<ActivateReviewModalProps>((props) 
             class="arm-btn arm-btn-primary"
             type="button"
             disabled={props.activating.value || (steps.length === 0 && !auto.system_prompt && !auto.user_prompt)}
-            onClick$={() => props.onConfirm$()}
+            onClick$={() => props.onConfirm$(effectiveCloud)}
           >
-            <LuPlay style="width:0.85rem;height:0.85rem;" />
-            {props.activating.value ? "Activating..." : "Confirm & Activate"}
+            {effectiveCloud ? (
+              <LuCloud style="width:0.85rem;height:0.85rem;" />
+            ) : (
+              <LuPlay style="width:0.85rem;height:0.85rem;" />
+            )}
+            {props.activating.value
+              ? "Activating..."
+              : effectiveCloud
+                ? "Activate App + Cloud"
+                : "Activate App only"}
           </button>
         </div>
       </div>

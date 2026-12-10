@@ -13,6 +13,7 @@
 import { createContextId, type Signal, useContext } from "@builder.io/qwik";
 import type { LicenseStatus, Organization, Profile } from "./types";
 import type { OpenAppTab } from "./app-tabs";
+import type { AppColorThemeId } from "./app-themes";
 
 export type AnalyticsTimeRange = "7d" | "30d" | "12m" | "all";
 
@@ -161,6 +162,7 @@ export interface AppContextState {
   activeProfileId: Signal<string | null>;
   installedApps: Signal<string[] | null>;
   theme: Signal<"light" | "dark">;
+  colorTheme: Signal<AppColorThemeId>;
   loading: Signal<boolean>;
   viewMode: Signal<"grid" | "list">;
   sidebarMode: Signal<"expanded" | "collapsed" | "hidden">;

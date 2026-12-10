@@ -1,6 +1,6 @@
 import { component$, useStyles$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuSettings, LuCable, LuFingerprint, LuRocket, LuUsers, LuSparkles } from "@qwikest/icons/lucide";
+import { LuSettings, LuCable, LuFingerprint, LuRocket, LuUsers, LuSparkles, LuPalette } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 
 const TAB_STYLES = `
@@ -27,6 +27,7 @@ export const SettingTabs = component$(() => {
   const tabs = [
     { label: "Settings", href: "/dashboard/settings/", icon: LuSettings },
     { label: "Brand", href: "/dashboard/settings/brand/", icon: LuSparkles },
+    { label: "Themes", href: "/dashboard/settings/themes/", icon: LuPalette },
     { label: "Teams", href: "/dashboard/settings/teams/", icon: LuUsers },
     { label: "Connections", href: "/dashboard/settings/connections/", icon: LuCable },
     { label: "Credentials", href: "/dashboard/settings/credentials/", icon: LuFingerprint },
@@ -34,13 +35,14 @@ export const SettingTabs = component$(() => {
   ];
 
   const getIsActive = (href: string) => {
+    const normalizedPath = path.endsWith("/") ? path : `${path}/`;
     if (href === "/dashboard/settings/") {
-      return path === href || path === "/dashboard/settings";
+      return normalizedPath === href;
     }
     if (href === "/dashboard/deploy/") {
-      return path === href || path === "/dashboard/deploy";
+      return normalizedPath === href;
     }
-    return path === href || (path.startsWith(href) && href !== '/dashboard/settings/');
+    return normalizedPath === href || (normalizedPath.startsWith(href) && href !== "/dashboard/settings/");
   };
 
   const tabStyle = (isActive: boolean) =>

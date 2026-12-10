@@ -83,29 +83,195 @@ Return Preparation Summary:
 
 BusinessKit locks the period's invoices, preventing retrospective edits that could create discrepancies during annual audits.
 
+## Content / CMS HTML Export
+
 ```html
-<p class="lead">A complete step-by-step accountant recipe to review monthly sales registers, validate missing GSTINs, and export JSON returns for GST portal filing.</p>
-<h2>Step-by-Step Procedure</h2>
-<div class="steps">
-  <div class="step-item">
-    <div class="step-num">1</div>
-    <div class="step-body">
-      <strong>Run Tax Audit Check</strong>
-      <p>Scan monthly invoices for missing HSN codes or invalid customer GSTIN formats.</p>
+<p>Preparing a monthly GST return requires reconciling hundreds of retail and wholesale sales invoices against verified purchase bills. This recipe guides financial managers through <strong>validating sales documents, verifying inward purchase tax credits, compiling GSTR-1 and GSTR-3B summaries, and logging filing reference numbers</strong> in BusinessKit.</p>
+
+<p>Tax settings and registration numbers are managed under <a href="/docs/tax/choose-tax-regime">choose your tax regime</a>.</p>
+
+<h2>Step 1: Finalize All Draft Invoices</h2>
+
+<p>Before extracting tax figures, ensure your billing records are complete:</p>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Invoices under invoices</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Open <strong>Shop</strong> &gt; <strong>Invoices</strong> under <a href="/docs/shop/invoices-sales-orders">invoices and sales orders</a>.</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">2</div>
-    <div class="step-body">
-      <strong>Review GSTR-1 Summary</strong>
-      <p>Verify B2B, B2C Large, B2C Small, and Credit Note totals match the general ledger.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Filter invoices by the target tax</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Filter invoices by the target tax month (for example, <code>October 1 to October 31</code>).</p>
     </div>
   </div>
-  <div class="step-item">
-    <div class="step-num">3</div>
-    <div class="step-body">
-      <strong>Export & File</strong>
-      <p>Download the official GST JSON payload and upload directly to the GSTN portal.</p>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Check the Draft filter tab</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Check the <strong>Draft</strong> filter tab. Finalize any pending draft bills or void abandoned carts so they do not distort tax liability.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Ensure all return credit notes</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Ensure all return credit notes and debit notes are posted with correct negative tax values.</p>
+    </div>
+  </div>
+</div>
+
+<pre><code class="language-plaintext">Step 1: Invoice Audit Summary (Oct 2026)
+  Confirmed Invoices: 342 bills ($84,200.00 taxable value)
+  Credit Notes Issued: 4 returns (-$1,800.00 taxable value)
+  Net Taxable Supplies: $82,400.00</code></pre>
+
+<h2>Step 2: Review Inward Input Tax Credit (ITC)</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Navigate to Tax &gt; GST</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Tax</strong> &gt; <strong>GST</strong> and click the <strong>Vendor ITC</strong> tab.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Review the list of inward purchase</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Review the list of inward purchase shipments under <a href="/docs/tax/vendor-input-tax-credit">vendor input tax credit</a>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Confirm that all supplier tax invoices</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Confirm that all supplier tax invoices received during the month have matching vendor GSTIN numbers.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Note your total eligible ITC breakdown</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Note your total eligible ITC breakdown across CGST, SGST, and IGST.</p>
+    </div>
+  </div>
+</div>
+
+<h2>Step 3: Generate the Return Summary</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. In the Tax &gt; GST workspace</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>In the <strong>Tax</strong> &gt; <strong>GST</strong> workspace, select the reporting period (such as <code>10-2026</code>).</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Review the automated return calculation generated</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Review the automated return calculation generated by <a href="/docs/tax/gst-returns">gst returns (gstr-1 and gstr-3b)</a>:</p>
+      <ul>
+        <li><strong>GSTR-1 Outward Table</strong>: B2B sales grouped by buyer GSTIN, B2C consumer sales grouped by state, and zero-rated exports.</li>
+        <li><strong>GSTR-3B Summary</strong>: Gross output tax liability minus eligible ITC.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div data-type="info-card" class="tech-callout tech-callout--info" role="note">
+  <div class="tech-callout__content">
+    <p><strong>Formula:</strong> <code>Net Cash Remittance = (CGST + SGST + IGST Outward) - Total Eligible ITC</code></p>
+  </div>
+</div>
+
+<pre><code class="language-plaintext">Return Preparation Summary:
+  Gross Tax Liability: $14,832.00
+  Less Total Eligible ITC: $6,120.00
+  Net Tax Liability Due in Cash: $8,712.00</code></pre>
+
+<h2>Step 4: Export Data and File on the Tax Portal</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Click Export GSTR Data</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Export GSTR Data</strong> (CSV or JSON format) from the toolbar.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Log into the official government GST</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Log into the official government GST portal.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Upload the outward supply tables</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Upload the outward supply tables into GSTR-1 and verify matching invoice counts.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">4. Populate the self-assessed liability and ITC</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Populate the self-assessed liability and ITC fields in the GSTR-3B form.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">5. Authorize payment for the net cash</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Authorize payment for the net cash liability.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">6. Submit the return and copy</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Submit the return and copy the 15-character <strong>ARN</strong> (Acknowledgement Reference Number).</p>
+    </div>
+  </div>
+</div>
+
+<h2>Step 5: Lock the Period in BusinessKit</h2>
+
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">1. Return to BusinessKit and click Mark</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Return to BusinessKit and click <strong>Mark Return Filed</strong>.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">2. Paste the official ARN and select</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Paste the official ARN and select the filing timestamp.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">3. Click Confirm Filing</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click <strong>Confirm Filing</strong>.</p>
+    </div>
+  </div>
+</div>
+
+<p>BusinessKit locks the period's invoices, preventing retrospective edits that could create discrepancies during annual audits.</p>
+
+<h2>Frequently Asked Questions</h2>
+
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What should you check before generating a monthly GST return?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Verify that all sales invoices and credit notes for the calendar month have confirmed status and that draft bills are either finalized or voided.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">How are inter-state and intra-state sales separated in the return?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>BusinessKit compares the customer state code with your company profile state code, assigning intra-state sales to CGST+SGST and inter-state sales to IGST.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What document proves the return has been filed?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>The Acknowledgement Reference Number (ARN) issued by the government portal upon successful return submission serves as official legal proof.</p>
     </div>
   </div>
 </div>

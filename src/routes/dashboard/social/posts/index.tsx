@@ -22,6 +22,7 @@ import composioLogo from "~/assets/composio.svg?raw";
 import googleBusinessLogo from "~/assets/google-business.svg?raw";
 import { SocialPostsCard, formatDate, getMediaPreview } from "~/components/social/SocialPostsCard";
 import { ComposeSocialPosts } from "~/components/social/ComposeSocialPosts";
+import { formatSendErrorWarning } from "~/lib/send-warning";
 
 const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
@@ -281,11 +282,14 @@ export default component$(() => {
                           <span class="post-status-pill">
                             {post.status}
                           </span>
-                          {post.errorMessage && (
-                            <div style="color: var(--danger); font-size:0.65rem; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top:0.25rem;" title={post.errorMessage}>
-                              {post.errorMessage}
-                            </div>
-                          )}
+                          {(() => {
+                            const postWarn = formatSendErrorWarning(post.errorMessage);
+                            return postWarn ? (
+                              <div style="color: var(--danger); font-size:0.65rem; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top:0.25rem;" title={postWarn}>
+                                {postWarn}
+                              </div>
+                            ) : null;
+                          })()}
                         </td>
                         <td style="padding: 0.75rem 0.5rem; color:var(--text-secondary);">
                           {formatDate((post.scheduledFor || post.createdAt as number) * 1000)}

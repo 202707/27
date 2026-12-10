@@ -29,6 +29,7 @@ import {
   LuShare2,
   LuMail,
   LuZap,
+  LuBot,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { listAgentCommands, listCms } from "~/lib/ipc";
@@ -185,14 +186,37 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
 
   // All Qwik hooks MUST execute unconditionally before early returns
   const appCtx = useAppContext();
+  const containerRef = useSignal<HTMLDivElement>();
   const liveCommands = useSignal<AgentCommand[]>(getCachedCommandsList() || []);
   const cmsList = useSignal<CmsRow[]>(getCachedCmsList() || []);
   const selectedContentCms = useSignal<string>("all");
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
+  useVisibleTask$(({ track, cleanup }) => {
     const opened = track(() => props.isOpen.value);
     if (!opened) return;
+
+    const handlePointerDown = (ev: Event) => {
+      const target = ev.target as Element | null;
+      if (!target) return;
+      if (containerRef.value && containerRef.value.contains(target)) return;
+      if (target.closest('[data-agent-popover="true"]')) return;
+      if (target.closest('[data-agent-trigger="true"]')) return;
+      props.isOpen.value = false;
+    };
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        props.isOpen.value = false;
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown);
+    cleanup(() => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown);
+    });
 
     const cachedCmds = getCachedCommandsList();
     if (cachedCmds && cachedCmds.length > 0) {
@@ -297,6 +321,7 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
 
   return (
     <div
+      ref={containerRef}
       data-agent-popover="true"
       class="bk-cmd-selector-popover"
       style={props.style}
@@ -323,6 +348,8 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
                 <LuShare2 style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "inbox" ? (
                 <LuMail style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+              ) : c.id === "agents" ? (
+                <LuBot style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "automation" ? (
                 <LuZap style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "system" ? (

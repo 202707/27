@@ -16,6 +16,22 @@ pub async fn trigger_foreground_catchup(
     Ok(())
 }
 
+/// Returns whether closing the last desktop window hides to tray so local automations keep running.
+#[tauri::command]
+pub async fn get_keep_running_in_background() -> Result<bool, String> {
+    Ok(crate::get_keep_running_in_background_pref())
+}
+
+/// Opt-in desktop setting: keeps app & local background tickers alive in tray when last window closes.
+#[tauri::command]
+pub async fn set_keep_running_in_background(
+    enabled: bool,
+    app: tauri::AppHandle,
+) -> Result<bool, String> {
+    crate::set_keep_running_in_background_pref(&app, enabled);
+    Ok(enabled)
+}
+
 /// Toggle fullscreen in a platform-appropriate way.
 #[tauri::command]
 pub async fn toggle_fullscreen(#[allow(unused_variables)] window: WebviewWindow) -> Result<(), String> {

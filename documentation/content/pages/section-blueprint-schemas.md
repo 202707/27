@@ -22,8 +22,9 @@ A section's category defines its architectural purpose:
 - **Social Proof**: Review card alignments, avatar badges, testimonial stars.
 - **Content**: Accordion triggers, typography line-heights, step blocks.
 
-## Semantic HTML Block
+## Content / CMS HTML Export
 
+```html
 <h2>Category-Aligned Inspection Workflow</h2>
 <p>Before generating a bespoke component, agents call <code>page_get_section_schema</code> to learn production blueprints in that category.</p>
 <div data-type="info-card" class="tech-callout tech-callout--tip" role="note">
@@ -54,10 +55,11 @@ A section's category defines its architectural purpose:
 </div>
 <h2>Frequently Asked Questions</h2>
 <div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item">
-    <div data-type="accordion-title" class="tech-accordion__title">What parameters does page_get_section_schema return?</div>
-    <div class="tech-accordion__content">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">What parameters does page_get_section_schema return?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
       <p>It returns full HTML templates, scoped CSS stylesheets, responsive breakpoints, and editable field schemas for the target category.</p>
     </div>
   </div>
 </div>
+```
