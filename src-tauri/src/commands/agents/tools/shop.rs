@@ -1238,7 +1238,12 @@ pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
 
-    let bill_date_str = args.get("bill_date").and_then(Value::as_str);
+    let bill_date_str = args
+        .get("bill_date")
+        .and_then(Value::as_str)
+        .or_else(|| args.get("doc_date").and_then(Value::as_str))
+        .or_else(|| args.get("date").and_then(Value::as_str))
+        .or_else(|| args.get("invoice_date").and_then(Value::as_str));
     let media_id = args
         .get("media_id")
         .and_then(Value::as_str)
@@ -1586,9 +1591,9 @@ pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
          (id, profile_id, user_id, updated_by, doc_type, doc_number, customer_id, \
           payment_method, channel, status, warehouse_id, media_id, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
-          amount_paid, amount_due, vendor_bill_date, notes, agent_notes, meta) \
+          amount_paid, amount_due, doc_date, vendor_bill_date, notes, agent_notes, meta) \
          VALUES (?1, ?2, ?3, ?4, 'invoice', ?5, ?6, ?7, 'pos', ?8, ?9, ?10, \
-                 ?11, ?12, ?11, 0, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                 ?11, ?12, ?11, 0, ?13, ?14, ?15, ?16, ?16, ?17, ?18, ?19)",
         turso_params![
             doc_id.clone(),
             profile_id,
@@ -1619,9 +1624,9 @@ pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
         let pay_id = format!("pay_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
         let _ = conn
             .execute(
-                "INSERT INTO shop_document_payments (id, profile_id, document_id, amount, payment_mode, reference) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'New Bill')",
-                turso_params![pay_id, profile_id, doc_id.clone(), grand_total, payment_method],
+                "INSERT INTO shop_document_payments (id, profile_id, document_id, amount, payment_mode, reference, payment_date) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'New Bill', ?6)",
+                turso_params![pay_id, profile_id, doc_id.clone(), grand_total, payment_method, bill_date_ts],
             )
             .await;
     }
@@ -1649,6 +1654,7 @@ pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
     let mut res = json!({
         "document_id": doc_id,
         "doc_number": doc_number,
+        "doc_date": bill_date_ts,
         "customer": customer_display,
         "customer_id": customer_id_opt,
         "payment_method": payment_method,

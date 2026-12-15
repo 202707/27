@@ -354,12 +354,80 @@ pub async fn get_stock_balance(
 pub fn parse_date_to_timestamp(date_str: Option<&str>) -> i64 {
     if let Some(ds) = date_str {
         let trimmed = ds.trim();
-        if let Ok(ndt) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-            if let Some(dt) = ndt.and_hms_opt(0, 0, 0) {
-                return dt.and_utc().timestamp();
-            }
-        } else if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        if trimmed.is_empty() {
+            return chrono::Utc::now().timestamp();
+        }
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
             return dt.timestamp();
+        }
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+            return ndt.and_utc().timestamp();
+        }
+        // Strip common ordinal suffixes (e.g. "15th Dec 2026" -> "15 Dec 2026")
+        let normalized = trimmed
+            .replace("st ", " ")
+            .replace("nd ", " ")
+            .replace("rd ", " ")
+            .replace("th ", " ");
+        let clean = normalized.trim();
+
+        // Only try YYYY-MM-DD / YYYY/MM/DD when the string actually starts with a 4-digit year,
+        // otherwise inputs like "15/12/26" would be misparsed as 2015-12-26.
+        let starts_with_4digit_year = clean.as_bytes().len() >= 5
+            && clean.as_bytes()[..4].iter().all(|b| b.is_ascii_digit())
+            && matches!(clean.as_bytes()[4], b'-' | b'/');
+
+        if starts_with_4digit_year {
+            for fmt in ["%Y-%m-%d", "%Y/%m/%d"] {
+                if let Ok(ndt) = chrono::NaiveDate::parse_from_str(clean, fmt) {
+                    if let Some(dt) = ndt.and_hms_opt(0, 0, 0) {
+                        return dt.and_utc().timestamp();
+                    }
+                }
+            }
+        }
+
+        // Put %y (exact 2-digit year) before %Y so "15/12/26" -> 2026 while "15/12/2026" falls through to %Y.
+        let formats = [
+            "%d-%m-%y",
+            "%d/%m/%y",
+            "%d.%m.%y",
+            "%d-%m-%Y",
+            "%d/%m/%Y",
+            "%d.%m.%Y",
+            "%d %b %y",
+            "%d-%b-%y",
+            "%d %b %Y",
+            "%d-%b-%Y",
+            "%d %B %Y",
+            "%d-%B-%Y",
+            "%b %d, %Y",
+            "%B %d, %Y",
+            "%b %d %Y",
+            "%B %d %Y",
+        ];
+        for fmt in formats {
+            if let Ok(mut ndt) = chrono::NaiveDate::parse_from_str(clean, fmt) {
+                use chrono::Datelike;
+                if ndt.year() < 100 {
+                    if let Some(fixed) =
+                        chrono::NaiveDate::from_ymd_opt(2000 + ndt.year(), ndt.month(), ndt.day())
+                    {
+                        ndt = fixed;
+                    }
+                }
+                if let Some(dt) = ndt.and_hms_opt(0, 0, 0) {
+                    return dt.and_utc().timestamp();
+                }
+            }
+        }
+        if let Ok(ts) = trimmed.parse::<i64>() {
+            if ts > 1_000_000_000_000 {
+                return ts / 1000;
+            }
+            if ts > 100_000_000 {
+                return ts;
+            }
         }
     }
     chrono::Utc::now().timestamp()
@@ -384,5 +452,37 @@ mod tests {
         assert!(is_pure_sku_code("SKU12345"));
         assert!(!is_pure_sku_code("Apple Mac Mini"));
         assert!(!is_pure_sku_code("URISPAS TAB"));
+    }
+
+    #[test]
+    fn test_parse_date_to_timestamp_paper_bill_formats() {
+        let expected = chrono::NaiveDate::from_ymd_opt(2026, 12, 15)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp();
+
+        for input in [
+            "2026-12-15",
+            "2026/12/15",
+            "15/12/2026",
+            "15-12-2026",
+            "15.12.2026",
+            "15/12/26",
+            "15-12-26",
+            "15 Dec 2026",
+            "15-Dec-2026",
+            "15 December 2026",
+            "Dec 15, 2026",
+            "15th Dec 2026",
+        ] {
+            assert_eq!(
+                parse_date_to_timestamp(Some(input)),
+                expected,
+                "failed parsing date input: {}",
+                input
+            );
+        }
     }
 }

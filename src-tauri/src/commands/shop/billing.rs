@@ -3234,6 +3234,7 @@ mod tests {
         let created = shop_create_new_bill(
             json!({
                 "customer_name": "M/S MEGHA ENTERPRISES UDAY PALACE",
+                "bill_date": "15/12/2026",
                 "payment_status": "paid",
                 "payment_method": "cash",
                 "line_items": [
@@ -3246,24 +3247,33 @@ mod tests {
         .await
         .expect("shop_create_new_bill succeeds");
 
+        let expected_ts = chrono::NaiveDate::from_ymd_opt(2026, 12, 15)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp();
+
         let doc_id = created["document_id"].as_str().unwrap();
 
-        // 1. Verify shop_get_invoice query returns joined customer_name and media_id
+        // 1. Verify shop_get_invoice query returns joined customer_name, media_id, and parsed bill doc_date
         let fetched = fetch_invoice_header_by_id(&conn, "p_billing_e2e", doc_id)
             .await
             .expect("fetch_invoice_header_by_id succeeds");
         assert_eq!(fetched.doc_number, "INV-0001");
+        assert_eq!(fetched.doc_date, expected_ts);
         assert_eq!(fetched.customer_name.as_deref(), Some("M/S MEGHA ENTERPRISES UDAY PALACE"));
         assert_eq!(fetched.media_id.as_deref(), Some("media-1797328860665997"));
         assert_eq!(fetched.payment_mode.as_deref(), Some("cash"));
         assert!((fetched.grand_total - 34403.7).abs() < 0.01);
 
-        // 2. Verify shop_list_invoices query returns the same customer_name and media_id
+        // 2. Verify shop_list_invoices query returns the same customer_name, media_id, and doc_date
         let listed = list_invoice_headers_for_profile(&conn, "p_billing_e2e", 30, 0)
             .await
             .expect("list_invoice_headers_for_profile succeeds");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, doc_id);
+        assert_eq!(listed[0].doc_date, expected_ts);
         assert_eq!(listed[0].customer_name.as_deref(), Some("M/S MEGHA ENTERPRISES UDAY PALACE"));
         assert_eq!(listed[0].media_id.as_deref(), Some("media-1797328860665997"));
     }

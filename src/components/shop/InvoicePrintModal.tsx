@@ -1082,7 +1082,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               onClick$={() => { activeFormat.value = "original"; }}
             >
               <LuImage style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
-              <span>Original</span>
+              <span>File</span>
             </button>
           </div>
 
