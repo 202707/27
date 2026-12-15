@@ -14,7 +14,7 @@ Comprehensive project documentation is available in the [`docs/`](file:///Users/
 
 ## Core Architecture
 - **Frontend**: Qwik SSG. Runs inside Tauri webview — CANNOT use `routeLoader$`, `routeAction$`, or `server$`.
-- **Backend**: Tauri Rust handles local state, Turso DB connections, auth loopback, OS keychain.
+- **Backend**: Tauri Rust handles local state, Turso DB connections, AES-256-GCM `.dat` credential cache, auth loopback, local automations/catch-up, and MCP stdio.
 - **Communication**: ALL data fetching and mutations go through `invoke()` IPC via `src/lib/ipc.ts`.
 
 ---
@@ -72,14 +72,8 @@ On the Rust side, `AppState.ready_profiles: HashSet<String>` caches confirmed pr
 ### 7. Strict Rust IPC typing
 TypeScript types in `src/lib/types.ts` must exactly match Rust structs. Rust returns `snake_case` — map explicitly if needed. Always check `src/lib/ipc.ts` for existing commands before adding new ones.
 
-### 8. Keychain scheme for UserDB credentials
-Credentials are stored per `profile_id` in the OS keychain:
-```
-Service:  io.businesskit.app
-Accounts: turso_url_{profile_id}
-          turso_token_{profile_id}
-```
-On keychain miss: Rust fetches `turso_auth_token` (AES-256-GCM encrypted) from Central DB and decrypts with `vault::decrypt(token, ENCRYPTION_SECRET, profile_id)`. Matching scheme: PBKDF2-HMAC-SHA256, 100k rounds, salt=`"openclaw-v1"`.
+### 8. Credential Caching & AES-256-GCM Vault Fallback (No OS Keychain)
+OS Keychain (`keyring`) is bypassed to avoid OS popup locks/freezes. Active UserDB credentials stay in RAM (`AppState.user_db`, `ready_profiles`) with an AES-256-GCM local `.dat` fallback (`{app_data_dir}/userdb_{profile_id}.dat`) decrypted using `ENCRYPTION_SECRET:profile_id` (`PBKDF2-HMAC-SHA256`, 100k rounds, salt=`"openclaw-v1"`). `sign_out()` clears RAM state and deletes cached `.dat` files.
 
 ### 9. File Header Banners
 All files (Rust & TS) must include a 5–20 line comment banner on top explaining what the file does and its execution flow.
@@ -97,3 +91,18 @@ Match `businesskit-web` visually 1:1.
 | `organization` | `RwLock<Option<Organization>>` | Eagerly loaded org |
 | `license` | `RwLock<LicenseStatus>` | License state |
 | `ready_profiles` | `RwLock<HashSet<String>>` | Session cache — confirmed provisioned+seeded profiles |
+
+### 12. Independent `SCHEMA_VERSION` (`src-tauri/src/db/schema_version.rs`)
+`SCHEMA_VERSION` (currently `"0.0.29"`) is decoupled from `Cargo.toml`. Bump it **only** when adding a new `VersionMigrations` bucket in `schema_version.rs`, and keep seed rows synchronized across `src-tauri/src/db/provision.rs` and `businesskit-web/src/lib/provision.ts`.
+
+### 13. Toolbelt & Automation Runner Parity (`tools/` ⇄ `businesskit-agent` ⇄ `businesskit-web/src/automation/`)
+- `src-tauri/src/commands/agents/tools/mod.rs` (`126` tools across `11` domains) and `businesskit-agent/tools.json` (`128` tools incl. CLI-only `profile_list`/`profile_switch`) must stay 1:1 (`npm run tools:json` + `cargo test --lib commands::agents::tools`).
+- Workflows using `is_published = 0`, `mode = 'cli'`, or App-only canonical actions (`inbox.primary_brief`, `inbox.daily_digest`, `inbox.run_triage`, `crm.run_proactive`, `social.run_triage`) run via [`local_runner.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/agents/local_runner.rs) and must stay blocked from Cloud Worker publishing/testing (`flow_steps_require_local_only`).
+
+### 14. Proactive AI Opt-In & Primary-Only Email Defense
+- Keep deterministic background plumbing active (`3600s` inbox sync default, private R2 attachment filing, Rules v2, snooze wakeups, scheduled/approved sends & Composio posts, 120d `agent_tasks` pruning, boot/foreground catch-up), while unsolicited proactive AI/digests/nudges/proposals default to `false` in `crm_config`.
+- Wrap all untrusted email/social/webhook text in `<untrusted_*_data>` tags, block held messages until `inbox_tool_release_held`, and restrict CRM email capture & Primary Brief strictly to Primary/personal mail.
+
+### 15. Build, CSS & Capability Guardrails
+- **Never mutate global context signals** inside `useVisibleTask$` — use module-level session caches (`*SessionCache`) + `safeInvoke` timeouts.
+- Keep `"csp": null` in `tauri.conf.json`, use `max-width` breakpoints only (never `(hover: none)`), bundle fonts locally via `@fontsource/inter`, gate desktop `pty`/`tray-icon` behind `cfg(not(any(target_os = "android", target_os = "ios")))`, and never add `"shell:all"`.

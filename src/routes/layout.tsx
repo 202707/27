@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unused-vars, no-empty */
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/routes/layout.tsx
 //
 // WHAT:  Root app shell — gate, sidebar, topbar, context provider.
@@ -41,6 +41,14 @@ import {
   saveAppTabs,
 } from "~/lib/app-tabs";
 import { captureRouteDomDraft, restoreRouteDomDraft } from "~/lib/app-drafts";
+import {
+  captureAppScroll,
+  clearAllSwrCaches,
+  inferSwrPrefixesFromToolName,
+  markSwrStale,
+  restoreAppScrollWhenReady,
+  setSwrActiveProfile,
+} from "~/lib/app-swr-cache";
 import { CategoryCtx, type CategoryContextState } from "~/lib/category-context";
 import { CommunityCtx, type CommunityContextState } from "~/lib/community-context";
 import { SeoSettingsModal } from "~/components/SeoSettingsModal";
@@ -431,6 +439,7 @@ export default component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
     const profileId = track(() => activeProfileId.value);
+    setSwrActiveProfile(profileId);
     const { isDesktop } = detectDesktopEnvironment();
     if (!isDesktop || !profileId) return;
 
@@ -556,11 +565,66 @@ export default component$(() => {
     const onVisibilityResume = () => {
       if (document.visibilityState === "visible") {
         invoke("trigger_foreground_catchup").catch(() => {});
+        markSwrStale();
       }
     };
     document.addEventListener("visibilitychange", onVisibilityResume);
 
+    // Agent & background worker soft-invalidation bus:
+    // Whenever an agent executes tools or finishes a run, mark affected SWR caches stale
+    // so currently mounted tables soft-refresh and background app tabs hydrate fresh on return.
+    let unlistenAgentTool: (() => void) | undefined;
+    let unlistenAgentDone: (() => void) | undefined;
+    let unlistenPtyExit: (() => void) | undefined;
+    let unlistenNewMail: (() => void) | undefined;
+    const pendingPrefixes = new Set<string>();
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const queueInvalidation = (prefixes: string[]) => {
+      for (const p of prefixes) pendingPrefixes.add(p);
+      if (flushTimer !== null) return;
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        if (pendingPrefixes.size === 0) return;
+        const list = Array.from(pendingPrefixes);
+        pendingPrefixes.clear();
+        markSwrStale(list.includes("*") ? undefined : list);
+      }, 240);
+    };
+
+    import("@tauri-apps/api/event")
+      .then(async ({ listen }) => {
+        unlistenAgentTool = await listen<{ tool_name?: string; status?: string }>("chat-tool-call", (ev) => {
+          const st = (ev.payload?.status || "").toLowerCase();
+          if (st === "running" || st === "pending") return;
+          queueInvalidation(inferSwrPrefixesFromToolName(ev.payload?.tool_name));
+        });
+        unlistenAgentDone = await listen("chat-done", () => {
+          if (pendingPrefixes.size > 0) {
+            if (flushTimer !== null) {
+              clearTimeout(flushTimer);
+              flushTimer = null;
+            }
+            const list = Array.from(pendingPrefixes);
+            pendingPrefixes.clear();
+            markSwrStale(list.includes("*") ? undefined : list);
+          }
+        });
+        unlistenPtyExit = await listen("pty-exit", () => {
+          queueInvalidation(["*"]);
+        });
+        unlistenNewMail = await listen("inbox-new-mail", () => {
+          queueInvalidation(["inbox", "crm"]);
+        });
+      })
+      .catch(() => {});
+
     cleanup(() => {
+      if (flushTimer !== null) clearTimeout(flushTimer);
+      unlistenAgentTool?.();
+      unlistenAgentDone?.();
+      unlistenPtyExit?.();
+      unlistenNewMail?.();
       document.removeEventListener("input", markEdited, true);
       document.removeEventListener("change", markEdited, true);
       document.removeEventListener("visibilitychange", onVisibilityResume);
@@ -573,16 +637,19 @@ export default component$(() => {
     const search = track(() => loc.url.search);
     const isBooting = track(() => loading.value);
     const profileId = activeProfileId.value;
+    setSwrActiveProfile(profileId);
     const { isDesktop } = detectDesktopEnvironment();
     if (!isDesktop || isBooting || !profileId) return;
 
     const fullPath = `${pathname}${search}`;
+    restoreAppScrollWhenReady(fullPath, profileId);
     const t1 = setTimeout(() => restoreRouteDomDraft(profileId, fullPath), 120);
     const t2 = setTimeout(() => restoreRouteDomDraft(profileId, fullPath), 420);
 
     cleanup(() => {
       clearTimeout(t1);
       clearTimeout(t2);
+      captureAppScroll(fullPath, profileId);
       captureRouteDomDraft(profileId, fullPath);
     });
   });
@@ -622,6 +689,33 @@ export default component$(() => {
           try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
         }
         if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
+
+        // Resolve explicit window/navigation target early (?switch= / ?profile=, or per-window sessionStorage)
+        // so cross-org Team Projects and secondary Personal Workspaces switch org, license, and active
+        // profile in Rust BEFORE getOrganization() and getProjects() execute in Step 3.
+        const searchParams = new URLSearchParams(window.location.search);
+        const switchParam = searchParams.get("switch") || searchParams.get("profile");
+        const windowStoredId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("bk-window-profile") : null;
+        const requestedId = switchParam || windowStoredId || null;
+
+        let rustActiveId: string | null = null;
+        try { rustActiveId = await getActiveProfileId(); } catch { /* ignore */ }
+
+        let preSwitched = Boolean(requestedId && rustActiveId === requestedId);
+        if (requestedId && !preSwitched) {
+          bootStep.value = "Connecting to workspace...";
+          try {
+            await Promise.race([
+              switchProject(requestedId),
+              new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
+            ]);
+            preSwitched = true;
+            rustActiveId = requestedId;
+            console.log("[boot] Pre-switched workspace/profile before boot fetch:", requestedId);
+          } catch (e) {
+            console.warn("[boot] Pre-switch failed for:", requestedId, e);
+          }
+        }
 
         // ── Step 3: Load license + org + profiles + apps + invites ─────────────────────────
         bootStep.value = "Loading data...";
@@ -688,19 +782,11 @@ export default component$(() => {
         //   3. Rust in-memory state  — survives webview reloads if single window
         //   4. localStorage (bk-active-profile) — global fallback on fresh app launch
         //   5. First profile  — fallback on first ever launch
-        const searchParams = new URLSearchParams(window.location.search);
-        const switchParam = searchParams.get("switch") || searchParams.get("profile");
-        const windowStoredId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("bk-window-profile") : null;
-        const requestedId = switchParam || windowStoredId || null;
-
-        // Check Rust state (survives webview reload)
-        let rustActiveId: string | null = null;
-        try { rustActiveId = await getActiveProfileId(); } catch { }
-
         // localStorage fallback (survives app restart)
         const storedId = localStorage.getItem("bk-active-profile");
 
         const resolvedId =
+          (preSwitched && requestedId ? requestedId : null) ??
           (requestedId && finalProfiles.find(p => p.id === requestedId) ? requestedId : null) ??
           (rustActiveId && finalProfiles.find(p => p.id === rustActiveId) ? rustActiveId : null) ??
           (storedId && finalProfiles.find(p => p.id === storedId) ? storedId : null) ??
@@ -722,32 +808,35 @@ export default component$(() => {
           ? fetchedOrganizations
           : activeOrg ? [activeOrg] : [];
         activeProfileId.value = resolvedId;
+        setSwrActiveProfile(resolvedId);
 
         // Sync Rust state to the resolved profile and fetch apps
         if (resolvedId) {
-          bootStep.value = "Connecting to profile...";
-          try {
-            await Promise.race([
-              switchProject(resolvedId),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
-            ]);
-            console.log("[boot] switchProject OK for:", resolvedId);
-            // If requestedId was from an invited/team org outside initial finalProfiles, refresh org, profiles & license
-            if (requestedId && !finalProfiles.some(p => p.id === requestedId)) {
-              const [syncedOrg, syncedProfiles, syncedLic] = await Promise.all([
-                getOrganization().catch(() => null),
-                getProjects().catch(() => [] as Profile[]),
-                getLicenseStatus().catch(() => null),
+          if (!preSwitched || resolvedId !== requestedId) {
+            bootStep.value = "Connecting to profile...";
+            try {
+              await Promise.race([
+                switchProject(resolvedId),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
               ]);
-              if (syncedOrg) org.value = syncedOrg;
-              if (syncedProfiles.length > 0) {
-                finalProfiles = syncedProfiles;
-                profiles.value = syncedProfiles;
-              }
-              if (syncedLic) license.value = syncedLic;
+              console.log("[boot] switchProject OK for:", resolvedId);
+            } catch (e) {
+              console.warn("[boot] switchProject notice:", e);
             }
-          } catch (e) {
-            console.warn("[boot] switchProject notice:", e);
+          }
+          // If resolvedId still came from an invited/team org outside initial finalProfiles, refresh org, profiles & license
+          if (!finalProfiles.some(p => p.id === resolvedId)) {
+            const [syncedOrg, syncedProfiles, syncedLic] = await Promise.all([
+              getOrganization().catch(() => null),
+              getProjects().catch(() => [] as Profile[]),
+              getLicenseStatus().catch(() => null),
+            ]);
+            if (syncedOrg) org.value = syncedOrg;
+            if (syncedProfiles.length > 0) {
+              finalProfiles = syncedProfiles;
+              profiles.value = syncedProfiles;
+            }
+            if (syncedLic) license.value = syncedLic;
           }
 
           // Fetch installed apps
@@ -857,6 +946,7 @@ export default component$(() => {
     // Listen for auth state change from Rust (e.g. after login completes)
     import("@tauri-apps/api/event").then(({ listen }) => {
       listen("auth-changed", async () => {
+        clearAllSwrCaches();
         loading.value = true;
         await runBoot(true);
       }).then((u) => {
@@ -874,6 +964,7 @@ export default component$(() => {
 
   const path = loc.url.pathname;
   const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
+  setSwrActiveProfile(activeProfileId.value);
 
   // Public routes — no shell
   if (isPublic) return <Slot />;

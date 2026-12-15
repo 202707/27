@@ -19,7 +19,10 @@ interface SectionPickerModalProps {
   onSelect$: PropFunction<(sectionKey: string, customComponentId?: string) => void>;
 }
 
-const NATIVE_SECTIONS_BY_CATEGORY = [
+const NATIVE_SECTIONS_BY_CATEGORY: {
+  category: string;
+  items: { key: string; name: string; description: string; theme?: string }[];
+}[] = [
   {
     category: "Hero",
     items: [
@@ -28,6 +31,13 @@ const NATIVE_SECTIONS_BY_CATEGORY = [
       { key: "hero_slider", name: "Hero Slider", description: "Carousel of full-screen images, text centred" },
       { key: "hero_slider_2", name: "Hero Slider (Left Text)", description: "Carousel with left-aligned text overlay" },
       { key: "intro", name: "Intro Profile", description: "Bio and profile picture" },
+      { key: "sc_hero", name: "SuperConsole Hero", description: "Dark terminal aesthetic hero with title, subtitle, and dynamic OS download CTA", theme: "SuperConsole" },
+    ]
+  },
+  {
+    category: "Navigation",
+    items: [
+      { key: "sc_navbar", name: "SuperConsole Navbar", description: "Standalone top navigation bar with brand logo, links, and download CTA", theme: "SuperConsole" },
     ]
   },
   {
@@ -39,6 +49,28 @@ const NATIVE_SECTIONS_BY_CATEGORY = [
       { key: "show_links_centred", name: "Show Links / Categories (Centred)", description: "Display links with centred title, description, and list headers" },
       { key: "about_section", name: "About", description: "Detailed rich-text about section" },
       { key: "curriculum", name: "Curriculum", description: "Course modules and lessons" },
+    ]
+  },
+  {
+    category: "Features",
+    items: [
+      { key: "sc_use_cases", name: "SuperConsole Use Cases", description: "Interactive tabbed use-cases showcase with terminal output and model badges", theme: "SuperConsole" },
+    ]
+  },
+  {
+    category: "Showcase",
+    items: [
+      { key: "sc_right", name: "SuperConsole Right", description: "Interactive accordion on left with live terminal / image on right and key stats", theme: "SuperConsole" },
+      { key: "sc_left", name: "SuperConsole Left", description: "Live terminal / image on left with interactive accordion on right and key stats", theme: "SuperConsole" },
+    ]
+  },
+  {
+    category: "Lead Capture",
+    items: [
+      { key: "skill_drop", name: "Drops & Files", description: "Interactive 3-step post & keyword drop unlocker with follow gate, subscriber email capture, and install prompt" },
+      { key: "drops_showcase", name: "Drops & Files (Full)", description: "Full-width creator drops showcase with top follow pill, pinned featured banner, locked list, and bottom popup sheet" },
+      { key: "chat_drop", name: "Chat Drop", description: "Chat-style email gate with ?resource= links, birthday sparkles on unlock, and instant access link reply" },
+      { key: "resource_vault", name: "Resource Vault", description: "1 email unlocks all resource cards with top/bottom CTA and concierge video-link finder popup" },
     ]
   },
   {
@@ -57,14 +89,9 @@ const NATIVE_SECTIONS_BY_CATEGORY = [
     ]
   },
   {
-    category: "SuperConsole",
+    category: "Footer",
     items: [
-      { key: "sc_navbar", name: "SuperConsole Navbar", description: "Standalone top navigation bar with brand logo, links, and download CTA" },
-      { key: "sc_hero", name: "SuperConsole Hero", description: "Dark terminal aesthetic hero with title, subtitle, and dynamic OS download CTA" },
-      { key: "sc_use_cases", name: "SuperConsole Use Cases", description: "Interactive tabbed use-cases showcase with terminal output and model badges" },
-      { key: "sc_right", name: "SuperConsole Right", description: "Interactive accordion on left with live terminal / image on right and key stats" },
-      { key: "sc_left", name: "SuperConsole Left", description: "Live terminal / image on left with interactive accordion on right and key stats" },
-      { key: "sc_footer", name: "SuperConsole Footer", description: "Semantic site footer with brand info, status badge, multi-column links, and copyright" },
+      { key: "sc_footer", name: "SuperConsole Footer", description: "Semantic site footer with brand info, status badge, multi-column links, and copyright", theme: "SuperConsole" },
     ]
   },
   {
@@ -468,6 +495,99 @@ const MiniSectionPreview = component$<{ sectionKey: string }>(({ sectionKey }) =
         </div>
       );
 
+    case "skill_drop":
+    case "skillDrop":
+    case "skill_gate":
+    case "skillGate":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "4px", padding: "8px 12px", boxSizing: "border-box", background: "var(--surface-1)" }}>
+          <div style={{ width: "76%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+              <div style={{ width: "8px", height: "8px", borderRadius: "4px", background: "var(--surface-2)", border: "1px solid var(--border)" }} />
+              <div style={{ width: "22px", height: "3px", borderRadius: "1px", background: "var(--text-primary)", opacity: 0.8 }} />
+            </div>
+            <div style={{ width: "20px", height: "6px", borderRadius: "4px", background: "var(--surface-2)", border: "1px solid var(--border)" }} />
+          </div>
+          <div style={{ width: "76%", flex: 1, borderRadius: "6px", background: "var(--surface-2)", border: "1px solid var(--border)", padding: "5px 6px", display: "flex", flexDirection: "column", gap: "4px", justifyContent: "center" }}>
+            <div style={{ width: "68%", height: "5px", borderRadius: "2px", background: "var(--text-primary)" }} />
+            <div style={{ width: "100%", height: "8px", borderRadius: "4px", background: "var(--surface-1)", border: "1px solid var(--border)", display: "flex", padding: "1px" }}>
+              <div style={{ width: "50%", height: "100%", borderRadius: "3px", background: "var(--button-primary-bg)" }} />
+            </div>
+            <div style={{ width: "100%", height: "10px", borderRadius: "4px", background: "var(--surface-1)", border: "1px solid var(--border)" }} />
+            <div style={{ width: "100%", height: "9px", borderRadius: "4px", background: "var(--button-primary-bg)" }} />
+          </div>
+        </div>
+      );
+
+    case "drops_showcase":
+    case "dropsShowcase":
+    case "skill_drop_full":
+    case "skillDropFull":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "4px", padding: "7px 10px", boxSizing: "border-box", background: "var(--surface-1)" }}>
+          <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ width: "20px", height: "4px", borderRadius: "2px", background: "var(--text-primary)", opacity: 0.7 }} />
+            <div style={{ width: "24px", height: "7px", borderRadius: "999px", background: "var(--button-primary-bg)" }} />
+          </div>
+          <div style={{ width: "54%", height: "5px", borderRadius: "2px", background: "var(--text-primary)", alignSelf: "center" }} />
+          <div style={{ width: "100%", height: "8px", borderRadius: "4px", background: "var(--button-primary-bg)" }} />
+          <div style={{ width: "100%", height: "22px", borderRadius: "5px", background: "#0f172a", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 6px", boxSizing: "border-box" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ width: "32px", height: "3px", borderRadius: "1px", background: "#ffffff" }} />
+              <div style={{ width: "16px", height: "5px", borderRadius: "999px", background: "var(--button-primary-bg)" }} />
+            </div>
+            <div style={{ width: "22px", height: "14px", borderRadius: "3px", background: "rgba(59,130,246,0.45)" }} />
+          </div>
+          <div style={{ width: "100%", height: "10px", borderRadius: "4px", background: "var(--surface-2)", border: "1px solid var(--border)" }} />
+        </div>
+      );
+
+    case "chat_drop":
+    case "chatDrop":
+    case "chat_gate":
+    case "chatGate":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "4px", padding: "8px 10px", boxSizing: "border-box", background: "var(--surface-1)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+            <div style={{ width: "6px", height: "6px", borderRadius: "2px", background: "#C56B27" }} />
+            <div style={{ width: "34px", height: "3.5px", borderRadius: "1.5px", background: "var(--text-primary)", opacity: 0.85 }} />
+          </div>
+          <div style={{ flex: 1, borderRadius: "6px", border: "1px solid var(--border)", background: "var(--surface-2)", padding: "5px 6px", display: "flex", flexDirection: "column", gap: "4px", justifyContent: "center" }}>
+            <div style={{ width: "62%", height: "7px", borderRadius: "4px", background: "var(--surface-3)" }} />
+            <div style={{ width: "36%", height: "14px", borderRadius: "4px", background: "rgba(197, 107, 39, 0.25)", border: "1px solid var(--border)" }} />
+            <div style={{ width: "86%", padding: "3px", borderRadius: "4px", background: "var(--surface-3)", display: "flex", gap: "3px", alignItems: "center" }}>
+              <div style={{ flex: 1, height: "7px", borderRadius: "3px", background: "var(--surface-1)", border: "1px solid var(--border)" }} />
+              <div style={{ width: "20px", height: "7px", borderRadius: "3px", background: "#C56B27" }} />
+            </div>
+          </div>
+        </div>
+      );
+
+    case "resource_vault":
+    case "resourceVault":
+    case "vault":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "4px", padding: "7px 10px", boxSizing: "border-box", background: "var(--surface-1)" }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }}>
+            <div style={{ width: "24px", height: "2px", borderRadius: "1px", background: "#C56B27" }} />
+            <div style={{ width: "44px", height: "5px", borderRadius: "2px", background: "var(--text-primary)" }} />
+            <div style={{ width: "70%", height: "8px", borderRadius: "3px", background: "var(--surface-2)", border: "1px solid var(--border)", display: "flex", justifyContent: "flex-end", padding: "1px" }}>
+              <div style={{ width: "18px", height: "100%", borderRadius: "2px", background: "#C56B27" }} />
+            </div>
+          </div>
+          <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px" }}>
+            <div style={{ borderRadius: "4px", border: "1px solid var(--border)", background: "var(--surface-2)", padding: "3px", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ flex: 1, borderRadius: "2px", background: "#1e293b" }} />
+              <div style={{ width: "75%", height: "3px", borderRadius: "1px", background: "var(--text-primary)" }} />
+            </div>
+            <div style={{ borderRadius: "4px", border: "1px solid var(--border)", background: "var(--surface-2)", padding: "3px", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ flex: 1, borderRadius: "2px", background: "#1e293b" }} />
+              <div style={{ width: "68%", height: "3px", borderRadius: "1px", background: "var(--text-primary)" }} />
+            </div>
+          </div>
+        </div>
+      );
+
     case "custom":
       return (
         <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "6px", background: "linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(129, 140, 248, 0.12) 100%)", border: "1px dashed rgba(56, 189, 248, 0.35)", borderRadius: "4px" }}>
@@ -497,7 +617,7 @@ export const SectionPickerModal = component$<SectionPickerModalProps>(({ isOpen,
   });
 
   // Merge native and custom components
-  const mergedCategories: { category: string; items: { key: string; name: string; description: string; customId?: string; thumbnailUrl?: string }[] }[] = JSON.parse(JSON.stringify(NATIVE_SECTIONS_BY_CATEGORY));
+  const mergedCategories: { category: string; items: { key: string; name: string; description: string; theme?: string; customId?: string; thumbnailUrl?: string }[] }[] = JSON.parse(JSON.stringify(NATIVE_SECTIONS_BY_CATEGORY));
 
   availableCustomComponents.forEach((comp) => {
     const colName = comp.collection || "Custom";
@@ -518,10 +638,14 @@ export const SectionPickerModal = component$<SectionPickerModalProps>(({ isOpen,
   const activeCategory = mergedCategories.find(c => c.category === activeTab.value) || mergedCategories[0];
   
   const displayItems = searchQuery.value.trim() !== "" 
-    ? mergedCategories.flatMap(c => c.items).filter(item => 
-        item.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
-        item.description.toLowerCase().includes(searchQuery.value.toLowerCase())
-      )
+    ? mergedCategories.flatMap(c => c.items).filter(item => {
+        const q = searchQuery.value.toLowerCase();
+        return (
+          item.name.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          (item.theme && item.theme.toLowerCase().includes(q))
+        );
+      })
     : activeCategory.items;
 
   return (
@@ -709,9 +833,26 @@ export const SectionPickerModal = component$<SectionPickerModalProps>(({ isOpen,
                   
                   {/* Info */}
                   <div style={{ padding: spacing.sm }}>
-                    <h4 style={{ margin: `0 0 ${spacing.xs} 0`, fontSize: typography.sizes.sm, fontWeight: 600, color: "var(--text-primary)" }}>
-                      {item.name}
-                    </h4>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.375rem", margin: `0 0 ${spacing.xs} 0` }}>
+                      <h4 style={{ margin: 0, fontSize: typography.sizes.sm, fontWeight: 600, color: "var(--text-primary)" }}>
+                        {item.name}
+                      </h4>
+                      {item.theme && (
+                        <span style={{
+                          fontSize: "0.625rem",
+                          fontWeight: 600,
+                          color: "var(--text-secondary)",
+                          background: "var(--surface-3)",
+                          border: "1px solid var(--border)",
+                          borderRadius: borderRadius.pill,
+                          padding: "0.1rem 0.4rem",
+                          whiteSpace: "nowrap",
+                          flexShrink: 0,
+                        }}>
+                          {item.theme}
+                        </span>
+                      )}
+                    </div>
                     <p style={{ margin: 0, fontSize: typography.sizes.xs, color: "var(--text-secondary)", lineHeight: 1.4 }}>
                       {item.description}
                     </p>

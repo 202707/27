@@ -25,6 +25,8 @@ const CATEGORY_SECTION_STYLES = `
     flex-direction: column;
     gap: 0.5rem;
     width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     margin-bottom: 3rem;
   }
 
@@ -34,7 +36,13 @@ const CATEGORY_SECTION_STYLES = `
     flex-direction: column;
     gap: 0.5rem;
     width: 100%;
-    margin-bottom: 3rem;
+    min-width: 0;
+    box-sizing: border-box;
+    margin-bottom: 2.5rem;
+  }
+
+  .category-section-standalone:last-child {
+    margin-bottom: 0;
   }
 
   .category-section-title {
@@ -54,33 +62,37 @@ const CATEGORY_SECTION_STYLES = `
 
   .category-grid--3col {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
   }
 
   .category-grid--4col {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.75rem;
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
   }
 
   .category-grid--5col {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0.75rem;
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
   }
 
   .category-grid--featured {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.75rem;
     width: 100%;
+    min-width: 0;
     box-sizing: border-box;
   }
 
@@ -89,16 +101,16 @@ const CATEGORY_SECTION_STYLES = `
       padding: 2rem;
     }
     .category-grid--5col {
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .category-grid--4col {
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .category-grid--featured {
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .category-grid--3col {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -106,36 +118,65 @@ const CATEGORY_SECTION_STYLES = `
     .category-section-full-width {
       padding: 1.5rem 1rem;
     }
-    /* 3 column layouts -> 1 column on mobile (3 = 1) */
     .category-grid--3col {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
-    /* featured layout -> 1 column on mobile */
     .category-grid--featured {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
-    /* 4 and 5 column layouts -> 2 columns on mobile (4/5 = 2) */
     .category-grid--4col {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .category-grid--5col {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  @media (max-width: 480px) {
-    .category-grid--3col {
-      grid-template-columns: 1fr;
+  @media (max-width: 640px) {
+    .category-section-standalone {
+      margin-bottom: 2rem;
     }
-    .category-grid--featured {
-      grid-template-columns: 1fr;
-    }
+    .category-grid--3col,
+    .category-grid--featured,
     .category-grid--4col {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: minmax(0, 1fr);
     }
     .category-grid--5col {
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+  }
+
+  :global([data-device-mode="tablet"]) .category-section-full-width {
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 2rem;
+  }
+  :global([data-device-mode="tablet"]) .category-grid--5col {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  :global([data-device-mode="tablet"]) .category-grid--4col,
+  :global([data-device-mode="tablet"]) .category-grid--featured,
+  :global([data-device-mode="tablet"]) .category-grid--3col {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  :global([data-device-mode="mobile"]) .category-section-full-width {
+    width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 1.5rem 1rem;
+  }
+  :global([data-device-mode="mobile"]) .category-section-standalone {
+    margin-bottom: 2rem;
+  }
+  :global([data-device-mode="mobile"]) .category-grid--3col,
+  :global([data-device-mode="mobile"]) .category-grid--featured,
+  :global([data-device-mode="mobile"]) .category-grid--4col {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  :global([data-device-mode="mobile"]) .category-grid--5col {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 `;
 
@@ -201,7 +242,7 @@ export const CategorySections = component$<CategorySectionsProps>(({ sections, f
                 {section.description && <p class={useFullStyles ? "category-section-description" : undefined} style={homeDescriptionStyle}>{section.description}</p>}
               </div>
             )}
-            <div style={section.heading || section.description ? `margin-top: ${listGap};` : undefined}>
+            <div style={section.heading || section.description ? `width: 100%; min-width: 0; box-sizing: border-box; margin-top: ${listGap};` : "width: 100%; min-width: 0; box-sizing: border-box;"}>
             {links.length === 0 ? (
               <div style={homeEmptyStyle}>No links published yet.</div>
             ) : sectionCategoryType === "faqs" ? (

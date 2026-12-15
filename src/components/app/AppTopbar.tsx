@@ -17,6 +17,7 @@ import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuB
 import { useAppContext } from "~/lib/app-context";
 import { type DesktopOs, detectDesktopEnvironment, saveAppTabs } from "~/lib/app-tabs";
 import { captureRouteDomDraft, hasUnsavedOpenModal } from "~/lib/app-drafts";
+import { captureAppScroll } from "~/lib/app-swr-cache";
 import { IconForId } from "~/components/AppsDashboardCard";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -84,7 +85,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.29", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.30", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -220,7 +221,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.29");
+  const currentAppVersion = useSignal("0.0.30");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -242,6 +243,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isPointerInZone = useSignal(false);
   const isFlashVisible = useSignal(false);
   const recentlyOpenedId = useSignal<string | null>(null);
+  const isBackgroundSyncing = useSignal(false);
   const pendingTabSwitch = useSignal<{ tabId: string | null; path: string } | null>(null);
   const setPagesDeviceMode = $((mode: "desktop" | "tablet" | "mobile") => {
     pagesDeviceMode.value = mode;
@@ -310,12 +312,19 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
       }
     };
 
+    const onSwrSync = (e: Event) => {
+      const count = (e as CustomEvent<{ count?: number }>).detail?.count ?? 0;
+      isBackgroundSyncing.value = count > 0;
+    };
+
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     document.addEventListener("mouseleave", onDocMouseLeave);
+    window.addEventListener("bk-swr-sync", onSwrSync);
     cleanup(() => {
       clearHideTimer();
       window.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mouseleave", onDocMouseLeave);
+      window.removeEventListener("bk-swr-sync", onSwrSync);
     });
   });
 
@@ -351,7 +360,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
 
   const executeTabSwitch$ = $((tabId: string | null, targetPath: string) => {
     pendingTabSwitch.value = null;
-    captureRouteDomDraft(ctx.activeProfileId.value, `${loc.url.pathname}${loc.url.search}`);
+    const currentFullPath = `${loc.url.pathname}${loc.url.search}`;
+    captureAppScroll(currentFullPath, ctx.activeProfileId.value);
+    captureRouteDomDraft(ctx.activeProfileId.value, currentFullPath);
     ctx.activeAppTabId.value = tabId;
     saveAppTabs(ctx.activeProfileId.value, ctx.openAppTabs.value, tabId);
     nav(targetPath);
@@ -773,6 +784,19 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
           border: none;
           box-shadow: none;
         }
+        .bk-app-tab-sync-dot {
+          width: 5px;
+          height: 5px;
+          border-radius: 999px;
+          background: var(--accent);
+          opacity: 0.85;
+          flex-shrink: 0;
+          animation: bk-tab-sync-pulse 1.1s ease-in-out infinite;
+        }
+        @keyframes bk-tab-sync-pulse {
+          0%, 100% { opacity: 0.35; transform: scale(0.85); }
+          50% { opacity: 1; transform: scale(1.1); }
+        }
         .bk-app-tab-item.is-newly-opened {
           animation: bk-app-tab-pop 340ms cubic-bezier(0.16, 1, 0.3, 1);
         }
@@ -1001,6 +1025,13 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
                         <span style="max-width:130px;overflow:hidden;text-overflow:ellipsis;">
                           {tab.name}
                         </span>
+                        {isActive && isBackgroundSyncing.value && (
+                          <span
+                            class="bk-app-tab-sync-dot"
+                            title="Soft-refreshing data in background"
+                            aria-hidden="true"
+                          />
+                        )}
                       </div>
                     );
                   })}

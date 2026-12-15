@@ -49,6 +49,12 @@ const GUIDE_BLUEPRINT: &str = "\
   * Outcome opener `<p>`, prerequisites in `<div data-type=\"info-card\">` or `<ul data-type=\"taskList\">`, sequential tutorial inside `<div data-type=\"steps\" class=\"tech-steps\">` (with `<pre>` / `<kbd class=\"tech-kbd\">`), and closing troubleshooting/FAQ in `<div data-type=\"accordion-group\">`.\n\
   * Populate `additional_details` like `[{\"key\":\"Level\",\"value\":\"Beginner\"}]`.";
 
+const CHANGELOG_BLUEPRINT: &str = "\
+- CHANGELOG FORMAT (`content_type: \"changelog\"`):\n\
+  * Clean `title` without version prefix (e.g. \"Multi-window workspaces\"), version as `slug` (e.g. `0-0-3`), and `additional_details` `[{\"key\":\"Version\",\"value\":\"0.0.3\"},{\"key\":\"Released\",\"value\":\"YYYY-MM-DD\"}]`.\n\
+  * Write strictly for end users in Conductor's direct tone: plain sentences, no bold-label prefixes, `Fixed ...` bullets for bugs, and NEVER mention internal file names, DB IDs (`cat_*`), table/column names, hooks, or internal tool names.\n\
+  * Lead `<p>` summary, optional `<img>`/`<video>` when available, then sections in this exact order: `<h2>Improvements</h2>`, `<h2>Fixes</h2>`, `<h2>Misc</h2>`, and `<h2>New in <version></h2>` with concise `<ul><li>...</li></ul>` bullets.";
+
 const NOTES_BLUEPRINT: &str = "\
 - NOTES FORMAT (`content_type: \"notes\"`):\n\
   * Compact changelog, memo, or TIL (150–400 words): crisp lead `<p>`, bullet list or `<ul data-type=\"taskList\">`, optional `<pre>` or `<div data-type=\"info-card\">`.";
@@ -73,7 +79,8 @@ pub fn target_blueprint_for_cms_slug(slug: &str, cms_title: Option<&str>) -> Str
         "n" => NEWSLETTER_BLUEPRINT.to_string(),
         "docs" => DOCS_BLUEPRINT.to_string(),
         "guides" => GUIDE_BLUEPRINT.to_string(),
-        "notes" | "changelog" => NOTES_BLUEPRINT.to_string(),
+        "notes" => NOTES_BLUEPRINT.to_string(),
+        "changelog" => CHANGELOG_BLUEPRINT.to_string(),
         "compare" | "alternative" => COMPARE_BLUEPRINT.to_string(),
         "prompt" | "skills" | "tools" | "ai-tools" => PROMPT_TEMPLATE_BLUEPRINT.to_string(),
         "podcast" | "videos" | "courses" | "events" | "webinars" => MEDIA_EVENT_BLUEPRINT.to_string(),

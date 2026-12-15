@@ -173,9 +173,11 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
     }
   });
 
+  const effectiveZ = zIndex ?? 100020;
+
   return (
     <>
-      <SlideOver open={open} title="Select Media" subtitle="Choose a file from your media library." width="560px" zIndex={zIndex}>
+      <SlideOver open={open} title="Select Media" subtitle="Choose a file from your media library." width="560px" zIndex={effectiveZ}>
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           {error.value && (
             <div style={{ padding: "0.75rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
@@ -284,7 +286,7 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
               </div>
             </div>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: "0.75rem", maxHeight: "380px", overflowY: "auto", paddingRight: "0.25rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: "0.75rem", paddingRight: "0.25rem" }}>
               {mediaList.value.map(item => (
                 <button
                   key={item.id}
@@ -296,9 +298,12 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
                   style={{
                     display: "flex",
                     flexDirection: "column",
+                    alignItems: "stretch",
+                    width: "100%",
+                    padding: 0,
                     background: "var(--surface-2)",
                     border: "1px solid var(--border)",
-                    borderRadius: "0.375rem",
+                    borderRadius: "0.5rem",
                     overflow: "hidden",
                     cursor: "pointer",
                     textAlign: "left",
@@ -306,15 +311,18 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
                     transition: "transform 0.1s, border-color 0.1s",
                   }}
                 >
-                  <div style={{ height: "100px", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                    {item.file_type === "image" || item.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i) ? (
+                  <div style={{ width: "100%", aspectRatio: "9 / 10", flexShrink: 0, background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                    {item.file_type === "image" || /\.(jpeg|jpg|gif|png|svg|webp|avif)/i.test(item.url || "") ? (
                       <img
                         src={item.local_url || item.url}
                         alt={item.filename}
-                        width="100"
-                        height="100"
-                        onError$={(e) => { (e.target as HTMLImageElement).src = item.url; }}
-                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                        width={180}
+                        height={200}
+                        onError$={(e) => {
+                          const img = e.target as HTMLImageElement;
+                          if (item.url && img.src !== item.url) img.src = item.url;
+                        }}
+                        style={{ width: "100%", height: "100%", display: "block", objectFit: "cover" }}
                       />
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "var(--text-secondary)" }}>
@@ -323,7 +331,7 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
                       </div>
                     )}
                   </div>
-                  <div style={{ padding: "0.5rem" }}>
+                  <div style={{ width: "100%", padding: "0.5rem", boxSizing: "border-box" }}>
                     <div style={{ fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {item.filename}
                     </div>
@@ -342,7 +350,7 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
       {/* Direct Upload Modal from Picker */}
       <MediaModal
         open={showUploadModal}
-        zIndex={zIndex ? zIndex + 20 : 650}
+        zIndex={effectiveZ + 20}
         onUploaded$={handleUploadedFromPicker}
       />
     </>

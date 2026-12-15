@@ -1792,3 +1792,15 @@ export const checkHyperframesSetup = () =>
     5000,
   );
 
+export const importSubscribers = (
+  items: Array<{ email: string; name?: string | null; phone?: string | null; topics?: string | null }>,
+) =>
+  invoke<{ imported: number; skipped: number; total: number }>('import_subscribers', {
+    items: items.map((item) => ({
+      email: item.email,
+      name: item.name ?? null,
+      phone: item.phone ?? null,
+      topics: item.topics ?? null,
+    })),
+  });
+

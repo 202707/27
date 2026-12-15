@@ -4,7 +4,7 @@
 
 | Layer | Technology | Version | Purpose & Rationale |
 |-------|------------|---------|─────────────────────|
-| **App Framework** | Tauri v2 | `2.11.2` | Lightweight cross-platform native wrapper for macOS, iOS, Android, and Windows. Replaces heavy Electron binaries. |
+| **App Framework** | Tauri v2 | `2.11.2` | Lightweight cross-platform native wrapper for macOS, iOS, Android, and Windows (`0.0.29`, `SCHEMA_VERSION` `"0.0.29"`, desktop `tray-icon` opt-in). |
 | **Frontend UI** | Qwik SSG | `1.20.0` | High-performance resumable UI framework generating pure static HTML/JS for Tauri webview. |
 | **Backend Runtime** | Rust | `1.77.2+` | Safe, high-performance native backend handling SQLite IPC, encryption, network, and keychain. |
 | **Styling** | Tailwind CSS | `v4.3.2` | Utility-first CSS engine powering UI components and layout responsive breakpoints. |
@@ -14,9 +14,9 @@
 | **QR Code Engine** | `qrcode` | `1.5.4` | Dynamic QR generation for UPI payments, e-Invoice IRNs, and stay/event check-in gates. |
 | **Terminal Emulator** | `xterm` & `xterm-addon-fit` | `^5.3.0` / `^0.8.0` | High-performance ANSI terminal frontend for interactive agent PTY sessions. |
 | **Pseudo-Terminal (PTY)** | `portable-pty` | `0.8` | Cross-platform Rust native PTY manager (desktop builds only). |
-| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio & HTTP | Desktop stdio (`--mcp`), standalone `businesskit-agent` CLI (`110` tools in `tools.json`), and HMAC-signed Worker `/mcp` (`108` shared tools). |
+| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio & HTTP | Desktop stdio (`--mcp`), standalone `businesskit-agent` CLI (`128` tools in `tools.json`), and HMAC-signed Worker `/mcp` (`126` shared tools across `11` domains). |
 | **Artifacts & Video Engine** | `@hyperframes/sdk` & `@hyperframes/player` | `0.10.10` | Browser composition playback/timeline SDK (`0.10.10`) and desktop `npx hyperframes@0.10.10 render` MP4 export for HTML video artifacts. |
-| **Cloud Automations** | Cloudflare Workflows | `AgentRunnerWorkflow` | Durable cloud `flow_steps` & autonomous `ai` loops (`action`, `ai`, `filter`, `delay`, `approval_gate`, `branch`, `automation.handoff`) + `*/5` cron dispatcher. |
+| **Automations (Cloud & Local)** | Cloudflare Workflows + Rust `local_runner` | `AgentRunnerWorkflow` | Durable cloud `flow_steps` & autonomous `ai` loops (`*/5` cron dispatcher) plus desktop local runner (`delayed` persistence, heartbeat, >2h late approval gates, App-only canonical actions). |
 | **LLM Streaming Runtime** | Multi-Provider Engine | Native HTTP SSE | Resilient SSE streaming for Anthropic Claude, OpenAI, Gemini, DeepSeek, Ollama, Groq, OpenRouter (plus Worker `fetch` Cloud LLM calls). |
 
 ---

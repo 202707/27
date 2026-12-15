@@ -24,13 +24,17 @@ import {
   LuFileText,
   LuBuilding,
   LuSettings2,
+  LuImage,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import type { InvoiceDetail, InvoiceLine } from "./InvoiceDetailSlideOver";
 import { fmtMoney } from "~/lib/fin-format";
+import { safeInvoke } from "~/lib/ipc";
+import type { MediaItem } from "~/components/media/MediaPickerModal";
+import { OriginalAttachmentViewer } from "./OriginalAttachmentViewer";
 import { QRCodeView } from "~/components/QRCode";
 
-export type PrintFormat = "dotmatrix" | "thermal" | "standard";
+export type PrintFormat = "dotmatrix" | "thermal" | "standard" | "original";
 
 export const WhatsAppIcon = component$<{ style?: any; class?: string }>(({ style, class: className }) => (
   <svg
@@ -450,6 +454,10 @@ const STYLES = `
     box-sizing: border-box;
   }
 
+  .preview-container.is-original {
+    padding: 1rem;
+  }
+
   .toast-banner {
     position: fixed;
     bottom: 1.5rem;
@@ -529,6 +537,20 @@ const STYLES = `
       flex: 1 1 auto;
       min-height: 0;
     }
+    .preview-container.is-original {
+      padding: 0 !important;
+      overflow-x: hidden;
+    }
+    .print-canvas.is-original {
+      padding: 0.25rem 0 1rem !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background: transparent !important;
+    }
+    .original-meta-bar {
+      padding: 0.625rem 0.875rem 0.75rem !important;
+    }
   }
 
   @media print {
@@ -594,6 +616,10 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   const isOpeningWhatsApp = useSignal(false);
   const downloadToast = useSignal<string | null>(null);
   const einvoiceInfo = useSignal<any | null>(null);
+  const attachedMedia = useSignal<MediaItem | null>(null);
+  const loadingMedia = useSignal(false);
+  const imageRotation = useSignal<0 | 90 | 180 | 270>(0);
+  const imgDims = useSignal<{ w: number; h: number } | null>(null);
 
   // Dynamic store details initialized with prop fallbacks
   const storeInfo = useSignal({
@@ -689,6 +715,54 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
       }
     } catch (e) {
       console.error("[InvoicePrintModal] Failed to load tax config:", e);
+    }
+  });
+
+  // Load attached raw bill image/PDF when media_id exists
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const isOpen = track(() => props.open.value);
+    const currInv = (props.invoice && typeof props.invoice === "object" && "value" in props.invoice)
+      ? track(() => (props.invoice as Signal<InvoiceDetail | null>).value)
+      : (props.invoice as InvoiceDetail | null);
+    const mId = currInv?.media_id || null;
+
+    if (!isOpen) {
+      imageRotation.value = 0;
+      imgDims.value = null;
+      return;
+    }
+    if (!mId) {
+      attachedMedia.value = null;
+      loadingMedia.value = false;
+      imageRotation.value = 0;
+      imgDims.value = null;
+      return;
+    }
+    if (attachedMedia.value?.id === mId || attachedMedia.value?.url === mId) return;
+
+    imageRotation.value = 0;
+    imgDims.value = null;
+    loadingMedia.value = true;
+    try {
+      const item = await safeInvoke<MediaItem | null>("media_get", { mediaId: mId }, null, 1500);
+      if (item) {
+        attachedMedia.value = item;
+      } else if (mId.startsWith("http") || mId.startsWith("/") || mId.startsWith("data:") || mId.startsWith("file://")) {
+        attachedMedia.value = {
+          id: mId,
+          filename: "Original Invoice",
+          url: mId,
+          file_type: "image",
+          size_bytes: 0,
+          storage_provider: "direct",
+          created_at: Math.floor(Date.now() / 1000),
+        };
+      } else {
+        attachedMedia.value = null;
+      }
+    } finally {
+      loadingMedia.value = false;
     }
   });
 
@@ -954,6 +1028,14 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   <LuFileText style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
                   <span>Standard Business (A4)</span>
                 </button>
+                <button
+                  type="button"
+                  class={`format-tab ${activeFormat.value === "original" ? "active" : ""}`}
+                  onClick$={() => { activeFormat.value = "original"; }}
+                >
+                  <LuImage style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+                  <span>File</span>
+                </button>
               </div>
 
               {/* Close [X] Button on the Far Right */}
@@ -993,6 +1075,14 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
             >
               <LuFileText style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
               <span>Standard</span>
+            </button>
+            <button
+              type="button"
+              class={`format-tab ${activeFormat.value === "original" ? "active" : ""}`}
+              onClick$={() => { activeFormat.value = "original"; }}
+            >
+              <LuImage style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+              <span>Original</span>
             </button>
           </div>
 
@@ -1150,15 +1240,16 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
         )}
 
         {/* ── Document Preview Area ───────────────────────────────── */}
-        <div class="preview-container">
+        <div class={["preview-container", activeFormat.value === "original" ? "is-original" : ""]}>
           <div
             id="invoice-print-canvas"
             style={{
               width: "100%",
+              maxWidth: activeFormat.value === "original" ? "780px" : undefined,
               margin: "0 auto",
               display: activeFormat.value === "thermal" ? "flex" : "block",
               justifyContent: activeFormat.value === "thermal" ? "center" : undefined,
-              minWidth: activeFormat.value === "thermal" ? "240px" : "max-content",
+              minWidth: activeFormat.value === "thermal" ? "240px" : activeFormat.value === "original" ? undefined : "max-content",
             }}
           >
 
@@ -1934,6 +2025,21 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   </div>
                 )}
               </div>
+            )}
+
+            {/* ══════════════════════════════════════════════════════════════ */}
+            {/* FORMAT 4: ORIGINAL ATTACHED RAW BILL IMAGE / DOCUMENT        */}
+            {/* ══════════════════════════════════════════════════════════════ */}
+            {activeFormat.value === "original" && (
+              <OriginalAttachmentViewer
+                mediaId={inv.media_id}
+                attachedMedia={attachedMedia.value}
+                loadingMedia={loadingMedia.value}
+                title="Bill File"
+                emptyMessage={`No bill photo or document was attached to invoice ${inv.doc_number}.`}
+                rotation={imageRotation}
+                imgDims={imgDims}
+              />
             )}
 
           </div>

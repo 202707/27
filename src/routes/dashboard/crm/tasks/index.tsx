@@ -3,6 +3,7 @@ import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 
 import { AddTask } from "~/components/crm/AddTask";
+import { beginSwrSync, getSwrData, getTabUiState, setSwrData, setTabUiState, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 import type { TaskRow, ContactRow } from "~/lib/types";
 
 const TASKS_STYLES = `
@@ -129,21 +130,33 @@ const TASKS_STYLES = `
   .priority-low { background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border); }
 `;
 
+const CRM_TASKS_SWR_KEY = "crm:tasks";
+const CRM_TASKS_UI_KEY = "crm:tasks:ui";
+
+interface CrmTasksSnapshot {
+  tasks: TaskRow[];
+  contactsMap: Record<string, ContactRow>;
+}
+
 export default component$(() => {
   useStylesScoped$(TASKS_STYLES);
-  
-  const tasks = useSignal<TaskRow[]>([]);
-  const contactsMap = useSignal<Record<string, ContactRow>>({});
-  const loading = useSignal(true);
+
+  const cached = getSwrData<CrmTasksSnapshot>(CRM_TASKS_SWR_KEY);
+  const savedUi = getTabUiState<{ priorityFilter: string; statusFilter: string }>(CRM_TASKS_UI_KEY);
+
+  const tasks = useSignal<TaskRow[]>(cached?.tasks || []);
+  const contactsMap = useSignal<Record<string, ContactRow>>(cached?.contactsMap || {});
+  const loading = useSignal(!cached);
 
   const isAddOpen = useSignal(false);
 
-  const priorityFilter = useSignal("");
-  const statusFilter = useSignal("open"); // Default to open tasks
+  const priorityFilter = useSignal(savedUi.priorityFilter ?? "");
+  const statusFilter = useSignal(savedUi.statusFilter ?? "open"); // Default to open tasks
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    loading.value = true;
+  const loadTasks$ = $(async (silent = false) => {
+    const hasWarm = Boolean(getSwrData<CrmTasksSnapshot>(CRM_TASKS_SWR_KEY));
+    if (!silent && !hasWarm) loading.value = true;
+    const endSync = silent || hasWarm ? beginSwrSync(CRM_TASKS_SWR_KEY) : null;
     try {
       const [tasksData, contactsRaw] = await Promise.all([
         invoke<TaskRow[]>('list_tasks', { contactId: null, status: null }),
@@ -153,11 +166,31 @@ export default component$(() => {
       const map: Record<string, ContactRow> = {};
       (contactsRaw || []).forEach(c => { map[c.id] = c; });
       contactsMap.value = map;
+      setSwrData<CrmTasksSnapshot>(CRM_TASKS_SWR_KEY, {
+        tasks: tasks.value,
+        contactsMap: contactsMap.value,
+      });
     } catch (err) {
       console.error("Failed to load tasks:", err);
     } finally {
       loading.value = false;
+      endSync?.();
     }
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ cleanup }) => {
+    const unsub = subscribeSwrInvalidate(["crm"], () => {
+      loadTasks$(true);
+    });
+    cleanup(() => {
+      unsub();
+      setTabUiState(CRM_TASKS_UI_KEY, {
+        priorityFilter: priorityFilter.value,
+        statusFilter: statusFilter.value,
+      });
+    });
+    await loadTasks$(Boolean(getSwrData<CrmTasksSnapshot>(CRM_TASKS_SWR_KEY)));
   });
 
   const filteredTasks = tasks.value.filter((t: TaskRow) => {

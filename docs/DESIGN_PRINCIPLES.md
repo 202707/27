@@ -58,8 +58,8 @@ Every source file (Rust and TypeScript) MUST start with a 5–20 line comment ba
    }
    ```
 2. **Double-Entry Financial Invariants**: All journal entry postings must strictly validate that total debits equal total credits before writing to `fin_journal_entries` and `fin_journal_lines`.
-3. **Frontend Graceful Fallbacks**: Wrap `invoke()` IPC calls in `try...catch` blocks. Show user toast notifications for non-fatal errors rather than crashing the UI context.
-4. **Agent Tool UserDB Invariant**: All agent tools must strictly operate on `&TursoConn` for the active profile's UserDB. Never pass or expose Central DB connections to `ToolCtx`.
+3. **Frontend Graceful Fallbacks**: Wrap `invoke()` IPC calls in `try...catch` blocks and format background send/approval errors into plain language via `formatSendErrorWarning` / `formatNotificationOutput` ([`src/lib/send-warning.ts`](file:///Users/2.o/businesskit/src/lib/send-warning.ts)).
+4. **Opt-In Proactive AI & Agent Tool UserDB Invariant**: Proactive background AI, digests, nudges, and proposals default to opt-in (`false` in `crm_config`), while all agent tools must strictly operate on `&TursoConn` for the active profile's UserDB (never pass Central DB connections to `ToolCtx`).
 5. **Uniform Agent Event Contract**: Headless CLI runners (`cli.rs`) must translate external CLI output into uniform Tauri events (`chat-token`, `chat-tool-call`, `chat-done`, `chat-error`) ensuring UI parity across hosted LLMs and local binaries.
 6. **Ephemeral Terminal Output**: PTY terminal sessions stream ANSI text directly to `xterm.js` via `pty-output` and must not write raw terminal buffers into `agent_chat_messages`.
 
@@ -71,6 +71,6 @@ Every source file (Rust and TypeScript) MUST start with a 5–20 line comment ba
 - ❌ **No `window.location.href`**: Always use `useNavigate()` (`nav()`).
 - ❌ **No Hardcoded Localhost**: Use Tauri custom protocol for local asset loading.
 - ❌ **No Captured Closures in Handlers**: Avoid binding prop references inside inline event handlers (prevents `QWIK ERROR Code(14)` serialization failures).
-- ❌ **No Unauthorized Modifications to `businesskit-web/`**: Keep `businesskit-web` UI/site routes untouched as the golden reference (only `businesskit-web/src/automation/` and minimal Worker entrypoint wiring are modified for the Cloud Automation runner).
+- ❌ **No Unauthorized Modifications to `businesskit-web/`**: Keep `businesskit-web` UI routes consistent as the reference web codebase (`businesskit-web/src/automation/` runs Cloud Automations, and `businesskit-web/src/routes/(public)/` serves edge-cached `docs`/`guides`/`changelog`/`.md`/`llms`/`sitemap`/`robots` endpoints).
 - ❌ **No `println!` in MCP Code Paths**: Use `eprintln!` exclusively in `mcp_server.rs` and related tool execution logic; writing to stdout corrupts JSON-RPC 2.0 frames.
 - ❌ **No Blocking Trust Prompts in Agents**: Never spawn CLI agents in untrusted directories without auto-scaffolding trust configs (`trusted_folders.json`), which would cause silent background hangs.

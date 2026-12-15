@@ -24,6 +24,13 @@ import { useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
+  beginSwrSync,
+  getSwrActiveProfileId,
+  getTabUiState,
+  setTabUiState,
+  subscribeSwrInvalidate,
+} from "~/lib/app-swr-cache";
+import {
   LuSearch,
   LuX,
   LuRefreshCw,
@@ -836,26 +843,40 @@ const STYLES = `
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+const INBOX_UI_KEY = "inbox:ui";
+
 export default component$(() => {
   useStylesScoped$(STYLES);
   const ctx = useAppContext();
   const nav = useNavigate();
 
+  const initPid = ctx.activeProfileId.value || getSwrActiveProfileId();
+  const cacheMatchesInit = Boolean(initPid && inboxSessionCache.profileId === initPid);
+  const savedUi = getTabUiState<{
+    selectedMailboxId: string;
+    activeFolder: FolderKey;
+    activeState: StateFilterKey;
+    searchQuery: string;
+    contactSearch: string;
+  }>(INBOX_UI_KEY, initPid);
+  const initMailboxId = savedUi.selectedMailboxId || "__all__";
+  const initCachedThreads = cacheMatchesInit ? (inboxSessionCache.threads.get(initMailboxId) || []) : [];
+
   // Data signals
-  const mailboxes = useSignal<InboxMailbox[]>([]);
-  const threads = useSignal<InboxThread[]>([]);
-  const crmContacts = useSignal<ContactRow[]>([]);
+  const mailboxes = useSignal<InboxMailbox[]>(cacheMatchesInit && inboxSessionCache.mailboxes ? inboxSessionCache.mailboxes : []);
+  const threads = useSignal<InboxThread[]>(initCachedThreads);
+  const crmContacts = useSignal<ContactRow[]>(cacheMatchesInit && inboxSessionCache.contacts ? inboxSessionCache.contacts : []);
   const messages = useSignal<InboxMessage[]>([]);
-  const rules = useSignal<InboxRule[]>([]);
+  const rules = useSignal<InboxRule[]>(cacheMatchesInit && inboxSessionCache.rules ? inboxSessionCache.rules : []);
 
   // Selection & filter signals
-  const selectedMailboxId = useSignal<string>("__all__"); // "__all__" or mailbox.id
-  const activeFolder = useSignal<FolderKey>("inbox");
-  const activeState = useSignal<StateFilterKey>("all");
+  const selectedMailboxId = useSignal<string>(initMailboxId); // "__all__" or mailbox.id
+  const activeFolder = useSignal<FolderKey>(savedUi.activeFolder || "inbox");
+  const activeState = useSignal<StateFilterKey>(savedUi.activeState || "all");
   const selectedThreadId = useSignal<string | null>(null);
   const selectedThread = useSignal<InboxThread | null>(null);
-  const searchQuery = useSignal("");
-  const contactSearch = useSignal("");
+  const searchQuery = useSignal(savedUi.searchQuery || "");
+  const contactSearch = useSignal(savedUi.contactSearch || "");
   const selectedContactKey = useSignal<string | null>(null);
   const movePrompt = useSignal<MoveCategoryPrompt | null>(null);
   const creatingCrmForKey = useSignal<string | null>(null);
@@ -913,6 +934,12 @@ export default component$(() => {
 
     if (inboxSessionCache.contacts) {
       crmContacts.value = inboxSessionCache.contacts;
+      safeInvoke<ContactRow[]>("list_contacts", { opts: { limit: 250 } }, inboxSessionCache.contacts, 2500).then((rows) => {
+        if (Array.isArray(rows)) {
+          inboxSessionCache.contacts = rows;
+          crmContacts.value = rows;
+        }
+      });
     } else {
       safeInvoke<ContactRow[]>("list_contacts", { opts: { limit: 250 } }, [], 2000).then((rows) => {
         const list = Array.isArray(rows) ? rows : [];
@@ -929,6 +956,16 @@ export default component$(() => {
       ) {
         selectedMailboxId.value = "__all__";
       }
+      // Soft background refresh of mailboxes on revisit without blanking UI
+      const endMbSync = beginSwrSync("inbox:mailboxes");
+      invoke<InboxMailbox[]>("inbox_list_mailboxes")
+        .then((result) => {
+          const list = result ?? [];
+          inboxSessionCache.mailboxes = list;
+          mailboxes.value = list;
+        })
+        .catch(() => {})
+        .finally(() => endMbSync());
     } else {
       loading.value = true;
       error.value = null;
@@ -942,6 +979,38 @@ export default component$(() => {
         loading.value = false;
       }
     }
+
+    const softRefreshInbox = () => {
+      const endSync = beginSwrSync("inbox:soft");
+      const curMb = selectedMailboxId.value;
+      Promise.all([
+        safeInvoke<InboxThread[]>(
+          "inbox_list_threads",
+          { mailboxId: curMb === "__all__" ? null : curMb, stateFilter: null, limit: 150, offset: 0 },
+          threads.value,
+          3000
+        ).then((list) => {
+          if (Array.isArray(list)) {
+            inboxSessionCache.threads.set(curMb, list);
+            threads.value = list;
+          }
+        }),
+        safeInvoke<ContactRow[]>("list_contacts", { opts: { limit: 250 } }, crmContacts.value, 2500).then((rows) => {
+          if (Array.isArray(rows)) {
+            inboxSessionCache.contacts = rows;
+            crmContacts.value = rows;
+          }
+        }),
+      ]).finally(() => {
+        endSync();
+      });
+      refreshReviewCount();
+    };
+
+    const unsubSwr = subscribeSwrInvalidate(["inbox", "crm"], () => {
+      inboxSessionCache.threads.clear();
+      softRefreshInbox();
+    });
 
     let unlisten: UnlistenFn | undefined;
     try {
@@ -1021,6 +1090,14 @@ export default component$(() => {
       clearInterval(flushTimer);
       clearInterval(syncTimer);
       unlisten?.();
+      unsubSwr();
+      setTabUiState(INBOX_UI_KEY, {
+        selectedMailboxId: selectedMailboxId.value,
+        activeFolder: activeFolder.value,
+        activeState: activeState.value,
+        searchQuery: searchQuery.value,
+        contactSearch: contactSearch.value,
+      }, profileId);
     });
   });
 
@@ -1037,12 +1114,15 @@ export default component$(() => {
 
     const cacheKey = mbId;
     const cached = inboxSessionCache.threads.get(cacheKey);
-    if (cached && cached.length > 0) {
-      threads.value = cached;
-      return;
+    const hasWarm = Boolean(cached && cached.length > 0);
+    if (hasWarm) {
+      threads.value = cached!;
+      loading.value = false;
+    } else {
+      loading.value = true;
     }
 
-    loading.value = true;
+    const endSync = hasWarm ? beginSwrSync("inbox:threads") : null;
     try {
       const result = await invoke<InboxThread[]>(
         "inbox_list_threads",
@@ -1052,9 +1132,12 @@ export default component$(() => {
       inboxSessionCache.threads.set(cacheKey, list);
       threads.value = list;
     } catch (e: any) {
-      error.value = typeof e === "string" ? e : (e?.message ?? "Failed to load threads");
+      if (!hasWarm) {
+        error.value = typeof e === "string" ? e : (e?.message ?? "Failed to load threads");
+      }
     } finally {
       loading.value = false;
+      endSync?.();
     }
   });
 

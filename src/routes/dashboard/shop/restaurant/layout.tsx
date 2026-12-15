@@ -15,6 +15,7 @@ import {
   QRL,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
 import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
@@ -37,22 +38,37 @@ export interface RestaurantState {
 export const RestaurantContext =
   createContextId<RestaurantState>("restaurant_context");
 
+const RESTAURANT_SWR_KEY = "shop:restaurant";
+
+interface RestaurantSwrSnapshot {
+  tables: ShopTable[];
+  kots: ShopKOT[];
+  reservations: StayReservation[];
+  customers: CustomerBasic[];
+  menuItems: any[];
+  recipes: any[];
+  invoices: any[];
+}
+
 export default component$(() => {
+  const cached = getSwrData<RestaurantSwrSnapshot>(RESTAURANT_SWR_KEY);
   const state = useStore<RestaurantState>({
-    tables: [],
-    kots: [],
-    reservations: [],
-    customers: [],
-    menuItems: [],
-    recipes: [],
-    invoices: [],
-    loading: true,
+    tables: cached?.tables || [],
+    kots: cached?.kots || [],
+    reservations: cached?.reservations || [],
+    customers: cached?.customers || [],
+    menuItems: cached?.menuItems || [],
+    recipes: cached?.recipes || [],
+    invoices: cached?.invoices || [],
+    loading: !cached,
     error: "",
     loadData: $(async () => {}),
     refresh: $(async () => {}),
   });
 
-  const fetchData = $(async () => {
+  const fetchData = $(async (silent = false) => {
+    const hasWarm = !state.loading || state.tables.length > 0;
+    const endSync = silent || hasWarm ? beginSwrSync(RESTAURANT_SWR_KEY) : null;
     try {
       const [tblRes, kotRes, resRes, custRes, itemRes, recRes, invRes] = await Promise.all([
         invoke<ShopTable[]>("shop_list_restaurant_tables", {}).catch(() => []),
@@ -70,11 +86,21 @@ export default component$(() => {
       state.menuItems = itemRes;
       state.recipes = recRes;
       state.invoices = invRes;
+      setSwrData<RestaurantSwrSnapshot>(RESTAURANT_SWR_KEY, {
+        tables: state.tables,
+        kots: state.kots,
+        reservations: state.reservations,
+        customers: state.customers,
+        menuItems: state.menuItems,
+        recipes: state.recipes,
+        invoices: state.invoices,
+      });
     } catch (e: any) {
       console.error("[RestaurantContext] load failed:", e);
       state.error = e.message || "Failed to load restaurant data";
     } finally {
       state.loading = false;
+      endSync?.();
     }
   });
 
@@ -84,20 +110,24 @@ export default component$(() => {
         invoke("shop_aggregate_billing_analytics").catch(() => {}),
         invoke("shop_aggregate_item_billing_analytics").catch(() => {}),
       ]);
-      await fetchData();
+      await fetchData(true);
     } catch (e: any) {
       console.error("[RestaurantContext] sync failed:", e);
     }
   });
 
-  state.loadData = fetchData;
+  state.loadData = $(async () => { await fetchData(false); });
   state.refresh = refreshData;
 
   useContextProvider(RestaurantContext, state);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await fetchData();
+  useVisibleTask$(async ({ cleanup }) => {
+    const unsub = subscribeSwrInvalidate(["shop"], () => {
+      fetchData(true);
+    });
+    cleanup(unsub);
+    await fetchData(Boolean(getSwrData<RestaurantSwrSnapshot>(RESTAURANT_SWR_KEY)));
   });
 
   return <Slot />;

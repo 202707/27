@@ -1,7 +1,7 @@
 import { component$ } from "@builder.io/qwik";
-import { CoverImageSliderLeft } from "~/components/pagex/CoverImageSliderLeft";
+import { CoverImageSlider } from "./CoverImageSlider";
 
-export interface HeroSliderSection2Props {
+export interface HeroSliderSectionProps {
   data?: any;
   images?: any;
   order: number;
@@ -10,7 +10,7 @@ export interface HeroSliderSection2Props {
   onUpdate$?: any;
 }
 
-export const HeroSliderSection2Schema = [
+export const HeroSliderSectionSchema = [
   {
     name: 'images',
     label: 'Slide Images',
@@ -32,7 +32,7 @@ export const HeroSliderSection2Schema = [
   { name: 'bgColor', label: 'Section Background Color', type: 'text' }
 ];
 
-export const HeroSliderSection2DefaultData = {
+export const HeroSliderSectionDefaultData = {
   images: [
     {
       imageUrl: "https://alphaleteathletics.com/cdn/shop/files/W_HP_16x9_73d1293c-1511-4a17-a215-8124dd63ad86.jpg",
@@ -51,31 +51,31 @@ export const HeroSliderSection2DefaultData = {
   ]
 };
 
-export const HeroSliderSection2 = component$<HeroSliderSection2Props>(({ data: inputData, images: inputImages, order, editable = false }) => {
+export const HeroSliderSection = component$<HeroSliderSectionProps>(({ data: inputData, images: inputImages, order, editable = false }) => {
   const rawData = inputData || inputImages;
-
+  
   const data = (!rawData || (Array.isArray(rawData) ? rawData.length === 0 : Object.keys(rawData).length === 0))
-    ? HeroSliderSection2DefaultData
+    ? HeroSliderSectionDefaultData
     : rawData;
 
   const slideList = Array.isArray(data)
     ? data
     : (Array.isArray(data?.images) && data.images.length > 0)
     ? data.images
-    : HeroSliderSection2DefaultData.images;
+    : HeroSliderSectionDefaultData.images;
 
   return (
-    <section
-      class="public-page-slider-left"
+    <section 
+      class="public-page-slider" 
       style={`order: ${order}; width: 100%; max-width: 100%; position: relative; border-radius: 0; overflow: hidden; background: ${data?.bgColor || 'var(--surface-2)'}; box-shadow: none; margin: 0 auto;`}
     >
       <style>{`
-        .public-page-slider-left .landing-slider-left {
+        .public-page-slider .landing-slider {
           border-radius: 0 !important;
           border: none !important;
         }
       `}</style>
-      <CoverImageSliderLeft images={slideList} editable={editable} />
+      <CoverImageSlider images={slideList} editable={editable} />
     </section>
   );
 });

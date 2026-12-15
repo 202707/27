@@ -695,6 +695,7 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             "navigation" | "nav" | "header" => "Navigation",
             "content" => "Content",
             "conversion" | "pricing" | "commercial" => "Conversion",
+            "lead capture" | "lead_capture" | "leadcapture" | "leads" | "optin" => "Lead Capture",
             "social proof" | "social_proof" | "testimonials" => "Social Proof",
             "showcase" => "Showcase",
             "footer" => "Footer",
@@ -712,6 +713,16 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             ("Navigation".to_string(), "sc_navbar".to_string())
         } else if name_lower.contains("footer") || type_lower.contains("footer") {
             ("Footer".to_string(), "sc_footer".to_string())
+        } else if name_lower.contains("vault")
+            || name_lower.contains("drop")
+            || name_lower.contains("lead")
+            || name_lower.contains("optin")
+            || type_lower.contains("skill_drop")
+            || type_lower.contains("drops_showcase")
+            || type_lower.contains("chat_drop")
+            || type_lower.contains("resource_vault")
+        {
+            ("Lead Capture".to_string(), if !raw_type.is_empty() { raw_type.to_string() } else { "skill_drop".to_string() })
         } else if name_lower.contains("price") || name_lower.contains("pricing") || type_lower.contains("pricing") {
             ("Conversion".to_string(), "pricing".to_string())
         } else if name_lower.contains("testimonial") || name_lower.contains("review") {
@@ -990,6 +1001,7 @@ pub fn resolve_canonical_categories(query: &str) -> Vec<&'static str> {
         "features" | "feature" | "use_cases" | "use-cases" | "usecases" | "services" | "benefits" => vec!["Features"],
         "showcase" | "workspace" | "under_the_hood" | "split" | "demo" | "product" => vec!["Showcase"],
         "conversion" | "commercial" | "pricing" | "price" | "plans" | "cta" | "call to action" | "sales" | "buy" => vec!["Conversion"],
+        "lead capture" | "lead_capture" | "leadcapture" | "leads" | "lead" | "optin" | "gated" | "drops" | "vault" | "skill_drop" | "drops_showcase" | "chat_drop" | "resource_vault" => vec!["Lead Capture"],
         "content" | "faq" | "faqs" | "questions" | "about" | "text" | "rich_text" | "copy" | "misc" => vec!["Content"],
         "social proof" | "social_proof" | "socialproof" | "testimonials" | "testimonial" | "reviews" | "review" | "ratings" | "trust" => vec!["Social Proof"],
         "footer" | "bottom" => vec!["Footer"],
@@ -1072,6 +1084,7 @@ pub async fn page_get_section_schema(params: Value, _ctx: &ToolCtx<'_>) -> Resul
                     { "name": "Features", "description": "Feature highlights, interactive tabs, capability grids", "sections": ["sc_use_cases"] },
                     { "name": "Showcase", "description": "Split product previews, architecture, live terminals", "sections": ["sc_workspace", "sc_under_the_hood"] },
                     { "name": "Conversion", "description": "Pricing tiers, subscription plans, CTA banners", "sections": ["pricing", "cta_section"] },
+                    { "name": "Lead Capture", "description": "Interactive drop gates, chat drops, and 1-email resource vaults", "sections": ["skill_drop", "drops_showcase", "chat_drop", "resource_vault"] },
                     { "name": "Content", "description": "FAQ accordions, about company, rich text articles", "sections": ["faq", "about_section", "text"] },
                     { "name": "Social Proof", "description": "Customer testimonials, reviews, trust badges", "sections": ["testimonials"] },
                     { "name": "Footer", "description": "Site footer, copyright, legal links, status indicator", "sections": ["sc_footer"] },
@@ -1191,7 +1204,7 @@ pub async fn page_get_section_schema(params: Value, _ctx: &ToolCtx<'_>) -> Resul
             let canonical_cats = resolve_canonical_categories(single_type);
             let is_category_word = matches!(
                 single_type.as_str(),
-                "hero" | "content" | "features" | "showcase" | "conversion" | "commercial" | "social proof" | "social_proof" | "footer" | "navigation" | "education"
+                "hero" | "content" | "features" | "showcase" | "conversion" | "commercial" | "lead capture" | "lead_capture" | "leads" | "social proof" | "social_proof" | "footer" | "navigation" | "education"
             );
 
             if is_category_word && !canonical_cats.is_empty() {
@@ -1611,7 +1624,62 @@ mod tests {
         let cat_list_res = page_get_section_schema(json!({ "category": "list" }), &ctx).await.unwrap();
         assert!(cat_list_res.get("categories").is_some());
         let cats = cat_list_res["categories"].as_array().unwrap();
-        assert!(cats.len() >= 8);
+        assert!(cats.len() >= 10);
+        let cat_names: Vec<&str> = cats.iter().filter_map(|c| c["name"].as_str()).collect();
+        assert!(cat_names.contains(&"Lead Capture"));
+
+        // 14. Lead Capture category & section lookups (skill_drop, drops_showcase, chat_drop, resource_vault)
+        let lead_res = page_get_section_schema(json!({ "category": "lead capture" }), &ctx).await.unwrap();
+        assert_eq!(lead_res["category"], "Lead Capture");
+        assert_eq!(lead_res["count"], 4);
+        let lead_types: Vec<&str> = lead_res["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["type"].as_str())
+            .collect();
+        for expected in &["skill_drop", "drops_showcase", "chat_drop", "resource_vault"] {
+            assert!(lead_types.contains(expected), "Missing Lead Capture section: {}", expected);
+            let single = page_get_section_schema(json!({ "section_type": expected }), &ctx).await.unwrap();
+            assert_eq!(single["type"], *expected);
+            assert_eq!(single["category"], "Lead Capture");
+            assert!(single["schema"].as_array().map(|a| !a.is_empty()).unwrap_or(false));
+        }
+
+        // Alias lookup for Lead Capture sections
+        let vault_alias = page_get_section_schema(json!({ "section_type": "vault" }), &ctx).await.unwrap();
+        assert_eq!(vault_alias["type"], "resource_vault");
+        let full_alias = page_get_section_schema(json!({ "section_type": "skill_drop_full" }), &ctx).await.unwrap();
+        assert_eq!(full_alias["type"], "drops_showcase");
+    }
+
+    #[test]
+    fn test_parse_and_normalize_lead_capture_sections() {
+        let input = json!([
+            {
+                "type": "skill_drop",
+                "data": { "title": "Unlock my AI drops", "collectEmail": "required", "drops": [] }
+            },
+            {
+                "type": "drops_showcase",
+                "data": { "title": "Creator Drops Directory", "drops": [] }
+            },
+            {
+                "type": "chat_drop",
+                "data": { "brandTitle": "My Chat Drop", "resources": [{ "slug": "test-drop", "message": "Here it is" }] }
+            },
+            {
+                "type": "resource_vault",
+                "data": { "title": "Resource Vault", "listLayout": "2col", "resources": [] }
+            }
+        ]);
+        let (json_str, count, types) = parse_and_normalize_sections(Some(&input), "");
+        assert_eq!(count, 4);
+        assert_eq!(types, vec!["skill_drop", "drops_showcase", "chat_drop", "resource_vault"]);
+        let parsed: Vec<Value> = serde_json::from_str(&json_str).unwrap();
+        assert_eq!(parsed.len(), 4);
+        assert_eq!(parsed[2]["data"]["resources"][0]["slug"], "test-drop");
+        assert_eq!(parsed[3]["data"]["listLayout"], "2col");
     }
 
     #[test]

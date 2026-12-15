@@ -10,7 +10,7 @@ const { spacing, typography, borderRadius, shadows } = designSystem;
 const HIDDEN_SLUGS = new Set([
   "listing", "booking", "services", "courses", "sponsorship",
   "downloads", "events", "meetings", "webinars", "community",
-  "page", "membership", "store", "forms", "jobs", "links"
+  "page", "membership", "store", "shop", "forms", "jobs", "links"
 ]);
 
 const PAGE_STYLE = `

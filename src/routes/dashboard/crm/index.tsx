@@ -4,6 +4,14 @@ import { LuSearch, LuPlus, LuUser, LuRefreshCw, LuShieldCheck } from "@qwikest/i
 
 import { AppContext } from "~/lib/app-context";
 import { crmListApprovals, safeInvoke } from "~/lib/ipc";
+import {
+  beginSwrSync,
+  getSwrData,
+  getTabUiState,
+  setSwrData,
+  setTabUiState,
+  subscribeSwrInvalidate,
+} from "~/lib/app-swr-cache";
 import { AddContact } from "~/components/crm/AddContact";
 import { ContactDetails } from "~/components/crm/ContactDetails";
 import { ContactDetailSlideOver } from "~/components/crm/ContactDetailSlideOver";
@@ -131,20 +139,30 @@ const fmtDate = (ts: number) => {
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
 
-const crmContactsSessionCache: { current: { profileId: string | null; contacts: ContactRow[]; groups: GroupRow[] } | null } = { current: null };
+const CRM_CONTACTS_SWR_KEY = "crm:contacts";
+const CRM_CONTACTS_UI_KEY = "crm:contacts:ui";
+
+interface CrmContactsSnapshot {
+  contacts: ContactRow[];
+  groups: GroupRow[];
+  approvals: CrmApprovalItem[];
+}
 
 export default component$(() => {
   useStylesScoped$(STYLES);
   const ctx = useContext(AppContext);
+  const initPid = ctx.activeProfileId.value || null;
+  const cached = getSwrData<CrmContactsSnapshot>(CRM_CONTACTS_SWR_KEY, initPid);
+  const savedUi = getTabUiState<{ searchQuery: string; statusFilter: string; icpFilter: string }>(CRM_CONTACTS_UI_KEY, initPid);
 
-  const contacts = useSignal<ContactRow[]>([]);
-  const groups = useSignal<GroupRow[]>([]);
-  const approvals = useSignal<CrmApprovalItem[]>([]);
-  const loading = useSignal(true);
+  const contacts = useSignal<ContactRow[]>(cached?.contacts || []);
+  const groups = useSignal<GroupRow[]>(cached?.groups || []);
+  const approvals = useSignal<CrmApprovalItem[]>(cached?.approvals || []);
+  const loading = useSignal(!cached);
 
-  const searchQuery = useSignal("");
-  const statusFilter = useSignal("");
-  const icpFilter = useSignal("");
+  const searchQuery = useSignal(savedUi.searchQuery || "");
+  const statusFilter = useSignal(savedUi.statusFilter || "");
+  const icpFilter = useSignal(savedUi.icpFilter || "");
 
   const isAddOpen = useSignal(false);
   const selectedContact = useSignal<ContactRow | null>(null);
@@ -153,15 +171,18 @@ export default component$(() => {
   const approvalOpen = useSignal(false);
   const isRefreshing = useSignal(false);
 
-  const fetchContacts = $(async () => {
+  const fetchContacts = $(async (silent = false) => {
     const pid = ctx.activeProfileId.value || null;
-    if (crmContactsSessionCache.current && crmContactsSessionCache.current.profileId === pid) {
-      contacts.value = crmContactsSessionCache.current.contacts;
-      groups.value = crmContactsSessionCache.current.groups;
+    const warm = getSwrData<CrmContactsSnapshot>(CRM_CONTACTS_SWR_KEY, pid);
+    if (warm) {
+      contacts.value = warm.contacts;
+      groups.value = warm.groups;
+      approvals.value = warm.approvals;
       loading.value = false;
-    } else {
+    } else if (!silent) {
       loading.value = true;
     }
+    const endSync = silent || Boolean(warm) ? beginSwrSync(CRM_CONTACTS_SWR_KEY) : null;
     try {
       const [contactsData, groupsData, aprData] = await Promise.all([
         safeInvoke<ContactRow[]>("list_contacts", { opts: { limit: 100 } }, []),
@@ -171,11 +192,16 @@ export default component$(() => {
       contacts.value = contactsData || [];
       groups.value = groupsData || [];
       approvals.value = aprData || [];
-      crmContactsSessionCache.current = { profileId: pid, contacts: contacts.value, groups: groups.value };
+      setSwrData<CrmContactsSnapshot>(CRM_CONTACTS_SWR_KEY, {
+        contacts: contacts.value,
+        groups: groups.value,
+        approvals: approvals.value,
+      }, pid);
     } catch (err) {
       console.error("Failed to load contacts:", err);
     } finally {
       loading.value = false;
+      endSync?.();
     }
   });
 
@@ -183,8 +209,7 @@ export default component$(() => {
     if (isRefreshing.value) return;
     isRefreshing.value = true;
     try {
-      crmContactsSessionCache.current = null;
-      await fetchContacts();
+      await fetchContacts(true);
     } finally {
       setTimeout(() => {
         isRefreshing.value = false;
@@ -193,9 +218,20 @@ export default component$(() => {
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
-    track(() => ctx.activeProfileId.value);
-    await fetchContacts();
+  useVisibleTask$(async ({ track, cleanup }) => {
+    const pid = track(() => ctx.activeProfileId.value) || null;
+    const unsub = subscribeSwrInvalidate(["crm", "inbox"], () => {
+      fetchContacts(true);
+    });
+    cleanup(() => {
+      unsub();
+      setTabUiState(CRM_CONTACTS_UI_KEY, {
+        searchQuery: searchQuery.value,
+        statusFilter: statusFilter.value,
+        icpFilter: icpFilter.value,
+      }, pid);
+    });
+    await fetchContacts(Boolean(getSwrData<CrmContactsSnapshot>(CRM_CONTACTS_SWR_KEY, pid)));
   });
 
   const filteredContacts = contacts.value.filter((c: ContactRow) => {

@@ -534,14 +534,15 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                 Vendor / Supplier
                 <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginLeft: "0.25rem" }}>(optional)</span>
               </label>
-              <button
-                type="button"
+              <div
                 onClick$={() => { showVendorPicker.value = true; }}
                 style={{
                   ...inputStyle,
+                  paddingRight: "0.375rem",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
+                  gap: "0.5rem",
                   cursor: "pointer",
                   textAlign: "left",
                   color: pickedVendor.value ? "var(--text-primary)" : "var(--text-secondary)",
@@ -552,17 +553,42 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                   {pickedVendor.value ? pickedVendor.value.name : "Select or create vendor…"}
                 </span>
                 {pickedVendor.value ? (
-                  <span
+                  <button
+                    type="button"
                     onClick$={(e) => { e.stopPropagation(); pickedVendor.value = null; }}
-                    style={{ fontSize: "0.75rem", color: "var(--text-secondary)", padding: "0 0.25rem", cursor: "pointer" }}
+                    style={{ background: "transparent", border: "none", fontSize: "0.75rem", color: "var(--text-secondary)", padding: "0 0.25rem", cursor: "pointer", lineHeight: 1 }}
                     title="Clear vendor"
                   >
                     ✕
-                  </span>
+                  </button>
                 ) : (
-                  <span style={{ fontSize: "0.75rem", color: "var(--accent)", fontWeight: "600" }}>+ Pick</span>
+                  <button
+                    type="button"
+                    onClick$={(e) => {
+                      e.stopPropagation();
+                      showVendorPicker.value = true;
+                    }}
+                    style={{
+                      height: "1.625rem",
+                      padding: "0 0.55rem",
+                      background: "var(--surface-1)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.25rem",
+                      fontSize: "0.75rem",
+                      color: "var(--accent)",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    + Pick
+                  </button>
                 )}
-              </button>
+              </div>
             </div>
 
             <ShopStaffSelector selectedStaffId={staffId} staffList={staffList} variant="form-field" label="Staff Member" />
@@ -1637,6 +1663,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
 
       <VendorLookupSlideOver
         open={showVendorPicker}
+        zIndex={100001}
         onPicked$={$((vendor: VendorBasic) => {
           pickedVendor.value = vendor;
         })}

@@ -8,7 +8,7 @@ Desktop (macOS/Windows/Linux) and mobile (iOS/Android) version of the BusinessKi
 - [CONTEXT.md](docs/CONTEXT.md) — Qwik SSG patterns, Tauri bindings, env vars, gotchas, dev/build/deploy commands.
 - [CODEBASE.md](docs/CODEBASE.md) — File index, major feature entry points, and "What NOT to touch" boundaries.
 - [DESIGN_PRINCIPLES.md](docs/DESIGN_PRINCIPLES.md) — 5–20 line comment banners, naming conventions, `design-system.ts`.
-- [DOMAINS.md](docs/DOMAINS.md) — Complete database schema mapping for all 18 business domains.
+- [DOMAINS.md](docs/DOMAINS.md) — Complete database schema mapping across UserDB and Central DB domains.
 - [TECH_STACK.md](docs/TECH_STACK.md) — Technology stack, dependency inventory, and configuration reference.
 
 ## Architecture & Database (BYODB)
@@ -43,25 +43,26 @@ Desktop (macOS/Windows/Linux) and mobile (iOS/Android) version of the BusinessKi
 
 - **Principles**: SPA navigation only via `useNavigate().nav()` (never `window.location.href`). CSS over JS (`:hover`, `data-*`, `e.currentTarget` to prevent `QWIK ERROR Code(14)`).
 - **Layout Standards**: 5–20 line explain header comment banners on all files. Page spacing standard: `2rem` padding, `3rem` top/left margin. 1:1 visual match with `design-system.ts`.
-- **Directory Isolation**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`) with zero DB/business logic. All business logic belongs in `src-tauri/src/`.
-- **18 Domain Schemas**: Schema resides exclusively in `src-tauri/src/db/schema/` across 18 domains (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `core`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`). Each defines `provision()`, called by `run_all()`; schema migrations run once on app start in `schema_version.rs`.
+- **Directory Isolation**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`, `app-themes.ts`, `send-warning.ts`) with zero DB/business logic. All business logic belongs in `src-tauri/src/`.
+- **Modular Domain Schemas (`src-tauri/src/db/schema/`)**: Schema resides exclusively in `src-tauri/src/db/schema/` across all modules (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `products`, `links`, `pages`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `artifacts`, `inbox`, `domains`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`, `review`, `chat-agent`, plus triggers). Each defines `provision()`, called by `run_all()`; incremental migrations run once per UserDB in `schema_version.rs` using an independent `SCHEMA_VERSION` (`"0.0.29"`), decoupled from `Cargo.toml`.
 
-## AI Agents & MCP Tool Parity Rules (`src-tauri/src/commands/agents` ⇄ `businesskit-agent`)
+## AI Agents, Local Automations & MCP Tool Parity Rules (`src-tauri/src/commands/agents` ⇄ `businesskit-agent`)
 
 - **Strict 1:1 Parity Rule**: Whenever you work on `src-tauri/src/commands/agents/` (Rust in-app chat toolbelt, commands, prompts, or MCP stdio server), you **MUST also update** the standalone [`businesskit-agent`](https://github.com/businesskitai/businesskit-agent) repository:
-  1. **Tools & Schemas**: Keep `src-tauri/src/commands/agents/tools/` and `businesskit-agent/src/tools/` identical in tool names, parameter schemas, and behavioral logic.
+  1. **Tools & Schemas**: Keep `src-tauri/src/commands/agents/tools/` (`126` shared tools across `11` domains) and `businesskit-agent/src/tools/` (`128` tools in `tools.json` including `2` CLI-only profile helpers) identical in tool names, parameter schemas, and behavioral logic (`npm run tools:json`).
   2. **Slash Commands & Skills**: Sync any new commands or skills between `src-tauri/src/commands/agents/commands.rs` / `scaffold.rs` and `businesskit-agent/commands/` / `businesskit-agent/skills/`.
   3. **Build TypeScript Server**: After updating `businesskit-agent/src/tools/`, always run `npm run build` inside `businesskit-agent` so `dist/server.js` remains up-to-date for external MCP clients.
-  4. **Test Both Transports**: Run `cargo test --lib commands::agents` in `src-tauri` AND verify the stdio JSON-RPC handshake in `businesskit-agent`. Commit and push both repositories.
+  4. **Test Both Transports**: Run `cargo test --lib commands::agents` in `src-tauri` (`test_registry_parity_with_agent_tools_json`) AND verify `npm test` / stdio JSON-RPC handshake in `businesskit-agent`. Commit and push both repositories.
+- **Local Runner, Opt-In AI & Catch-Up**: Workflows run either on Cloudflare Workers (`is_published = 1`) or locally inside `local_runner.rs` (`is_published = 0`, `bots.rs`, and App-only Starter Templates #9–#13 whose `inbox.*` / `crm.run_proactive` / `social.run_triage` actions are guarded against Cloud publish/test). Background deterministic plumbing stays on (`3600s` inbox sync default, R2 private attachments, 120d `agent_tasks` pruning, boot/foreground catch-up), while proactive AI/digests/nudges/proposals default to opt-in (`false` in `crm_config`).
 
 ## Porting from Web & Platform Targets
 
-- **Reference Codebase**: Port 1:1 from `/Users/2.o/businesskit/businesskit-web/` (read reference, rewrite fully, do not edit public site UI files — explicit exception: the Cloudflare Workflows automation runner lives in `businesskit-web/src/automation/` with minimal entrypoint hooks in `entry.cloudflare-pages.tsx`, `email-worker/index.ts`, and `(public)/form/[slug]/index.tsx`). Map `ThinSidebar.tsx` → `AppSidebar.tsx`, `DashboardBar.tsx` → `AppTopbar.tsx`. Replace web loaders/forms/fetch with `invoke()`, and `event.env` with context `AppState`.
+- **Reference Codebase**: Port 1:1 from `/Users/2.o/businesskit/businesskit-web/` (read reference, rewrite UI pages natively, keep shared site UI consistent; active Worker exceptions in `businesskit-web/` are `src/automation/` for Cloudflare Workflows plus public edge-cached `docs`/`guides`/`changelog`/`.md`/`llms`/`sitemap`/`robots` endpoints in `src/routes/(public)/` & `src/routes/plugin.ts`). Map `ThinSidebar.tsx` → `AppSidebar.tsx`, `DashboardBar.tsx` → `AppTopbar.tsx`. Replace web loaders/forms/fetch with `invoke()`, and `event.env` with context `AppState`.
 - **Responsive Layout**: Mobile-first Tailwind breakpoints (`sm:`, `md:`, `lg:`). Sidebar collapses to bottom nav; tables collapse to cards.
 - **Platform Targets (Mac App Store · iOS · Android · Windows)**:
-  - Same Rust codebase builds for all targets — no platform-specific DB code; `TursoConn` works without system CA access.
+  - Same Rust codebase builds for all targets — no platform-specific DB code; `TursoConn` works without system CA access (`pty` and desktop `tray-icon` opt-in `"Keep running in background"` are gated behind desktop `cfg`).
   - Lock `tauri.conf.json` capabilities to minimum: `"core:default"`, `"shell:open"` (WorkOS OAuth + billing portal), and `"event:default"` (deploy:progress + auth:callback). NEVER use `"shell:all"` (App Store review rejection).
-  - Data Protection Keychain on macOS/iOS (Team ID-locked, silent after notarization); AES encrypted file fallback covers Android and sandboxed contexts.
+  - In-memory RAM session caching + AES-256-GCM local `.dat` fallback cover macOS, Windows, iOS, and Android without OS Keychain popup locks; `sign_out()` purges RAM and cached `.dat` files.
   - No `window.location.reload()` anywhere (breaks mobile Tauri builds). No hardcoded localhost (Tauri custom protocol handles assets).
 
 ## Getting Started

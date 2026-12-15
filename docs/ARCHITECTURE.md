@@ -23,12 +23,13 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 │   │           PtySessionManager, ChatCancels)       │   │
 │   ├─────────────────────────────────────────────────┤   │
 │   │ Command Handlers:                               │   │
-│   │ ├── commands/agents/ (Chat, CLI, PTY, MCP,      │   │
-│   │ │                     Analytics, Brand, Tools)  │   │
+│   │ ├── commands/agents/ (Chat, CLI, PTY, MCP, Bots,│   │
+│   │ │                     Local Runner, Tools)        │   │
 │   │ ├── commands/inbox/  (Mailboxes, Sync, R2/MIME, │   │
-│   │ │                     Rules, Agent Triage)      │   │
+│   │ │                     Rules, Agent, Briefs)       │   │
 │   │ ├── commands/shop/   (20 submodules)            │   │
 │   │ ├── commands/fin/    (12 submodules)            │   │
+│   │ ├── commands/window.rs (Catch-up, Tray, Window) │   │
 │   │ └── commands/*.rs    (core, crm, social, etc.)  │   │
 │   └───────────────┬─────────────────┬───────────────┘   │
 │                   │                 │                   │
@@ -82,29 +83,32 @@ BusinessKit features a dual in-app engine and an external MCP integration:
 - **Embedded MCP Stdio Server (`mcp_server.rs`)**: Invoking the desktop binary as `./businesskit --mcp --profile <id>` exposes the BusinessKit toolbelt over stdio JSON-RPC 2.0 to external coding agents.
 - **Unified Toolbelt & Strict Security Boundary (`tools/mod.rs`)**:
   - `ToolCtx` carries `&TursoConn` exclusively for the active profile's UserDB. Zero access to Central DB.
-  - Covers **108** registered desktop tool specifications spanning **10** domains (`tools/mod.rs` registry, parity-tested against canonical [`businesskit-agent/tools.json`](file:///Users/2.o/businesskit/businesskit-agent/tools.json) which holds **110** total tools including `2` CLI-only profile helpers):
+  - Covers **126** registered desktop tool specifications spanning **11** domains (`tools/mod.rs` registry, parity-tested against canonical [`businesskit-agent/tools.json`](file:///Users/2.o/businesskit/businesskit-agent/tools.json) which holds **128** total tools including `2` CLI-only profile helpers):
     - **Shop (7)**: Inventory goods receipt (`inventory_receive_purchase_invoice`), pricing updates (`product_update_pricing`), stock adjustments (`inventory_add_stock`), inventory levels (`inventory_get_levels`), invoice drafting/issuance (`invoice_create`, `invoice_send`), sale billing (`shop_create_new_bill`).
     - **CRM (25)**: Contact search/context (`contact_create`, `contact_update`, `crm_search_contacts`, `crm_get_contact`), deals/tasks/stale/billing reads (`crm_list_deals`, `crm_get_deal`, `crm_list_tasks`, `crm_list_stale`, `crm_get_client_billing`), direct timeline writes (`crm_log_activity`, `crm_add_note`, `crm_create_task`, `crm_add_tag`), approval-gated writes queued in `agent_tasks` (`crm_create_contact_from_mail`, `crm_propose_deal`, `crm_update_deal_stage`, `crm_merge_contacts`, `crm_create_proposal_draft`), draft-only Inbox emails (`crm_draft_followup`, `crm_draft_payment_chase`), and stages/groups/templates (`crm_list_stages`, `crm_set_stages`, `crm_create_group`, `crm_add_to_group`, `crm_create_template`).
     - **Inbox (26)**: Read/sync & extraction (`inbox_tool_list_mailboxes`, `inbox_tool_search_threads`, `inbox_tool_get_thread`, `inbox_tool_list_drafts`, `inbox_tool_list_held`, `inbox_tool_list_rules`, `inbox_tool_get_digest`, `inbox_tool_extract_verification_code`, `inbox_tool_save_attachments` with private R2 storage metadata and `url: null`), Reply Zero & organization (`inbox_tool_set_category`, `inbox_tool_set_state`, `inbox_tool_add_label`, `inbox_tool_remove_label`, `inbox_tool_mark_read`, `inbox_tool_snooze`, `inbox_tool_link_entity`, `inbox_tool_save_summary`, `inbox_tool_archive`), drafting (`inbox_tool_draft_reply`, `inbox_tool_compose_draft`), and human-gated send/rules/provisioning (`inbox_tool_propose_send`, `inbox_tool_schedule_send`, `inbox_tool_create_rule`, `inbox_tool_add_address_rule`, `inbox_tool_release_held`, `inbox_tool_create_mailbox`).
     - **Social (20)**: Social account/post/queue/analytics/inbox reads, conversation labeling, CRM linking, post/reply drafting, repurposing, competitor tracking, sequences/broadcasts, and approval-gated social actions (`social_tool_*`).
     - **Automations (6)**: Automation discovery & drafting/testing (`automation_list`, `automation_get`, `automation_runs`, `automation_create`, `automation_update`, `automation_run_now`), enforcing `is_active = 0` on create/update and blocking agent activation or webhook token reads/mints (`§7b`).
-    - **Content / CMS (4)**: Article drafting (`blog_post_create`), article search/listing (`content_list`), single article retrieval (`content_get`), metadata/content updates (`content_update`), with automatic dual `cms_id` and `cms_slug` resolution and reading-time calculation.
+    - **Agents (7)**: App-only Bot & slash command management and usage analytics (`agent_bot_list`, `agent_bot_create`, `agent_bot_update`, `agent_command_list`, `agent_command_create`, `agent_command_update`, `agent_analytics_get`).
+    - **Content / CMS (11)**: Article & collection lifecycle (`blog_post_create`, `content_list`, `content_get`, `content_update`, `content_delete`, `content_reorder`, `collection_list`, `collection_create`, `collection_update`, `collection_reorder`, `collection_delete`), supporting `docs`, `guides`, `changelog`, `blog`, `n`, and custom hubs with reading-time calculation.
     - **Pages (9)**: Website page lifecycle (`page_create`, `page_get`, `page_update`, `page_publish`, `page_list`), custom component retrieval/authoring (`component_create`, `component_list`, `component_get`), and section schema inspection (`page_get_section_schema`).
     - **Domains (2)**: Expiring domain alerts (`domain_list_expiring`) and agent note recording (`domain_set_agent_notes`).
     - **Artifacts (8)**: Self-contained HTML reports, 1920x1080 slide decks, 4:5 social carousels, and HyperFrames videos (`artifact_list`, `artifact_get`, `artifact_create`, `artifact_edit` with optimistic `rev` + `prev_html` rollback, `artifact_publish` approval-gated via `agent_tasks`, `artifact_unpublish`, desktop `artifact_render`, and hosted R2 lookup `artifact_list_media`).
-    - **System (1)**: Platform capability discovery (`system_get_capabilities`), plus local CLI workspace profile helpers (`profile_list`, `profile_switch`) in `mcp_server.rs` and `businesskit-agent` (excluded from Cloud Worker `/mcp`).
+    - **System (5 shared + 2 CLI-only)**: Platform capability & status tools (`system_get_capabilities`, `system_get_db_status`, `system_repair_db`, `system_get_deploy_status`, `system_deploy_site`), plus CLI-only workspace profile helpers (`profile_list`, `profile_switch`) in `mcp_server.rs` and `businesskit-agent` (excluded from Cloud Worker `/mcp`).
   - **Fast-Path Slash Resolver**: Maps explicit commands (e.g. `/report`, `/slides`, `/carousel`, `/video`, `/automations`, `/create-automation`, `/update-automation`, `/test-automation`, `/automation-runs`, `/inbox`, `/triage`, `/reply`, `/drafts`, `/otp`, `/inbox-rules`, `/crm`, `/followups`, `/pipeline`, `/brief`, `/chase`, `/add-contact`, `/update-contact`, `/write-blog`, `/write-newsletter`, `/write-docs`, `/write-guide`, `/receive-stock`, `/inventory`, `/bill`, `/social`, `/post`, `/repurpose`, `/social-inbox`, `/social-reply`, `/social-analytics`, `/competitors`) directly to target tools to eliminate context bloat.
-  - **Cloud Automations & Durable Workflows (`businesskit-web/src/automation/`, `commands/agents/automations.rs`)**:
-    - Unified single Cloudflare Worker (`entry.cloudflare-pages.tsx` + `wrangler.jsonc`, or standalone `automation-worker/index.js` when no site is deployed) running `AgentRunnerWorkflow` (`flow_steps` with `action`, `ai`, `filter`, `delay`, `approval_gate`, `branch`, `automation.handoff`, plus autonomous `flow_steps = NULL` loops) and serving published public artifacts at `GET /a/{slug}` (`businesskit-web/src/automation/artifacts.ts`).
-    - Runs `dispatchDueAutomations()` every 5 minutes inside `handleScheduled`, handles inbound email triggers in `email-worker/index.ts`, exposes HMAC-signed `/trigger`, `/approve` (Turso CAS `awaiting_approval -> approved` returning `409` on duplicate), `/automation/status`, `/automation/cron-next`, `/mcp` (`108` Worker tools), and token-hashed `POST /webhook/:id` (`32 KB` body cap, `<untrusted-trigger-data>` defense).
+  - **Cloud Automations & Local Automation Runner (`businesskit-web/src/automation/`, `commands/agents/automations.rs`, `local_runner.rs`, `bots.rs`)**:
+    - Unified single Cloudflare Worker (`entry.cloudflare-pages.tsx` + `wrangler.jsonc`, or standalone `automation-worker/index.js` when no site is deployed) running `AgentRunnerWorkflow` (`flow_steps` with `action`, `ai`, `filter`, `delay`, `approval_gate`, `branch`, `automation.handoff`, plus autonomous `flow_steps = NULL` loops) and serving published public artifacts at `GET /a/{slug}` (`businesskit-web/src/automation/artifacts.ts`), alongside Worker-isolate cached public `/docs`, `/guides`, `/changelog`, `*.md`, `llms.txt` / `llms-full.txt`, `sitemap.xml` / `sitemap.txt`, and dynamic `robots.txt` routes (`text-response-cache.ts`).
+    - Cloud Worker runs `dispatchDueAutomations()` every 5 minutes inside `handleScheduled`, handles inbound email triggers in `email-worker/index.ts`, exposes HMAC-signed `/trigger`, `/approve` (Turso CAS `awaiting_approval -> approved` returning `409` on duplicate), `/automation/status`, `/automation/cron-next`, `/mcp` (`126` Worker tools), and token-hashed `POST /webhook/:id` (`32 KB` body cap, `<untrusted-trigger-data>` defense).
+    - **Local Runner, Bots & App-Only Actions (`local_runner.rs`, `bots.rs`)**: Automations with `is_published = 0`, `mode = 'cli'`, or App-only canonical actions (`inbox.primary_brief`, `inbox.daily_digest`, `inbox.run_triage`, `crm.run_proactive`, `social.run_triage` behind Starter Templates #9–#13) execute locally without requiring a Worker (`flow_steps_require_local_only` disables Cloud publish/test options). Local runner supports atomic cron slot claims, missed-slot collapse, persistent `delayed` waits (`> 5s`), RAII 60s `TaskHeartbeatGuard`, >2h (`7200s`) late approval gates, and App-only Bots (`is_bot = 1` with `routine_*` memory slots).
+    - **Boot/Foreground Catch-up & Opt-In Desktop Tray (`lib.rs`, `window.rs`)**: `setup_app` boot catch-up, debounced `WindowEvent::Focused(true)` / webview `visibilitychange` (`trigger_foreground_catchup`), and desktop opt-in tray `"Keep running in background"` (`tray-icon` feature, `keep_running_in_background.txt`, default `false`) ensure overdue tasks recover cleanly without keeping background workers on by default.
     - Enforces `SEND_CLASS_ACTIONS` approval gating (including `http.request` with HTTPS-only + SSRF checks), `mode = 'cli'` rejection in cloud, cursor-bounded `<= 4,000`-char tool output truncation (`truncateToolResultWithCursor`), `NonRetryableError` fail-fast on deterministic errors, and 5-failure `auto_paused:` circuit breaker.
-  - **Untrusted Email Defense & Sync Freshness (`tools/inbox.rs`, `inbox/provider.rs`, `inbox/agent.rs`)**:
-    - All untrusted email fields (`subject`, `snippet`, `body_text`, `body_html`, `from_name`) are wrapped in `<untrusted_email_data>` delimiters. Suspicious/blocked (`held`) messages block drafting and sending until released through explicit approval (`inbox_tool_release_held`).
-    - Background inbox automation enforces `BACKGROUND_INBOX_TOOL_ALLOWLIST` in Rust and runs on a configurable 30–60 minute loop (`inbox.sync_interval_secs`, clamped `1800..=3600`s, default `1800`s). Opening `/dashboard/inbox/` syncs immediately (`inbox-new-mail`), and agent read tools invoke `inbox_sync_all_active_mailboxes_internal` before reading Turso.
+  - **Untrusted Email Defense, Opt-In AI vs. Plumbing & Sync Freshness (`tools/inbox.rs`, `inbox/provider.rs`, `inbox/agent.rs`, `crm_agent.rs`)**:
+    - All untrusted email fields (`subject`, `snippet`, `body_text`, `body_html`, `from_name`) are wrapped in `<untrusted_email_data>` delimiters. Suspicious/blocked (`held`) messages block drafting and sending until released through explicit approval (`inbox_tool_release_held`). CRM capture (`should_skip_crm_capture_message`) and **Primary Brief** (`inbox_generate_primary_brief_now`) filter strictly to Primary/personal messages, skipping Promotions, Updates, Forums, Social, Banking/OTP, and automated notifications.
+    - **Deterministic Plumbing Always-On vs. Opt-In Proactive AI (`crm_config`)**: Background mailbox sync (`inbox.sync_interval_secs`, clamped `1800..=3600`s, default **`3600`s / 60 min**), private R2 attachment auto-filing, deterministic Rules v2, snooze wakeups, scheduled/approved sends & Composio posts, crash recovery, Primary-only CRM activity linking, and 120-day/24h `agent_tasks` + `crm_config` pruning stay active automatically; unsolicited AI triage/auto-drafts/digests/nudges/proposals default to `false` in `crm_config` (`crm.proactive_enabled`, `inbox.*_enabled`, `social.*_enabled`) and run on-demand or via Starter Templates #9–#13. Idle background ticks avoid DB bloat via in-memory caches (`BG_PROFILE_LIST_CACHE`, `BG_PROFILE_ACCESS_CACHE`, `IN_MEM_INTERVAL_LEASES`, `BG_DOMAIN_IDLE_CACHE`) and zero-column watermarks (`crm.capture_watermark`, `inbox.xdom_watermark`).
     - Clean Primary/Updates attachments are filed into private `businesskit-inbox` R2 (`att/<msg_id>/...`, `storage = 'r2'`, never exposed as public CDN URLs); background sync leaves Promotions/Social/Forums/Newsletter/Cold/Spam attachments in provider storage and skips executables/archives/HTML/SVG with size and daily caps. App downloads stream through `inbox_download_attachment` (`Content-Disposition: attachment`, `nosniff`), external sharing mints AWS SigV4 signed GET links via `inbox_create_attachment_share_link` (7d default, max 30d), and outbound emails read private R2 bytes directly via `load_draft_attachments`.
-  - **Human-in-the-Loop Approvals & Notifications (`crm_agent.rs`, `inbox/agent.rs`, `automations.rs`, `tasks.rs`)**: Approval-gated proposals and background/cloud workflow alerts share `agent_tasks` (`status = 'awaiting_approval'` + `is_read`), surfaced via the multi-tab **Agents | Inbox** [`NotificationBell.tsx`](file:///Users/2.o/businesskit/src/components/agents/NotificationBell.tsx) in `AppTopbar.tsx`, `/dashboard/automations/`, `/dashboard/agents/notifications/`, `/dashboard/inbox/review/`, and `/dashboard/crm/today/`. Approving `inbox_propose_send` dispatches immediately via `inbox_send`, and approving `automation` / `automation_approval` resumes the Cloudflare Workflow via HMAC-signed `POST /approve`.
+  - **Human-in-the-Loop Approvals & Notifications (`crm_agent.rs`, `inbox/agent.rs`, `automations.rs`, `tasks.rs`)**: Approval-gated proposals and background/cloud/local workflow alerts share `agent_tasks` (`status = 'awaiting_approval'` + `is_read`, `output`, `120`-day single-batch retention via `prune_expired_agent_tasks`), surfaced via the multi-tab **Agents | Inbox** [`NotificationBell.tsx`](file:///Users/2.o/businesskit/src/components/agents/NotificationBell.tsx) in `AppTopbar.tsx`, `/dashboard/automations/`, `/dashboard/agents/notifications/`, `/dashboard/inbox/review/`, and `/dashboard/crm/today/`. Approving `inbox_propose_send` / `social_post_approval` dispatches immediately once via `UPDATE ... RETURNING` claim; approving local or cloud `automation` / `automation_approval` resumes execution via `local_runner.rs` or HMAC-signed `POST /approve`.
 - **Modular Prompt Engineering & Dynamic Context Builder (`prompts/`)**:
-  - Replaces monolithic system prompt dumps with fine-grained, domain-specialized prompt generators (`prompts/content.rs`, `shop.rs`, `crm.rs`, `inbox.rs`, `pages.rs`, `social.rs`, `automation.rs`, `artifacts.rs`, plus shared helpers in `prompts/mod.rs`).
+  - Replaces monolithic system prompt dumps with fine-grained, domain-specialized prompt generators (`prompts/content.rs`, `shop.rs`, `crm.rs`, `inbox.rs`, `pages.rs`, `social.rs`, `automation.rs`, `artifacts.rs`, `agents.rs`, `system.rs`, plus shared helpers in `prompts/mod.rs`).
   - **Zero Context Waste**: Injects only guidelines relevant to the active command and domain, avoiding token inflation and conflicting instructions.
   - **Content & CMS Hub Specialization**: Replaced ambiguous generic "CMS" guidance with specialized directives tailored to target hubs:
     - **Blog**: Engaging storytelling, subheadings, key takeaways, pull quotes.
@@ -161,13 +165,13 @@ businesskit/
 ├── .github/              # CI/CD workflows and release pipelines
 ├── adapters/             # Static SSG adapter configuration for Qwik
 ├── businesskit-agent/    # Standalone MCP server CLI & canonical tools.json (1:1 parity)
-├── businesskit-web/      # Reference web app (read-only except src/automation/ & entrypoints)
+├── businesskit-web/      # Reference web app + Worker automation runner + public docs/guides/changelog & edge-cached .md/llms/sitemaps
 ├── docs/                 # Project documentation
 ├── public/               # Static web assets (favicons, logos)
 ├── src/                  # Qwik SSG Frontend UI
 │   ├── assets/           # Frontend SVGs and images
 │   ├── components/       # Reusable Qwik UI components
-│   │   ├── agents/       # AgentChat, PtyTabBar, CommandSelector, NotificationBell, SlashCommandAutocomplete
+│   │   ├── agents/       # AgentChat, BotEditorSlideOver, PtyTabBar, CommandSelector, NotificationBell, SlashCommandAutocomplete
 │   │   ├── artifacts/    # ArtifactAgentChat, ArtifactDesignPanel, ArtifactVideoPlayer, ArtifactVideoTimeline, modals
 │   │   ├── automations/  # AutomationEditorSlideOver, ActivateReviewModal, RunHistorySlideOver, templates
 │   │   ├── inbox/        # MailboxSetupWizard, MailboxSidebar, ThreadList, ThreadSlideOver, ComposeModal, RulesSlideOver
@@ -176,17 +180,18 @@ businesskit/
 │   │   │   └── stays/    # Room grid, rate calendar, checkin/checkout folios
 │   │   ├── common/       # Toast, slideover, modals
 │   │   └── app/          # AppSidebar, AppTopbar, ProfileSwitcher
-│   ├── lib/              # Frontend IPC, types, context, and design system
+│   ├── lib/              # Frontend IPC, types, context, themes (`app-themes.ts`), plain warnings (`send-warning.ts`), design system
 │   ├── routes/           # Qwik City SSG route pages
 │   │   ├── dashboard/    # Main business dashboard
-│   │   │   ├── agents/   # Autonomous AI agent hub, chat interface, PTY terminal, notifications
+│   │   │   ├── agents/   # Autonomous AI agent hub, bots (`bots/`), chat, PTY terminal, notifications
 │   │   │   ├── artifacts/# Artifacts Studio library (`index.tsx`) & sandboxed canvas/timeline editor (`edit/index.tsx`)
-│   │   │   ├── automations/ # Cloud Automations builder, triggers, approval review, run history
-│   │   │   ├── inbox/    # Unified Inbox, mailboxes, rules, address-rules, held review queue
+│   │   │   ├── automations/ # App + Cloud Automations builder, triggers, approval review, run history
+│   │   │   ├── inbox/    # Unified Inbox, mailboxes, rules, address-rules, held review queue, unsubscriber
+│   │   │   ├── settings/ # General settings, connections, themes (`themes/`), profile, teams, status
 │   │   │   ├── shop/     # Shop hub, products, restaurant, stays, customers, vendors
 │   │   │   ├── accounts/ # Chart of accounts, journal, bank, expenses, reports
 │   │   │   ├── tax/      # Tax overview, GST, e-invoice, e-way bills, TDS
-│   │   │   └── ...       # CRM, Social, Content, Forms, Jobs, Media
+│   │   │   └── ...       # CRM (`today/`), Social, Content, Forms, Jobs, Media
 │   │   ├── root.tsx      # Qwik root component
 │   │   └── global.css    # Global CSS design tokens
 ├── src-tauri/            # Tauri v2 Rust Backend
@@ -196,12 +201,12 @@ businesskit/
 │   ├── tauri.android.conf.json # Android specific package config
 │   ├── src/
 │   │   ├── commands/     # Tauri IPC command modules
-│   │   │   ├── agents/   # Chat, CLI subprocess, PTY, MCP, automations, tools, analytics
+│   │   │   ├── agents/   # Chat, CLI subprocess, PTY, MCP, bots, local_runner, automations, tools, analytics
 │   │   │   ├── inbox/    # Mailboxes, sync (Gmail/Outlook/IMAP/R2 .eml), MIME/R2, threads, messages, rules, agent
 │   │   │   ├── social/   # Social accounts, posts, inbox conversations, analytics, sequences, dispatch, agent
 │   │   │   ├── shop/     # E-commerce, POS, restaurant, stays, stock
 │   │   │   ├── fin/      # Double-entry ledger, bank recon, tax, GST
-│   │   │   └── *.rs      # Auth, profiles, artifacts, CRM, forms, content, jobs
+│   │   │   └── *.rs      # Auth, profiles, window (catch-up/tray), artifacts, CRM, forms, content, jobs
 │   │   ├── db/           # Turso HTTP shim, schema modules, and provisioning logic
 │   │   ├── deploy/       # Site deploy engines (Cloudflare Worker/Pages deployers)
 │   │   ├── license/      # Offline/online license verification

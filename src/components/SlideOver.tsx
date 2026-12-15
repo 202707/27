@@ -92,6 +92,17 @@ const STYLES = `
     padding-left: 5.25rem;
   }
 
+  :global(.slideover-panel) .slideover-title {
+    margin: 0 !important;
+    font-size: 0.9375rem !important;
+    font-weight: 600 !important;
+    color: var(--text-primary);
+    line-height: 1.2 !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .slideover-body {
     display: flex;
     flex-direction: column;
@@ -396,16 +407,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             {icon === "database" && <LuDatabase style="width:1.25rem;height:1.25rem;color:var(--accent,#10b981);flex-shrink:0;" />}
             {icon === "code" && <LuCode style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
             <Slot name="icon" />
-            <h2
-              style={{
-                margin: "0",
-                fontSize: "1rem",
-                fontWeight: "600",
-                color: "var(--text-primary)",
-                lineHeight: "1.2",
-                whiteSpace: "nowrap",
-              }}
-            >
+            <h2 class="slideover-title">
               {title}
             </h2>
             {subtitle && (

@@ -32,6 +32,7 @@ export interface VendorBasic {
 
 export interface VendorLookupSlideOverProps {
   open: Signal<boolean>;
+  zIndex?: number;
   onPicked$: PropFunction<(vendor: VendorBasic) => void>;
 }
 
@@ -59,7 +60,7 @@ const lbl = {
 const TERMS = ["immediate", "net7", "net15", "net30", "net60"];
 
 export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
-  ({ open, onPicked$ }) => {
+  ({ open, zIndex = 100001, onPicked$ }) => {
     const vendors  = useSignal<VendorBasic[]>([]);
     const search   = useSignal("");
     const loading  = useSignal(false);
@@ -154,7 +155,7 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
           position: "fixed",
           inset: 0,
           background: "rgba(0,0,0,0.5)",
-          zIndex: 600,
+          zIndex,
           display: "flex",
           justifyContent: "flex-end",
         }}
@@ -356,7 +357,7 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
       <MediaPickerModal
         open={showMediaPicker}
         filterType="image"
-        zIndex={700}
+        zIndex={zIndex + 20}
         onSelected$={$((media: MediaItem) => {
           fmedia_id.value = media.id;
           fimage_url.value = media.url || media.local_url || "";

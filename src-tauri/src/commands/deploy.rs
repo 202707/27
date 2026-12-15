@@ -377,11 +377,15 @@ fn build_wrangler_config(
 }
 
 fn generate_automation_signing_secret() -> String {
-    format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    )
+    generate_256bit_hex_secret()
+}
+
+/// Generate a cryptographically random 256-bit (32-byte) secret as 64 hex characters.
+fn generate_256bit_hex_secret() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
 }
 
 fn parse_cf_account_id_extra(extra: &str) -> Option<String> {
@@ -845,11 +849,11 @@ pub async fn deploy_frontend_with_state(
         .into_iter()
         .find(|d| d.profile_id == profile_id);
 
-    let encryption_secret = if let Some(ref dep) = existing_dep {
-        dep.encryption_secret.clone()
-    } else {
-        uuid::Uuid::new_v4().to_string()
-    };
+    let encryption_secret = existing_dep
+        .as_ref()
+        .map(|d| d.encryption_secret.clone())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(generate_256bit_hex_secret);
 
     let temp_dir =
         std::env::temp_dir().join(format!("businesskit-deploy-{}", uuid::Uuid::new_v4()));
@@ -1315,7 +1319,8 @@ pub async fn deploy_automation_worker(
     let encryption_secret = existing_dep
         .as_ref()
         .map(|d| d.encryption_secret.clone())
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(generate_256bit_hex_secret);
 
     let temp_dir =
         std::env::temp_dir().join(format!("businesskit-auto-deploy-{}", uuid::Uuid::new_v4()));
@@ -2359,5 +2364,11 @@ mod tests {
         let s2 = generate_automation_signing_secret();
         assert_eq!(s1.len(), 64);
         assert_ne!(s1, s2);
+
+        let e1 = generate_256bit_hex_secret();
+        let e2 = generate_256bit_hex_secret();
+        assert_eq!(e1.len(), 64);
+        assert_eq!(hex::decode(&e1).unwrap().len(), 32);
+        assert_ne!(e1, e2);
     }
 }

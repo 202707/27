@@ -17,6 +17,7 @@ import {
   QRL,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
 import type { ShopCategory, ShopUnit, ShopCollection } from "~/components/shop/AddProductModal";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
@@ -117,27 +118,47 @@ export interface ProductsCtxState {
 
 export const ProductsCtx = createContextId<ProductsCtxState>("products_ctx");
 
+const PRODUCTS_SWR_KEY = "shop:products";
+
+interface ProductsSwrSnapshot {
+  items: ShopItem[];
+  categories: ShopCategory[];
+  collections: ShopCollection[];
+  units: ShopUnit[];
+  positions: StockPosition[];
+  ledger: LedgerEntry[];
+  lowStockItems: LowStockItem[];
+  warehouses: Warehouse[];
+  invoices: InvoiceBasic[];
+  salesOrders: InvoiceBasic[];
+  customers: CustomerBasic[];
+  todayProfit: number | null;
+}
+
 export default component$(() => {
+  const cached = getSwrData<ProductsSwrSnapshot>(PRODUCTS_SWR_KEY);
   const state = useStore<ProductsCtxState>({
-    items:           [],
-    categories:      [],
-    collections:     [],
-    units:           [],
-    positions:       [],
-    ledger:          [],
-    lowStockItems:   [],
-    warehouses:      [],
-    invoices:        [],
-    salesOrders:     [],
-    customers:       [],
-    todayProfit:     null,
-    loading:         true,
+    items:           cached?.items || [],
+    categories:      cached?.categories || [],
+    collections:     cached?.collections || [],
+    units:           cached?.units || [],
+    positions:       cached?.positions || [],
+    ledger:          cached?.ledger || [],
+    lowStockItems:   cached?.lowStockItems || [],
+    warehouses:      cached?.warehouses || [],
+    invoices:        cached?.invoices || [],
+    salesOrders:     cached?.salesOrders || [],
+    customers:       cached?.customers || [],
+    todayProfit:     cached?.todayProfit ?? null,
+    loading:         !cached,
     error:           "",
     loadData:        $(async () => {}),
     refresh:         $(async () => {}),
   });
 
-  const fetchData = $(async () => {
+  const fetchData = $(async (silent = false) => {
+    const hasWarm = !state.loading || state.items.length > 0;
+    const endSync = silent || hasWarm ? beginSwrSync(PRODUCTS_SWR_KEY) : null;
     try {
       // Step 1: Fetch primary catalog, inventory positions, warehouses, and invoices
       const [itemsRes, catsRes, unitsRes, colsRes, posRes, whsRes, invsRes, ordersRes, profitRes] = await Promise.all([
@@ -164,38 +185,58 @@ export default component$(() => {
       state.loading     = false;
 
       // Step 2: Fetch secondary background data (ledger, low stock items, customers) non-blockingly
-      Promise.all([
+      const [ledRes, lowRes, custRes] = await Promise.all([
         invoke<LedgerEntry[]>("shop_get_stock_ledger", { limit: 80, offset: 0 }).catch(() => []),
         invoke<LowStockItem[]>("shop_get_low_stock_items", {}).catch(() => []),
         invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => []),
-      ]).then(([ledRes, lowRes, custRes]) => {
-        state.ledger        = Array.isArray(ledRes) ? ledRes : [];
-        state.lowStockItems = Array.isArray(lowRes) ? lowRes : [];
-        state.customers     = Array.isArray(custRes) ? custRes : [];
+      ]);
+      state.ledger        = Array.isArray(ledRes) ? ledRes : [];
+      state.lowStockItems = Array.isArray(lowRes) ? lowRes : [];
+      state.customers     = Array.isArray(custRes) ? custRes : [];
+
+      setSwrData<ProductsSwrSnapshot>(PRODUCTS_SWR_KEY, {
+        items: state.items,
+        categories: state.categories,
+        collections: state.collections,
+        units: state.units,
+        positions: state.positions,
+        ledger: state.ledger,
+        lowStockItems: state.lowStockItems,
+        warehouses: state.warehouses,
+        invoices: state.invoices,
+        salesOrders: state.salesOrders,
+        customers: state.customers,
+        todayProfit: state.todayProfit,
       });
     } catch (e: any) {
       console.error("[ProductsContext] load failed:", e);
       state.error = e?.message || "Failed to load products data";
       state.loading = false;
+    } finally {
+      endSync?.();
     }
   });
 
   const refreshData = $(async () => {
     try {
-      await fetchData();
+      await fetchData(true);
     } catch (e: any) {
       console.error("[ProductsContext] sync failed:", e);
     }
   });
 
-  state.loadData = fetchData;
+  state.loadData = $(async () => { await fetchData(false); });
   state.refresh = refreshData;
 
   useContextProvider(ProductsCtx, state);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await fetchData();
+  useVisibleTask$(async ({ cleanup }) => {
+    const unsub = subscribeSwrInvalidate(["shop"], () => {
+      fetchData(true);
+    });
+    cleanup(unsub);
+    await fetchData(Boolean(getSwrData<ProductsSwrSnapshot>(PRODUCTS_SWR_KEY)));
   });
 
   return <Slot />;

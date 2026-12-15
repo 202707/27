@@ -6,10 +6,9 @@ import { SectionEditorTooltip, type TooltipState } from "~/components/page/Secti
 import { SectionWrapper } from "~/components/page/SectionWrapper";
 import { SectionEditorModal } from "~/components/page/SectionEditorModal";
 
-import { HeroSliderSection } from "~/components/pagex/HeroSliderSection";
-import { HeroSliderSection2 } from "~/components/pagex/HeroSliderSection2";
-import { HeroSection } from "~/components/pagex/HeroSection";
-import { LandingHeroSection } from "~/components/pagex/LandingHeroSection";
+import { HeroSliderSection, HeroSliderSection2, HeroSection, LandingHeroSection } from "~/components/pagex/HeroSections";
+import { SkillDropSection, DropsShowcaseSection, ChatDropSection, ResourceVaultSection } from "~/components/pagex/LeadCapture";
+import { importSubscribers } from "~/lib/ipc";
 import {
   SuperConsoleNavbarSection,
   SuperConsoleHeroSection,
@@ -18,19 +17,11 @@ import {
   SuperConsoleUnderTheHoodSection,
   SuperConsoleFooterSection,
 } from "~/components/pagex/superconsole";
-import { TextSection } from "~/components/pagex/TextSection";
-import { TextLeftSection } from "~/components/pagex/TextLeftSection";
-import { ShowLinks } from "~/components/pagex/ShowLinks";
-import { ShowLinksCentred } from "~/components/pagex/ShowLinksCentred";
-import { FeaturedSection } from "~/components/pagex/FeaturedSection";
-import { IntroSection } from "~/components/pagex/IntroSection";
-import { CurriculumSection } from "~/components/pagex/CurriculumSection";
-import { PeopleSection } from "~/components/pagex/PeopleSection";
-import { AboutSection } from "~/components/pagex/AboutSection";
-import { CtaSection } from "~/components/pagex/CtaSection";
-import { TestimonialsSection } from "~/components/pagex/TestimonialsSection";
-import { PricingSection } from "~/components/pagex/PricingSection";
-import { FaqSection } from "~/components/pagex/FaqSection";
+import { IntroSection } from "~/components/pagex/IntroSections";
+import { TextSection, TextLeftSection, AboutSection } from "~/components/pagex/About";
+import { ShowLinks, ShowLinksCentred, CurriculumSection, FaqSection } from "~/components/pagex/ListSections";
+import { FeaturedSection, PeopleSection, TestimonialsSection, PricingSection } from "~/components/pagex/GridSections";
+import { CtaSection } from "~/components/pagex/CtaSections";
 import type { QRL } from "@builder.io/qwik";
 
 const { spacing } = designSystem;
@@ -41,6 +32,7 @@ export interface PageSectionsProps {
   customComponents?: Record<string, CustomComponentData>;
   previewMode?: boolean;
   editable?: boolean;
+  pageShareBaseUrl?: string;
   onUpdate$?: QRL<(newContent: SectionBlock[]) => void>;
 }
 
@@ -75,6 +67,21 @@ const formatSectionTitle = (type: string) => {
     superconsoleFooter: "SuperConsole Footer",
     landing_hero: "Landing Hero",
     landingHero: "Landing Hero",
+    skill_drop: "Drops & Files",
+    skillDrop: "Drops & Files",
+    skill_gate: "Drops & Files",
+    skillGate: "Drops & Files",
+    drops_showcase: "Drops & Files (Full)",
+    dropsShowcase: "Drops & Files (Full)",
+    skill_drop_full: "Drops & Files (Full)",
+    skillDropFull: "Drops & Files (Full)",
+    chat_drop: "Chat Drop",
+    chatDrop: "Chat Drop",
+    chat_gate: "Chat Drop",
+    chatGate: "Chat Drop",
+    resource_vault: "Resource Vault",
+    resourceVault: "Resource Vault",
+    vault: "Resource Vault",
   };
   return map[type] || type.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
 };
@@ -92,33 +99,33 @@ const sanitizeTextWithBr = (rawHtml: string): string => {
 };
 
 export const PageSections = component$<PageSectionsProps>((props) => {
-  const { content, categorySections = [], previewMode = false, editable = false, onUpdate$ } = props;
+  const { content, categorySections = [], previewMode = false, editable = false } = props;
   const activeTooltip = useSignal<TooltipState | null>(null);
 
   const editingSectionIndex = useSignal<number | null>(null);
 
-  const handleMoveUp = $((index: number) => {
-    if (!onUpdate$ || index <= 0) return;
-    const newContent = [...content];
+  const handleMoveUp = $(async (index: number) => {
+    if (!props.onUpdate$ || index <= 0) return;
+    const newContent = [...props.content];
     const temp = newContent[index];
     newContent[index] = newContent[index - 1];
     newContent[index - 1] = temp;
     newContent.forEach((c, i) => c.order = i);
-    onUpdate$(newContent);
+    await props.onUpdate$(newContent);
   });
   
-  const handleMoveDown = $((index: number) => {
-    if (!onUpdate$ || index >= content.length - 1) return;
-    const newContent = [...content];
+  const handleMoveDown = $(async (index: number) => {
+    if (!props.onUpdate$ || index >= props.content.length - 1) return;
+    const newContent = [...props.content];
     const temp = newContent[index];
     newContent[index] = newContent[index + 1];
     newContent[index + 1] = temp;
     newContent.forEach((c, i) => c.order = i);
-    onUpdate$(newContent);
+    await props.onUpdate$(newContent);
   });
 
-  const handleDelete = $((index: number) => {
-    if (!onUpdate$) return;
+  const handleDelete = $(async (index: number) => {
+    if (!props.onUpdate$) return;
     if (editingSectionIndex.value !== null) {
       if (editingSectionIndex.value === index) {
         editingSectionIndex.value = null;
@@ -126,9 +133,9 @@ export const PageSections = component$<PageSectionsProps>((props) => {
         editingSectionIndex.value = editingSectionIndex.value - 1;
       }
     }
-    const newContent = content.filter((_, i) => i !== index);
+    const newContent = props.content.filter((_, i) => i !== index);
     newContent.forEach((c, i) => c.order = i);
-    onUpdate$(newContent);
+    await props.onUpdate$(newContent);
   });
 
   const handleBgColorClick = $((index: number, e: MouseEvent, target: HTMLElement) => {
@@ -258,11 +265,11 @@ export const PageSections = component$<PageSectionsProps>((props) => {
     }
   });
 
-  const onSectionFieldUpdate$ = $((fieldName: string, value: string, sectionIndex: number) => {
-    if (!onUpdate$) return;
-    const section = content[sectionIndex];
+  const onSectionFieldUpdate$ = $(async (fieldName: string, value: string, sectionIndex: number) => {
+    if (!props.onUpdate$) return;
+    const section = props.content[sectionIndex];
     if (section) {
-      const newContent = [...content];
+      const newContent = [...props.content];
       const newData = JSON.parse(JSON.stringify(section.data || {}));
       
       const pathParts = fieldName.split('.');
@@ -276,11 +283,24 @@ export const PageSections = component$<PageSectionsProps>((props) => {
       current[pathParts[pathParts.length - 1]] = value;
 
       newContent[sectionIndex] = { ...section, data: newData };
-      onUpdate$(newContent);
+      await props.onUpdate$(newContent);
     }
   });
 
-  const handleInlineInput = $((e: Event) => {
+  const markInlineDirty = $((e: Event) => {
+    const target = e.target as HTMLElement;
+    if (!target) return;
+    let el: HTMLElement | null = target;
+    while (el && el !== e.currentTarget) {
+      if (el.hasAttribute('data-field') && el.getAttribute('contenteditable') === 'true') {
+        el.setAttribute('data-bk-inline-dirty', '1');
+        break;
+      }
+      el = el.parentElement;
+    }
+  });
+
+  const handleInlineInput = $(async (e: Event) => {
     const target = e.target as HTMLElement;
     if (!target) return;
     
@@ -295,32 +315,34 @@ export const PageSections = component$<PageSectionsProps>((props) => {
       el = el.parentElement;
     }
     
-    if (fieldName) {
-      const sectionEl = target.closest('[data-section-index]');
+    if (fieldName && el) {
+      const sectionEl = el.closest('[data-section-index]');
       const sectionIndex = sectionEl ? parseInt(sectionEl.getAttribute('data-section-index') || '0', 10) : 0;
       
       const isHtmlField = fieldName === 'htmlContent' || fieldName === 'richtext' || fieldName.toLowerCase().includes('html') || fieldName.toLowerCase().includes('richtext');
-      const hasBr = !!(target.innerHTML && target.innerHTML.includes('<br'));
+      const hasBr = !!(el.innerHTML && el.innerHTML.includes('<br'));
       let newText = '';
       if (isHtmlField) {
-        newText = target.innerHTML || '';
+        newText = el.innerHTML || '';
       } else if (hasBr) {
-        newText = sanitizeTextWithBr(target.innerHTML || '');
+        newText = sanitizeTextWithBr(el.innerHTML || '');
       } else {
-        newText = (target.textContent || '').replace(/<!--[\s\S]*?-->/g, '').trim();
+        newText = (el.textContent || '').replace(/<!--[\s\S]*?-->/g, '').trim();
       }
-      onSectionFieldUpdate$(fieldName, newText, sectionIndex);
+      el.removeAttribute('data-bk-inline-dirty');
+      await onSectionFieldUpdate$(fieldName, newText, sectionIndex);
     }
   });
 
-  const handleOpenEditModal = $((index: number) => {
-    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
+  const handleOpenEditModal = $(async (index: number) => {
+    const activeEl = typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null;
+    if (activeEl && typeof activeEl.blur === 'function') {
+      activeEl.blur();
     }
     
     const sectionEl = document.querySelector(`[data-section-index="${index}"]`);
-    if (sectionEl && content[index]) {
-      const newData = JSON.parse(JSON.stringify(content[index].data || {}));
+    if (sectionEl && props.content[index]) {
+      const newData = JSON.parse(JSON.stringify(props.content[index].data || {}));
       const fieldElements = sectionEl.querySelectorAll('[data-field]');
       let changed = false;
       
@@ -328,7 +350,8 @@ export const PageSections = component$<PageSectionsProps>((props) => {
         const fieldName = el.getAttribute('data-field');
         const elementType = el.getAttribute('data-element-type');
         const isContentEditable = el.getAttribute('contenteditable') === 'true';
-        if (fieldName && isContentEditable && elementType !== 'image' && elementType !== 'link') {
+        const isDirtyOrFocused = el.getAttribute('data-bk-inline-dirty') === '1' || el === activeEl || (activeEl ? el.contains(activeEl) : false);
+        if (fieldName && isContentEditable && isDirtyOrFocused && elementType !== 'image' && elementType !== 'link') {
           const isHtmlField = fieldName === 'htmlContent' || fieldName === 'richtext' || fieldName.toLowerCase().includes('html') || fieldName.toLowerCase().includes('richtext');
           const hasBr = !!(el.innerHTML && el.innerHTML.includes('<br'));
           let text = '';
@@ -351,13 +374,14 @@ export const PageSections = component$<PageSectionsProps>((props) => {
             current[lastKey] = text;
             changed = true;
           }
+          el.removeAttribute('data-bk-inline-dirty');
         }
       });
 
-      if (changed && onUpdate$) {
-        const newContent = [...content];
+      if (changed && props.onUpdate$) {
+        const newContent = [...props.content];
         newContent[index] = { ...newContent[index], data: newData };
-        onUpdate$(newContent);
+        await props.onUpdate$(newContent);
       }
     }
 
@@ -369,6 +393,7 @@ export const PageSections = component$<PageSectionsProps>((props) => {
       class="page-sections-container"
       style={`display: flex; flex-direction: column; gap: ${spacing.lg}; width: 100%; position: relative;`}
       onClick$={editable ? handleEditClick : undefined}
+      onInput$={editable ? markInlineDirty : undefined}
       onBlur$={editable ? handleInlineInput : undefined}
     >
       <style>{`
@@ -592,6 +617,67 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                   return <PricingSection data={section.data || { plans: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "faq":
                   return <FaqSection data={section.data || { items: [] }} order={index} previewMode={previewMode} editable={editable} />;
+                case "skill_drop":
+                case "skillDrop":
+                case "skill_gate":
+                case "skillGate":
+                  return (
+                    <SkillDropSection
+                      data={section.data || {}}
+                      order={index}
+                      previewMode={previewMode}
+                      editable={editable}
+                      onSubscribeEmail$={$(async (email: string) => {
+                        await importSubscribers([{ email, topics: JSON.stringify(["skill_drop"]) }]);
+                      })}
+                    />
+                  );
+                case "drops_showcase":
+                case "dropsShowcase":
+                case "skill_drop_full":
+                case "skillDropFull":
+                  return (
+                    <DropsShowcaseSection
+                      data={section.data || {}}
+                      order={index}
+                      previewMode={previewMode}
+                      editable={editable}
+                      onSubscribeEmail$={$(async (email: string) => {
+                        await importSubscribers([{ email, topics: JSON.stringify(["drops_showcase"]) }]);
+                      })}
+                    />
+                  );
+                case "chat_drop":
+                case "chatDrop":
+                case "chat_gate":
+                case "chatGate":
+                  return (
+                    <ChatDropSection
+                      data={section.data || {}}
+                      order={index}
+                      previewMode={previewMode}
+                      editable={editable}
+                      pageShareBaseUrl={props.pageShareBaseUrl}
+                      onSubscribeEmail$={$(async (email: string) => {
+                        await importSubscribers([{ email, topics: JSON.stringify(["chat_drop"]) }]);
+                      })}
+                    />
+                  );
+                case "resource_vault":
+                case "resourceVault":
+                case "vault":
+                  return (
+                    <ResourceVaultSection
+                      data={section.data || {}}
+                      order={index}
+                      previewMode={previewMode}
+                      editable={editable}
+                      pageShareBaseUrl={props.pageShareBaseUrl}
+                      onSubscribeEmail$={$(async (email: string) => {
+                        await importSubscribers([{ email, topics: JSON.stringify(["resource_vault"]) }]);
+                      })}
+                    />
+                  );
                 case "custom": {
                   const comp = (section.component_id && props.customComponents)
                     ? props.customComponents[section.component_id]
@@ -770,19 +856,20 @@ export const PageSections = component$<PageSectionsProps>((props) => {
             sectionKey={activeEditingSection ? activeEditingSection.type : ""}
             customSchema={activeCustomSchema}
             customTitle={activeCustomComp ? "Custom Component" : undefined}
+            pageShareBaseUrl={props.pageShareBaseUrl}
             isOpen={editingSectionIndex.value !== null && !!activeEditingSection}
             onClose$={$(() => { editingSectionIndex.value = null; })}
             sectionData={activeEditingSection ? (activeEditingSection.data || {}) : {}}
-            onUpdate$={$((newData: any) => {
-              if (!onUpdate$) return;
+            onUpdate$={$(async (newData: any) => {
+              if (!props.onUpdate$) return;
               const targetIdx = editingSectionIndex.value;
-              if (targetIdx === null || !content[targetIdx]) return;
-              const newContent = [...content];
+              if (targetIdx === null || !props.content[targetIdx]) return;
+              const newContent = [...props.content];
               newContent[targetIdx] = {
                 ...newContent[targetIdx],
                 data: newData
               };
-              onUpdate$(newContent);
+              await props.onUpdate$(newContent);
             })}
           />
         );

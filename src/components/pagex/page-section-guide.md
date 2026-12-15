@@ -7,18 +7,22 @@
 
 ## 1. Folder Structure & Theming
 
-Sections can either be standalone components or grouped by theme:
+Sections are organized by component-type folder (or bundled theme folder such as `superconsole/`), with barrel `index.ts` exports in every directory:
 
 ```
 src/components/pagex/
-├── MyStandaloneSection.tsx
-├── superconsole/                    # Themed section bundle
-│   ├── SuperConsoleNavbarSection.tsx
-│   ├── SuperConsoleHeroSection.tsx
-│   ├── SuperConsoleUseCasesSection.tsx
-│   ├── SuperConsoleRight.tsx        # Image on Right
-│   ├── SuperConsoleLeft.tsx         # Image on Left
-│   └── index.ts                     # Single theme export file
+├── HeroSections/                    # HeroSection, LandingHeroSection, HeroSliderSection*, CoverImageSlider*
+├── IntroSections/                   # IntroSection
+├── About/                           # AboutSection, TextSection, TextLeftSection
+├── ListSections/                    # ShowLinks, ShowLinksCentred, FaqSection, CurriculumSection
+├── GridSections/                    # FeaturedSection, PricingSection, TestimonialsSection, PeopleSection
+├── CtaSections/                     # CtaSection
+├── Navbar/                          # Standalone navbar components
+├── Footer/                          # Standalone footer components
+├── Contacts/                        # Contact / booking / map components
+├── LeadCapture/                     # SkillDropSection, DropsShowcaseSection, ChatDropSection, ResourceVaultSection
+├── superconsole/                    # Themed section bundle (Navbar, Hero, UseCases, Left, Right, Footer)
+├── sections-catalog.json            # Single source of truth for agent section schemas
 └── page-section-guide.md
 ```
 
@@ -435,17 +439,17 @@ Search engines, social crawlers, and assistive technologies evaluate page struct
 When creating or modifying a section, always complete every item in this checklist:
 
 ### Desktop App (`businesskit`):
-- [ ] **Section Component & Schema:** `src/components/pagex/[<theme>/]MySection.tsx`
-- [ ] **Theme Exports:** Export schema, default data, and component in `src/components/pagex/<theme>/index.ts`
+- [ ] **Section Component & Schema:** `src/components/pagex/<TypeFolder>/MySection.tsx` (or `superconsole/` for SuperConsole theme)
+- [ ] **Folder / Theme Exports:** Export schema, default data, and component in `src/components/pagex/<Folder>/index.ts`
 - [ ] **Section Schemas:** Register in `src/components/page/SectionSchemas.ts` (`ComponentSchemas` + `ComponentDefaultData`)
 - [ ] **Canvas Renderer:** Add case to `src/components/page/PageSections.tsx`
-- [ ] **Section Picker:** Add item and SVG preview in `src/components/page/SectionPickerModal.tsx`
+- [ ] **Section Picker:** Add item under the matching type tab (e.g. Hero, Navigation, Footer, Lead Capture) and SVG preview in `src/components/page/SectionPickerModal.tsx`
 - [ ] **Responsive Breakpoints:** Verify desktop (4rem), tablet (2rem), and mobile (1rem) responsive padding and device-mode rules.
 - [ ] **SEO Compliance:** Verify HTML5 landmarks (`header[role=banner]`, `footer[role=contentinfo]`, `nav`), single `h1`, and Schema.org microdata.
 
 ### Web Portal (`businesskit-web`):
-- [ ] **Copy/Sync Component:** `businesskit-web/src/components/pagex/[<theme>/]MySection.tsx`
-- [ ] **Theme Exports:** `businesskit-web/src/components/pagex/<theme>/index.ts`
+- [ ] **Copy/Sync Component:** `businesskit-web/src/components/pagex/<TypeFolder>/MySection.tsx`
+- [ ] **Folder / Theme Exports:** `businesskit-web/src/components/pagex/<Folder>/index.ts`
 - [ ] **Section Schemas:** `businesskit-web/src/components/SectionSchemas.ts`
 - [ ] **Web Registry:** Register renderer in `businesskit-web/src/components/pagex/registry.tsx`
 - [ ] **Documentation Mirror:** Keep `businesskit-web/src/components/pagex/page-section-guide.md` updated.

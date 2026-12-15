@@ -42,6 +42,22 @@ import { ProductsCtx, type StockPosition, type LedgerEntry } from "../layout";
 // ── Scoped styles — pill toggle matching ProductTabs ──────────────────────────
 
 const STYLES = `
+  .inv-stats-wrapper {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    box-sizing: border-box;
+  }
+  .inv-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 0.75rem;
+    width: 100%;
+    box-sizing: border-box;
+    align-items: stretch;
+  }
   .inv-stat-card {
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -153,6 +169,65 @@ const STYLES = `
   .inv-btn-secondary:hover {
     background: var(--surface-3);
     color: var(--text-primary);
+  }
+  @media (max-width: 768px) {
+    .inv-stats-grid {
+      display: flex !important;
+      flex-direction: row !important;
+      flex-wrap: nowrap !important;
+      position: relative !important;
+      overflow-x: auto !important;
+      scroll-snap-type: x mandatory !important;
+      -webkit-overflow-scrolling: touch !important;
+      gap: 0.75rem !important;
+      padding: 0 !important;
+      scrollbar-width: none !important;
+      -ms-overflow-style: none !important;
+      margin: 0 !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
+    .inv-stats-grid::-webkit-scrollbar {
+      display: none !important;
+    }
+    .inv-stat-card {
+      width: calc((100% - 0.75rem) / 2) !important;
+      min-width: calc((100% - 0.75rem) / 2) !important;
+      max-width: calc((100% - 0.75rem) / 2) !important;
+      flex: 0 0 calc((100% - 0.75rem) / 2) !important;
+      flex-shrink: 0 !important;
+      box-sizing: border-box !important;
+    }
+    .inv-stat-card:nth-child(2n + 1) {
+      scroll-snap-align: start !important;
+      scroll-snap-stop: always !important;
+    }
+    .inv-mobile-dots-indicator {
+      display: flex !important;
+    }
+  }
+  .inv-mobile-dots-indicator {
+    display: none;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    margin-top: 0.25rem;
+    width: 100%;
+  }
+  .inv-mobile-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border, rgba(255, 255, 255, 0.2));
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .inv-mobile-dot.active {
+    width: 18px;
+    border-radius: 3px;
+    background: var(--accent, #3b82f6);
   }
   @media (max-width: 640px) {
     .inv-toolbar {
@@ -317,7 +392,7 @@ export default component$(() => {
   const loadingHold = useSignal(false);
   const hasMore    = useSignal(true);   // false once a page returns < PAGE rows
   const offset     = useSignal(0);
-  const tab        = useSignal<"position" | "movements" | "purchases">("position");
+  const tab        = useSignal<"purchases" | "position" | "movements">("purchases");
   const search     = useSignal("");
   const showReceive  = useSignal(false);
   const showAdjust   = useSignal(false);
@@ -330,6 +405,17 @@ export default component$(() => {
   const adjustItemId   = useSignal("");
   const adjustItemName = useSignal("");
   const isRefreshing   = useSignal(false);
+  const activeStatsSlide = useSignal(0);
+  const statsGridRef = useSignal<HTMLDivElement>();
+  const scrollToStatsSlide = $((index: number) => {
+    const el = statsGridRef.value;
+    if (!el) return;
+    const card = el.children[index * 2] as HTMLElement | undefined;
+    if (card) {
+      el.scrollTo({ left: card.offsetLeft, behavior: "smooth" });
+    }
+    activeStatsSlide.value = index;
+  });
 
   // Sync with store when store updates
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -574,7 +660,23 @@ export default component$(() => {
       />
 
       {/* ── 1. Stats cards ─────────────────────────────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px,1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
+      <div class="inv-stats-wrapper">
+        <div
+          ref={statsGridRef}
+          class="inv-stats-grid"
+          onScroll$={(_, target) => {
+            const maxScroll = Math.max(1, target.scrollWidth - target.clientWidth);
+            const first = target.children[0] as HTMLElement | undefined;
+            const third = target.children[2] as HTMLElement | undefined;
+            const step = first && third ? Math.max(1, third.offsetLeft - first.offsetLeft) : (target.clientWidth || 1);
+            const idx = target.scrollLeft >= maxScroll - 8
+              ? 3
+              : Math.min(3, Math.max(0, Math.round(target.scrollLeft / step)));
+            if (activeStatsSlide.value !== idx) {
+              activeStatsSlide.value = idx;
+            }
+          }}
+        >
         {[
           { label: "Total SKUs",   value: String(totalSkus.value),    warn: false },
           { label: "Units on Hand", value: fmt(totalUnits.value),      warn: false },
@@ -623,6 +725,22 @@ export default component$(() => {
             )}
           </div>
         ))}
+        </div>
+
+        {/* Mobile Slide Indicator Dots */}
+        <div class="inv-mobile-dots-indicator" role="tablist" aria-label="Inventory stats slides">
+          {[0, 1, 2, 3].map((i) => (
+            <button
+              key={i}
+              type="button"
+              class={`inv-mobile-dot ${activeStatsSlide.value === i ? "active" : ""}`}
+              onClick$={() => scrollToStatsSlide(i)}
+              aria-label={`Go to slide ${i + 1}`}
+              role="tab"
+              aria-selected={activeStatsSlide.value === i}
+            />
+          ))}
+        </div>
       </div>
 
       {/* ── 2. Toolbar: [Search] ----------- [toggle | Receive | Adjust | Refresh] ─── */}
@@ -644,6 +762,20 @@ export default component$(() => {
 
         {/* 3 Toggle buttons — full width on mobile */}
         <div class="inv-toggle">
+          <button type="button" class={`inv-tab ${tab.value === "purchases" ? "active" : "inactive"}`} onClick$={() => { tab.value = "purchases"; }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span>Purchases</span>
+            <span
+              class="inv-badge"
+              style={{
+                background: todayPurchases.value.length > 0 ? "var(--button-primary-bg, var(--accent))" : "rgba(128,128,128,0.2)",
+                color: todayPurchases.value.length > 0 ? "var(--button-primary-text)" : "var(--text-secondary)",
+              }}
+              title={`${todayPurchases.value.length} purchase${todayPurchases.value.length !== 1 ? "s" : ""} today`}
+            >
+              {todayPurchases.value.length}
+            </span>
+          </button>
           <button type="button" class={`inv-tab ${tab.value === "position" ? "active" : "inactive"}`} onClick$={() => { tab.value = "position"; }}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
             <span>Position</span>
@@ -660,20 +792,6 @@ export default component$(() => {
               title={`${todayMovements.value.length} movement${todayMovements.value.length !== 1 ? "s" : ""} today`}
             >
               {todayMovements.value.length}
-            </span>
-          </button>
-          <button type="button" class={`inv-tab ${tab.value === "purchases" ? "active" : "inactive"}`} onClick$={() => { tab.value = "purchases"; }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            <span>Purchases</span>
-            <span
-              class="inv-badge"
-              style={{
-                background: todayPurchases.value.length > 0 ? "var(--button-primary-bg, var(--accent))" : "rgba(128,128,128,0.2)",
-                color: todayPurchases.value.length > 0 ? "var(--button-primary-text)" : "var(--text-secondary)",
-              }}
-              title={`${todayPurchases.value.length} purchase${todayPurchases.value.length !== 1 ? "s" : ""} today`}
-            >
-              {todayPurchases.value.length}
             </span>
           </button>
         </div>

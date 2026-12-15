@@ -165,30 +165,42 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // Fix any rows that were seeded by the global schema script or orphaned by profile switching
-    let _ = conn
-        .execute(
-            "UPDATE cms SET profile_id = ?1",
-            crate::turso_params![profile_id.clone()],
-        )
-        .await;
-
+    let escaped_profile = profile_id.replace('\'', "''");
     let mut rows = conn
         .query(
             "SELECT id, profile_id, slug, title, description, category_id,
                 nav_active, menu_active, footer_active, subscribe_form,
                 settings, sections, created_at, updated_at, COALESCE(is_active, 1) AS is_active
          FROM cms
-         WHERE profile_id = ?1
-         ORDER BY created_at ASC",
+         WHERE profile_id = ?1 OR profile_id IS NULL
+         ORDER BY CASE WHEN profile_id = ?1 THEN 0 ELSE 1 END, created_at ASC",
             crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
+    let mut seen_slugs: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut has_orphans = false;
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-        items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
+        let cms = cms_from_row(&row).map_err(|e| e.to_string())?;
+        if cms.profile_id.trim().is_empty() {
+            has_orphans = true;
+        }
+        let slug_key = cms.slug.trim().to_ascii_lowercase();
+        if seen_slugs.insert(slug_key) {
+            items.push(cms);
+        }
+    }
+
+    // Backfill profile_id on any NULL rows only if present (avoids an extra write round-trip on normal loads)
+    if has_orphans {
+        let _ = conn
+            .execute(
+                "UPDATE cms SET profile_id = ?1 WHERE profile_id IS NULL OR profile_id = ''",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await;
     }
 
     // Ensure default CMS hubs exist for this profile
@@ -228,29 +240,60 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
         ("cc55cc55-0001-4000-8000-000000000005", "Store", "store", "Store list", "cat_5"),
     ];
 
-    if items.is_empty() {
-        for (id, title, slug, desc, cat_id) in cms_pages {
-            let _ = conn.execute(
-                "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                crate::turso_params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
-            ).await;
-        }
+    let missing_hubs: Vec<_> = cms_pages
+        .into_iter()
+        .filter(|(_, _, slug, _, _)| !seen_slugs.contains(&slug.to_ascii_lowercase()))
+        .collect();
 
+    if !missing_hubs.is_empty() {
+        let mut stmts: Vec<String> = Vec::with_capacity(missing_hubs.len() * 2);
+        for (id, title, slug, desc, cat_id) in missing_hubs {
+            let scoped_id = format!("{}_{}", id, escaped_profile);
+            stmts.push(format!(
+                "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES ('{}', '{}', '{}', '{}', '{}', '{}')",
+                id,
+                escaped_profile,
+                title.replace('\'', "''"),
+                slug,
+                desc.replace('\'', "''"),
+                cat_id
+            ));
+            stmts.push(format!(
+                "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) SELECT '{}', '{}', '{}', '{}', '{}', '{}' WHERE NOT EXISTS (SELECT 1 FROM cms WHERE profile_id = '{}' AND LOWER(slug) = LOWER('{}'))",
+                scoped_id,
+                escaped_profile,
+                title.replace('\'', "''"),
+                slug,
+                desc.replace('\'', "''"),
+                cat_id,
+                escaped_profile,
+                slug
+            ));
+        }
+        let stmt_refs: Vec<&str> = stmts.iter().map(String::as_str).collect();
+        let _ = conn.execute_statements(&stmt_refs).await;
+
+        items.clear();
+        seen_slugs.clear();
         let mut new_rows = conn
             .query(
                 "SELECT id, profile_id, slug, title, description, category_id,
                     nav_active, menu_active, footer_active, subscribe_form,
                     settings, sections, created_at, updated_at, COALESCE(is_active, 1) AS is_active
              FROM cms
-             WHERE profile_id = ?1
-             ORDER BY created_at ASC",
+             WHERE profile_id = ?1 OR profile_id IS NULL
+             ORDER BY CASE WHEN profile_id = ?1 THEN 0 ELSE 1 END, created_at ASC",
                 crate::turso_params![profile_id],
             )
             .await
             .map_err(|e| e.to_string())?;
 
         while let Some(row) = new_rows.next().await.map_err(|e| e.to_string())? {
-            items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
+            let cms = cms_from_row(&row).map_err(|e| e.to_string())?;
+            let slug_key = cms.slug.trim().to_ascii_lowercase();
+            if seen_slugs.insert(slug_key) {
+                items.push(cms);
+            }
         }
     }
 

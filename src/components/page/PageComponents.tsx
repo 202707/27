@@ -13,11 +13,12 @@ interface PageComponentsProps {
   visualPageContent: Signal<SectionBlock[]>;
   customComponents: Signal<Record<string, CustomComponentData>>;
   availableCustomComponents: Signal<any[]>;
+  pageShareBaseUrl?: string;
 }
 
 export const PageComponents = component$<PageComponentsProps>((props) => {
   const isPickerOpen = useSignal(false);
-  const { visualPageContent, customComponents, availableCustomComponents } = props;
+  const { visualPageContent, customComponents, availableCustomComponents, pageShareBaseUrl } = props;
 
   const openPicker$ = $(async () => {
     try {
@@ -91,6 +92,7 @@ export const PageComponents = component$<PageComponentsProps>((props) => {
             <PageSections
               content={visualPageContent.value}
               customComponents={customComponents.value}
+              pageShareBaseUrl={pageShareBaseUrl}
               onUpdate$={(newSections) => {
                 visualPageContent.value = [...newSections];
               }}

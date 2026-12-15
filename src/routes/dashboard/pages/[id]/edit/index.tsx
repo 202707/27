@@ -18,6 +18,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LuLaptop, LuTablet, LuSmartphone } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { clearAppDraft, getAppDraft, setAppDraft } from "~/lib/app-drafts";
+import { markSwrStale } from "~/lib/app-swr-cache";
 import { designSystem } from "~/lib/design-system";
 import { PageComponents } from "~/components/page/PageComponents";
 
@@ -237,6 +238,7 @@ export default component$(() => {
   const navActive = useSignal(false);
   const menuActive = useSignal(false);
   const footerActive = useSignal(false);
+  const shareDomainBase = useSignal("");
 
   const saveStatus = useSignal<"idle" | "saving" | "saved">("idle");
   const errorMsg = useSignal("");
@@ -412,6 +414,29 @@ export default component$(() => {
       } catch (e) {
         console.error("[PageEditor] failed to load custom components:", e);
       }
+
+      try {
+        const dep: any = await invoke("get_deployment_status").catch(() => null);
+        if (dep && dep.status && dep.status !== "not_deployed") {
+          const cleanDom = dep.custom_domain
+            ? String(dep.custom_domain).trim().replace(/^https?:\/\//, "").replace(/\/+$/, "")
+            : "";
+          if (cleanDom) {
+            shareDomainBase.value = `https://${cleanDom}`;
+          } else {
+            const profSlug = (appState.activeProfile?.slug || "").trim().replace(/^@+/, "");
+            if (profSlug) {
+              shareDomainBase.value = `https://${profSlug}.businesskit.io`;
+            } else if (dep.deploy_url) {
+              shareDomainBase.value = String(dep.deploy_url).trim().replace(/\/+$/, "");
+            }
+          }
+        } else {
+          shareDomainBase.value = "";
+        }
+      } catch {
+        shareDomainBase.value = "";
+      }
     } catch (err: any) {
       console.error("Failed to load page details:", err);
     } finally {
@@ -425,11 +450,82 @@ export default component$(() => {
     errorMsg.value = "";
 
     try {
+      // Flush any active or dirty inline contentEditable DOM edits synchronously before saving
+      let latestSections = visualPageContent.value;
+      if (typeof document !== "undefined") {
+        const activeEl = document.activeElement as HTMLElement | null;
+        const container = document.querySelector(".page-sections-container");
+        if (container && Array.isArray(latestSections)) {
+          const clonedSections = JSON.parse(JSON.stringify(latestSections)) as SectionBlock[];
+          let touched = false;
+          const sectionNodes = container.querySelectorAll("[data-section-index]");
+          sectionNodes.forEach((secNode) => {
+            const idx = parseInt(secNode.getAttribute("data-section-index") || "-1", 10);
+            if (isNaN(idx) || idx < 0 || !clonedSections[idx]) return;
+            const fields = secNode.querySelectorAll('[data-field][contenteditable="true"]');
+            fields.forEach((el) => {
+              const isFocused = el === activeEl || (activeEl ? el.contains(activeEl) : false);
+              const isDirty = el.getAttribute("data-bk-inline-dirty") === "1";
+              const elType = el.getAttribute("data-element-type");
+              if ((!isFocused && !isDirty) || elType === "image" || elType === "link") return;
+              const fieldName = el.getAttribute("data-field");
+              if (!fieldName) return;
+
+              const isHtmlField =
+                fieldName === "htmlContent" ||
+                fieldName === "richtext" ||
+                fieldName.toLowerCase().includes("html") ||
+                fieldName.toLowerCase().includes("richtext");
+              const hasBr = !!(el.innerHTML && el.innerHTML.includes("<br"));
+              let val = "";
+              if (isHtmlField) {
+                val = el.innerHTML || "";
+              } else if (hasBr) {
+                val = (el.innerHTML || "")
+                  .replace(/<!--[\s\S]*?-->/g, "")
+                  .replace(/<br\s*\/?[^>]*>/gi, "<br>")
+                  .replace(/<\/?(?:div|p)[^>]*>/gi, "<br>")
+                  .replace(/<(?!\/?br\b)[^>]*>/gi, "")
+                  .replace(/(?:<br\s*\/?>\s*)+/gi, "<br>")
+                  .replace(/^<br\s*\/?>|<br\s*\/?>$/gi, "")
+                  .trim();
+              } else {
+                val = (el.textContent || "").replace(/<!--[\s\S]*?-->/g, "").trim();
+              }
+
+              if (!clonedSections[idx].data || typeof clonedSections[idx].data !== "object") {
+                clonedSections[idx].data = {};
+              }
+              const parts = fieldName.split(".");
+              let cur: any = clonedSections[idx].data;
+              for (let i = 0; i < parts.length - 1; i++) {
+                const p = parts[i];
+                if (!cur[p]) cur[p] = isNaN(Number(parts[i + 1])) ? {} : [];
+                cur = cur[p];
+              }
+              const lastKey = parts[parts.length - 1];
+              if (cur[lastKey] !== val) {
+                cur[lastKey] = val;
+                touched = true;
+              }
+              el.removeAttribute("data-bk-inline-dirty");
+            });
+          });
+          if (touched) {
+            latestSections = clonedSections;
+            visualPageContent.value = clonedSections;
+          }
+        }
+        if (activeEl && activeEl.getAttribute("contenteditable") === "true" && typeof activeEl.blur === "function") {
+          activeEl.blur();
+        }
+      }
+
       const data: any = {
         title: titleValue.value.trim() || "Untitled Page",
         slug: slugValue.value.trim().toLowerCase() || "page",
         excerpt: excerptValue.value.trim() || null,
-        sections: JSON.stringify(visualPageContent.value),
+        sections: JSON.stringify(latestSections),
         nav_active: navActive.value,
         menu_active: menuActive.value,
         footer_active: footerActive.value,
@@ -474,6 +570,7 @@ export default component$(() => {
         sections: visualPageContent.value,
       });
       if (activeDraftKey.value) clearAppDraft(activeDraftKey.value);
+      markSwrStale(["pages", "content"], appState.activeProfileId.value);
       saveStatus.value = "saved";
       setTimeout(() => { saveStatus.value = "idle"; }, 2000);
     } catch (e: any) {
@@ -703,6 +800,13 @@ export default component$(() => {
                 visualPageContent={visualPageContent}
                 customComponents={customComponents}
                 availableCustomComponents={availableCustomComponents}
+                pageShareBaseUrl={(() => {
+                  if (!shareDomainBase.value) return "";
+                  const pSlug = (slugValue.value || "").trim().replace(/^\/+/, "");
+                  return pSlug && pSlug !== "home"
+                    ? `${shareDomainBase.value}/${pSlug}`
+                    : shareDomainBase.value;
+                })()}
               />
             </div>
 

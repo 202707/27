@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { AppContext } from "~/lib/app-context";
 import { safeInvoke } from "~/lib/ipc";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 import { AddDeals } from "~/components/crm/AddDeals";
 import { DealDetailSlideOver } from "~/components/crm/DealDetailSlideOver";
 import type { DealRow, ContactRow } from "~/lib/types";
@@ -175,15 +176,22 @@ const COLUMNS = [
   { id: "lost", label: "Lost" }
 ];
 
-const crmDealsSessionCache: { current: { profileId: string | null; deals: DealRow[]; contactsMap: Record<string, ContactRow> } | null } = { current: null };
+const CRM_DEALS_SWR_KEY = "crm:deals";
+
+interface CrmDealsSnapshot {
+  deals: DealRow[];
+  contactsMap: Record<string, ContactRow>;
+}
 
 export default component$(() => {
   useStylesScoped$(DEALS_STYLES);
   const ctx = useContext(AppContext);
-  
-  const deals = useSignal<DealRow[]>([]);
-  const contactsMap = useSignal<Record<string, ContactRow>>({});
-  const loading = useSignal(true);
+  const initPid = ctx.activeProfileId.value || null;
+  const cached = getSwrData<CrmDealsSnapshot>(CRM_DEALS_SWR_KEY, initPid);
+
+  const deals = useSignal<DealRow[]>(cached?.deals || []);
+  const contactsMap = useSignal<Record<string, ContactRow>>(cached?.contactsMap || {});
+  const loading = useSignal(!cached);
 
   const isAddOpen = useSignal(false);
   const draggedDealId = useSignal<string | null>(null);
@@ -194,8 +202,17 @@ export default component$(() => {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 0 }).format((cents || 0) / 100);
   };
 
-  const loadDeals$ = $(async () => {
+  const loadDeals$ = $(async (silent = false) => {
     const pid = ctx.activeProfileId.value || null;
+    const warm = getSwrData<CrmDealsSnapshot>(CRM_DEALS_SWR_KEY, pid);
+    if (warm) {
+      deals.value = warm.deals;
+      contactsMap.value = warm.contactsMap;
+      loading.value = false;
+    } else if (!silent) {
+      loading.value = true;
+    }
+    const endSync = silent || Boolean(warm) ? beginSwrSync(CRM_DEALS_SWR_KEY) : null;
     try {
       const [dealsData, contactsRaw] = await Promise.all([
         safeInvoke<DealRow[]>('list_deals', { contactId: null }, []),
@@ -205,24 +222,26 @@ export default component$(() => {
       const map: Record<string, ContactRow> = {};
       (contactsRaw || []).forEach(c => { map[c.id] = c; });
       contactsMap.value = map;
-      crmDealsSessionCache.current = { profileId: pid, deals: deals.value, contactsMap: contactsMap.value };
+      setSwrData<CrmDealsSnapshot>(CRM_DEALS_SWR_KEY, {
+        deals: deals.value,
+        contactsMap: contactsMap.value,
+      }, pid);
     } catch (err) {
       console.error("Failed to load deals:", err);
+    } finally {
+      loading.value = false;
+      endSync?.();
     }
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const pid = track(() => ctx.activeProfileId.value) || null;
-    if (crmDealsSessionCache.current && crmDealsSessionCache.current.profileId === pid) {
-      deals.value = crmDealsSessionCache.current.deals;
-      contactsMap.value = crmDealsSessionCache.current.contactsMap;
-      loading.value = false;
-    } else {
-      loading.value = true;
-    }
-    await loadDeals$();
-    loading.value = false;
+    const unsub = subscribeSwrInvalidate(["crm"], () => {
+      loadDeals$(true);
+    });
+    cleanup(unsub);
+    await loadDeals$(Boolean(getSwrData<CrmDealsSnapshot>(CRM_DEALS_SWR_KEY, pid)));
   });
 
   const handleDragStart$ = $((dealId: string) => {

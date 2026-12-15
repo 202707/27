@@ -113,10 +113,11 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 ## Content & CMS (`src-tauri/src/db/schema/content.rs`)
 
-**Tables:**
+**Tables (`content`, `cms`, `collections`, `categories`):**
 
-- `cms_tables` — Multi-hub content store supporting core publication types (**Blog**, **Newsletter** (`n`), **Docs**, **Guides**) and dynamic user-created custom CMS hubs. Articles store rich semantic HTML formatted for TipTap extensions (`info-card`, `steps-list`, `accordion-item`, `tech-kbd`, `<pre data-filename="..."><code>`).
-- `cms_analytics` — Content page view and engagement metrics
+- `content` — Unified multi-hub content items (`cms_id`, `collection_id`, `category_id`, `published`, `hidden`, `archived`) supporting **Blog**, **Newsletter (`n`)**, **Docs**, **Guides**, **Changelog**, **Use Cases**, **Solutions**, and dynamic user-created CMS hubs. Stores rich semantic HTML formatted for TipTap extensions (`info-card`, `steps-list`, `accordion-item`, `tech-kbd`, `<pre data-filename="..."><code>`).
+- `cms` & `categories` — Hub definitions & categories (including `cat_49`–`cat_54`: Membership, Subscription, AI Tools, Changelog, Use Cases, Solutions, backfilled in `0.0.29`).
+- `collections` & `cms_analytics` — Nested section collections and content engagement metrics.
 
 **Views & Triggers:**
 
@@ -130,7 +131,7 @@ This document maps each business domain to its underlying SQLite tables, views, 
 **Tables:**
 
 - `crm_contacts`, `crm_deals`, `crm_activities` (includes `source_thread_id` + index), `crm_notes`, `crm_tasks`
-- `crm_groups`, `crm_contact_groups`, `crm_templates`, `crm_config` (CRM agent settings & 14-day rejection cooldowns)
+- `crm_groups`, `crm_contact_groups`, `crm_templates`, `crm_config` (opt-in flags for CRM/Inbox/Social proactive AI & digests defaulting to `false`, 14-day rejection cooldowns, zero-column capture/proposal watermarks `crm.capture_watermark` / `inbox.xdom_watermark`, and `idx_crm_config_profile_key` interval leases)
 - `crm_proposals`, `crm_invoices`, `crm_imports`, `crm_analytics`
 
 ---
@@ -189,8 +190,8 @@ This document maps each business domain to its underlying SQLite tables, views, 
 - `agent_chat_messages` — Ordered conversation message history (`role`, `content`, `tool_calls_json`, timestamps)
 - `agent_commands` — Built-in and custom slash commands (`slash`, `prompt_template`, `domain_tags`, `cms_id`, `cms_slug`, `required_tools`, `is_builtin`)
 - `brand_foundation` — Brand identity, brand voice, working style, and strategic business goals per profile
-- `agents` — Agent & cloud automation definitions (`name`, `description`, `role`, `domain`, `mode` `'chat' | 'cli'`, `provider`, `model`, `system_prompt`, `user_prompt`, `allowed_tools`, `approval_mode`, `max_steps`, `handoff_targets`, optional hybrid `flow_steps`, `trigger_type`, `schedule_cron`, `schedule_tz` (explicit IANA zone), `trigger_config` (`webhook_token_hash`, `activated_at`, `allowlist`), `workflow_name`, `is_active` (`0` until human activation or auto-paused), `is_archived`, lifetime rollups `total_runs` / `total_tokens` / `total_cost`, `last_run_at`, `next_run_at`)
-- `agent_tasks` — Queued/scheduled/webhook/handoff runs, Cloudflare Workflow instances (`workflow_instance_id`, `wait_event_type`, `parent_task_id`, `idempotency_key` cron/slot dedupe lock), human-in-the-loop approval gates (`status`: `pending`, `running`, `completed`, `failed`, `awaiting_approval`, `approved`, `rejected`), per-run token/cost ledger (`provider_used`, `model_used`, `tokens_in`, `tokens_out`, `cost`), compact step JSON logs (`output`), credential-free `error` (`auto_paused:` prefix after 5 consecutive post-activation failures), and unified notification feed (`is_read`)
+- `agents` — Agent, App-only Bot (`is_bot = 1`), & Automation (`is_bot = 0`) definitions (`name`, `description`, `role`, `domain`, `mode` `'chat' | 'cli'`, `provider`, `model`, `system_prompt`, `user_prompt`, `allowed_tools`, `approval_mode`, `max_steps`, `handoff_targets`, optional hybrid `flow_steps`, `trigger_type`, `schedule_cron`, `schedule_tz` (explicit IANA zone), `trigger_config` (`webhook_token_hash`, `activated_at`, `allowlist`), `workflow_name`, `is_active` (`0` until human activation or auto-paused), `is_published` (`0` = App only, `1` = App + Cloud), `memory`, `is_archived`, lifetime rollups `total_runs` / `total_tokens` / `total_cost`, `last_run_at`, `next_run_at`)
+- `agent_tasks` — Queued/scheduled/webhook/handoff/local-delayed runs, Cloudflare Workflow instances (`workflow_instance_id`, `wait_event_type`, `parent_task_id`, `idempotency_key` cron/slot dedupe lock via `idx_agent_tasks_idem`), human-in-the-loop approval gates (`status`: `pending`, `delayed`, `running`, `completed`, `failed`, `awaiting_approval`, `approved`, `rejected`), per-run token/cost ledger (`provider_used`, `model_used`, `tokens_in`, `tokens_out`, `cost`), compact step JSON logs (`output`), credential-free `error` (`auto_paused:` prefix after 5 consecutive post-activation failures), and unified notification feed (`is_read`, auto-pruned for terminal rows older than 120 days)
 
 ---
 

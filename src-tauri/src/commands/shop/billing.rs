@@ -94,6 +94,7 @@ pub struct Invoice {
     pub is_modified: Option<bool>,
     pub modified_at: Option<i64>,
     pub modified_by: Option<String>,
+    pub media_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1131,6 +1132,7 @@ pub async fn shop_create_invoice(
         is_modified: Some(false),
         modified_at: None,
         modified_by: None,
+        media_id: None,
     };
 
     Ok(InvoiceWithLines {
@@ -1197,16 +1199,55 @@ pub async fn shop_delete_invoice(
     Ok(())
 }
 
-/// Get a single invoice with all its lines (includes unit_cost for profit, customer name, payment mode).
-#[tauri::command]
-pub async fn shop_get_invoice(
-    invoice_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<InvoiceWithLines, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
+fn row_to_invoice(row: &crate::db::turso::TursoRow) -> Invoice {
+    Invoice {
+        id: row.get(0).unwrap_or_default(),
+        profile_id: row.get(1).unwrap_or_default(),
+        user_id: row.get(2).ok(),
+        updated_by: row.get(3).ok(),
+        doc_number: row.get(4).unwrap_or_default(),
+        doc_date: row.get(5).unwrap_or(0),
+        status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
+        channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
+        service_mode: row.get(8).ok(),
+        subtotal: row.get(9).unwrap_or(0.0),
+        discount_amt: row.get(10).unwrap_or(0.0),
+        tax_amount: row.get(11).unwrap_or(0.0),
+        grand_total: row.get(12).unwrap_or(0.0),
+        amount_paid: row.get(13).unwrap_or(0.0),
+        amount_due: row.get(14).unwrap_or(0.0),
+        profit: row.get(15).unwrap_or(0.0),
+        notes: row.get(16).ok(),
+        created_at: row.get(17).unwrap_or(0),
+        updated_at: row.get(18).unwrap_or(0),
+        customer_name: row.get(19).ok(),
+        payment_mode: row.get(20).ok(),
+        customer_phone: row.get(21).ok(),
+        customer_email: row.get(22).ok(),
+        customer_gstin: row.get(23).ok(),
+        customer_pan: row.get(24).ok(),
+        customer_address: row.get(25).ok(),
+        customer_city: row.get(26).ok(),
+        customer_state: row.get(27).ok(),
+        customer_dl_no: row.get(28).ok(),
+        customer_gst_supply_type: row.get(29).ok(),
+        customer_country: row.get(30).ok(),
+        creator_name: row.get(31).ok(),
+        updater_name: row.get(32).ok(),
+        staff_id: row.get(33).ok(),
+        staff_name: row.get(34).ok(),
+        is_modified: row.get::<i64>(35).map(|v| v == 1).ok(),
+        modified_at: row.get::<i64>(36).ok(),
+        modified_by: row.get::<String>(37).ok(),
+        media_id: row.get::<String>(38).ok(),
+    }
+}
 
+pub(crate) async fn fetch_invoice_header_by_id(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    invoice_id: &str,
+) -> Result<Invoice, String> {
     let mut doc_rows = conn
         .query(
             "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
@@ -1227,62 +1268,84 @@ pub async fn shop_get_invoice(
          (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
          CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
          COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-         d.modified_by \
+         d.modified_by, \
+         COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          LEFT JOIN users uc ON uc.id = d.user_id \
          LEFT JOIN users uu ON uu.id = d.updated_by \
          LEFT JOIN users um ON um.id = d.modified_by \
          WHERE d.id = ? AND d.profile_id = ? AND d.doc_type IN ('invoice', 'sales_order', 'estimate', 'proforma', 'job_order')",
-            crate::turso_params![invoice_id.clone(), profile_id.clone()],
+            crate::turso_params![invoice_id.to_string(), profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
 
-    let invoice = if let Ok(Some(row)) = doc_rows.next().await {
-        Invoice {
-            id: row.get(0).unwrap_or_default(),
-            profile_id: row.get(1).unwrap_or_default(),
-            user_id: row.get(2).ok(),
-            updated_by: row.get(3).ok(),
-            doc_number: row.get(4).unwrap_or_default(),
-            doc_date: row.get(5).unwrap_or(0),
-            status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
-            channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
-            service_mode: row.get(8).ok(),
-            subtotal: row.get(9).unwrap_or(0.0),
-            discount_amt: row.get(10).unwrap_or(0.0),
-            tax_amount: row.get(11).unwrap_or(0.0),
-            grand_total: row.get(12).unwrap_or(0.0),
-            amount_paid: row.get(13).unwrap_or(0.0),
-            amount_due: row.get(14).unwrap_or(0.0),
-            profit: row.get(15).unwrap_or(0.0),
-            notes: row.get(16).ok(),
-            created_at: row.get(17).unwrap_or(0),
-            updated_at: row.get(18).unwrap_or(0),
-            customer_name: row.get(19).ok(),
-            payment_mode: row.get(20).ok(),
-            customer_phone: row.get(21).ok(),
-            customer_email: row.get(22).ok(),
-            customer_gstin: row.get(23).ok(),
-            customer_pan: row.get(24).ok(),
-            customer_address: row.get(25).ok(),
-            customer_city: row.get(26).ok(),
-            customer_state: row.get(27).ok(),
-            customer_dl_no: row.get(28).ok(),
-            customer_gst_supply_type: row.get(29).ok(),
-            customer_country: row.get(30).ok(),
-            creator_name: row.get(31).ok(),
-            updater_name: row.get(32).ok(),
-            staff_id: row.get(33).ok(),
-            staff_name: row.get(34).ok(),
-            is_modified: row.get::<i64>(35).map(|v| v == 1).ok(),
-            modified_at: row.get::<i64>(36).ok(),
-            modified_by: row.get::<String>(37).ok(),
-        }
+    if let Ok(Some(row)) = doc_rows.next().await {
+        Ok(row_to_invoice(&row))
     } else {
-        return Err(format!("Invoice not found"));
-    };
+        Err("Invoice not found".to_string())
+    }
+}
+
+pub(crate) async fn list_invoice_headers_for_profile(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    lim: i64,
+    off: i64,
+) -> Result<Vec<Invoice>, String> {
+    let mut rows = conn
+        .query(
+            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+         COALESCE(d.service_mode, 'dine_in') as service_mode, \
+         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+         d.profit, d.notes, d.created_at, d.updated_at, \
+         c.name as customer_name, \
+         (SELECT payment_mode FROM shop_document_payments \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+         c.state as customer_state, c.dl_no as customer_dl_no, \
+         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+         c.country as customer_country, \
+         COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
+         COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
+         d.staff_id, \
+         (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
+         CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
+         COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
+         d.modified_by, \
+         COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
+         FROM shop_documents d \
+         LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
+         LEFT JOIN users uc ON uc.id = d.user_id \
+         LEFT JOIN users uu ON uu.id = d.updated_by \
+         LEFT JOIN users um ON um.id = d.modified_by \
+         WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
+         ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
+            crate::turso_params![profile_id.to_string(), lim, off],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut invoices = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        invoices.push(row_to_invoice(&row));
+    }
+    Ok(invoices)
+}
+
+/// Get a single invoice with all its lines (includes unit_cost for profit, customer name, payment mode).
+#[tauri::command]
+pub async fn shop_get_invoice(
+    invoice_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InvoiceWithLines, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let invoice = fetch_invoice_header_by_id(&conn, &profile_id, &invoice_id).await?;
 
     let mut line_rows = conn
         .query(
@@ -1464,84 +1527,7 @@ pub async fn shop_list_invoices(
     let lim = limit.unwrap_or(30);
     let off = offset.unwrap_or(0);
 
-    let mut rows = conn
-        .query(
-            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
-         COALESCE(d.service_mode, 'dine_in') as service_mode, \
-         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
-         d.profit, d.notes, d.created_at, d.updated_at, \
-         c.name as customer_name, \
-         (SELECT payment_mode FROM shop_document_payments \
-          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
-         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
-         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
-         c.state as customer_state, c.dl_no as customer_dl_no, \
-         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
-         c.country as customer_country, \
-         COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
-         COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
-         d.staff_id, \
-         (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
-         CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
-         COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-         d.modified_by \
-         FROM shop_documents d \
-         LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
-         LEFT JOIN users uc ON uc.id = d.user_id \
-         LEFT JOIN users uu ON uu.id = d.updated_by \
-         LEFT JOIN users um ON um.id = d.modified_by \
-         WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
-         ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
-            crate::turso_params![profile_id, lim, off],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut invoices = Vec::new();
-    while let Ok(Some(row)) = rows.next().await {
-        invoices.push(Invoice {
-            id: row.get(0).unwrap_or_default(),
-            profile_id: row.get(1).unwrap_or_default(),
-            user_id: row.get(2).ok(),
-            updated_by: row.get(3).ok(),
-            doc_number: row.get(4).unwrap_or_default(),
-            doc_date: row.get(5).unwrap_or(0),
-            status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
-            channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
-            service_mode: row.get(8).ok(),
-            subtotal: row.get(9).unwrap_or(0.0),
-            discount_amt: row.get(10).unwrap_or(0.0),
-            tax_amount: row.get(11).unwrap_or(0.0),
-            grand_total: row.get(12).unwrap_or(0.0),
-            amount_paid: row.get(13).unwrap_or(0.0),
-            amount_due: row.get(14).unwrap_or(0.0),
-            profit: row.get(15).unwrap_or(0.0),
-            notes: row.get(16).ok(),
-            created_at: row.get(17).unwrap_or(0),
-            updated_at: row.get(18).unwrap_or(0),
-            customer_name: row.get(19).ok(),
-            payment_mode: row.get(20).ok(),
-            customer_phone: row.get(21).ok(),
-            customer_email: row.get(22).ok(),
-            customer_gstin: row.get(23).ok(),
-            customer_pan: row.get(24).ok(),
-            customer_address: row.get(25).ok(),
-            customer_city: row.get(26).ok(),
-            customer_state: row.get(27).ok(),
-            customer_dl_no: row.get(28).ok(),
-            customer_gst_supply_type: row.get(29).ok(),
-            customer_country: row.get(30).ok(),
-            creator_name: row.get(31).ok(),
-            updater_name: row.get(32).ok(),
-            staff_id: row.get(33).ok(),
-            staff_name: row.get(34).ok(),
-            is_modified: row.get::<i64>(35).map(|v| v == 1).ok(),
-            modified_at: row.get::<i64>(36).ok(),
-            modified_by: row.get::<String>(37).ok(),
-        });
-    }
-
-    Ok(invoices)
+    list_invoice_headers_for_profile(&conn, &profile_id, lim, off).await
 }
 
 /// Update an existing draft, confirmed, or paid invoice.
@@ -2552,7 +2538,8 @@ pub async fn shop_update_invoice(
          (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
          CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
          COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-         d.modified_by \
+         d.modified_by, \
+         COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          LEFT JOIN users uc ON uc.id = d.user_id \
@@ -2604,6 +2591,7 @@ pub async fn shop_update_invoice(
             is_modified: row.get::<i64>(35).map(|v| v == 1).ok(),
             modified_at: row.get::<i64>(36).ok(),
             modified_by: row.get::<String>(37).ok(),
+            media_id: row.get::<String>(38).ok(),
         }
     } else {
         return Err("Invoice not found after update".to_string());
@@ -2826,7 +2814,8 @@ pub async fn shop_list_sales_orders(
                  (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
                  CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
                  COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-                 d.modified_by \
+                 d.modified_by, \
+                 COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
                  FROM shop_documents d \
                  LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
                  LEFT JOIN users uc ON uc.id = d.user_id \
@@ -2859,7 +2848,8 @@ pub async fn shop_list_sales_orders(
                  (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
                  CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
                  COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-                 d.modified_by \
+                 d.modified_by, \
+                 COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
                  FROM shop_documents d \
                  LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
                  LEFT JOIN users uc ON uc.id = d.user_id \
@@ -2915,6 +2905,7 @@ pub async fn shop_list_sales_orders(
             is_modified: row.get::<i64>(35).map(|v| v == 1).ok(),
             modified_at: row.get::<i64>(36).ok(),
             modified_by: row.get::<String>(37).ok(),
+            media_id: row.get::<String>(38).ok(),
         });
     }
 
@@ -3209,6 +3200,73 @@ pub async fn shop_get_item_rate_history(
         customer_history,
         history,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::commands::agents::tools::shop::shop_create_new_bill;
+    use crate::commands::agents::tools::ToolCtx;
+    use crate::db::provision::provision_core_schema_on_conn;
+    use crate::db::user::UserDb;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn test_e2e_create_new_bill_roundtrips_customer_and_media_in_billing_queries() {
+        let srv = start_sqlite_pipeline_server();
+        let url = format!("http://127.0.0.1:{}", srv.port);
+        let user_db = UserDb::connect(&url, "test").await.unwrap();
+        let conn = user_db.conn().unwrap();
+
+        provision_core_schema_on_conn(&conn).await.unwrap();
+        crate::db::schema::provision_all(&conn).await.unwrap();
+
+        let ctx = ToolCtx {
+            user_db: &conn,
+            profile_id: "p_billing_e2e".to_string(),
+            agent_user_id: "agent".to_string(),
+            agent_name: "Shop Agent".to_string(),
+            media_attachment_id: Some("media-1797328860665997".to_string()),
+            media_attachment_url: Some("https://cdn.example.com/megha-bill.jpg".to_string()),
+        };
+
+        let created = shop_create_new_bill(
+            json!({
+                "customer_name": "M/S MEGHA ENTERPRISES UDAY PALACE",
+                "payment_status": "paid",
+                "payment_method": "cash",
+                "line_items": [
+                    { "item": "BETADINE OINT 20GM", "qty": 300, "price": 89.5 },
+                    { "item": "Tellzy 40 Tab", "qty": 90, "price": 83.93 }
+                ]
+            }),
+            &ctx,
+        )
+        .await
+        .expect("shop_create_new_bill succeeds");
+
+        let doc_id = created["document_id"].as_str().unwrap();
+
+        // 1. Verify shop_get_invoice query returns joined customer_name and media_id
+        let fetched = fetch_invoice_header_by_id(&conn, "p_billing_e2e", doc_id)
+            .await
+            .expect("fetch_invoice_header_by_id succeeds");
+        assert_eq!(fetched.doc_number, "INV-0001");
+        assert_eq!(fetched.customer_name.as_deref(), Some("M/S MEGHA ENTERPRISES UDAY PALACE"));
+        assert_eq!(fetched.media_id.as_deref(), Some("media-1797328860665997"));
+        assert_eq!(fetched.payment_mode.as_deref(), Some("cash"));
+        assert!((fetched.grand_total - 34403.7).abs() < 0.01);
+
+        // 2. Verify shop_list_invoices query returns the same customer_name and media_id
+        let listed = list_invoice_headers_for_profile(&conn, "p_billing_e2e", 30, 0)
+            .await
+            .expect("list_invoice_headers_for_profile succeeds");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, doc_id);
+        assert_eq!(listed[0].customer_name.as_deref(), Some("M/S MEGHA ENTERPRISES UDAY PALACE"));
+        assert_eq!(listed[0].media_id.as_deref(), Some("media-1797328860665997"));
+    }
 }
 
 

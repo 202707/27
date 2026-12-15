@@ -19,6 +19,7 @@ import {
   listFormsIPC,
 } from "~/lib/ipc";
 import type { FormRow } from "~/lib/types";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 
 export interface FormsState {
   forms: FormRow[];
@@ -29,35 +30,46 @@ export interface FormsState {
 
 export const FormsContext = createContextId<FormsState>("forms_context");
 
+const FORMS_SWR_KEY = "forms:layout";
+
 export default component$(() => {
+  const cached = getSwrData<FormRow[]>(FORMS_SWR_KEY);
   const state = useStore<FormsState>({
-    forms: [],
-    loading: true,
+    forms: cached || [],
+    loading: !cached,
     error: "",
     refresh: $(async () => {}),
   });
 
-  const fetchData = $(async () => {
-    state.loading = true;
+  const fetchData = $(async (silent = false) => {
+    const hasWarm = state.forms.length > 0 || Boolean(getSwrData<FormRow[]>(FORMS_SWR_KEY));
+    if (!silent && !hasWarm) state.loading = true;
     state.error = "";
+    const endSync = silent || hasWarm ? beginSwrSync(FORMS_SWR_KEY) : null;
     try {
       const formsRes = await listFormsIPC();
       state.forms = formsRes || [];
+      setSwrData<FormRow[]>(FORMS_SWR_KEY, state.forms);
     } catch (e: any) {
       console.error("Failed to load forms data:", e);
       state.error = e.message || "An error occurred";
     } finally {
       state.loading = false;
+      endSync?.();
     }
   });
 
-  state.refresh = fetchData;
+  state.refresh = $(async () => { await fetchData(false); });
 
   useContextProvider(FormsContext, state);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await fetchData();
+  useVisibleTask$(async ({ cleanup }) => {
+    const unsub = subscribeSwrInvalidate(["forms"], () => {
+      fetchData(true);
+    });
+    cleanup(unsub);
+    await fetchData(Boolean(getSwrData<FormRow[]>(FORMS_SWR_KEY)));
   });
 
   return (

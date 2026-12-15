@@ -14,6 +14,7 @@ import {
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { setGlobalCurrency } from "~/lib/fin-format";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 
 export interface TaxCtxState {
   config: any | null;
@@ -30,21 +31,35 @@ export interface TaxCtxState {
 
 export const TaxCtx = createContextId<TaxCtxState>("tax-ctx");
 
+const TAX_SWR_KEY = "tax:layout";
+
+interface TaxSwrSnapshot {
+  config: any | null;
+  rates: any[];
+  invoices: any[];
+  einvoices: Record<string, any>;
+  ewayBills: any[];
+  tdsEntries: any[];
+}
+
 export default component$(() => {
+  const cached = getSwrData<TaxSwrSnapshot>(TAX_SWR_KEY);
   const store = useStore<TaxCtxState>({
-    config: null,
-    rates: [],
-    invoices: [],
-    einvoices: {},
-    ewayBills: [],
-    tdsEntries: [],
-    loading: true,
+    config: cached?.config ?? null,
+    rates: cached?.rates || [],
+    invoices: cached?.invoices || [],
+    einvoices: cached?.einvoices || {},
+    ewayBills: cached?.ewayBills || [],
+    tdsEntries: cached?.tdsEntries || [],
+    loading: !cached,
     error: null,
     loadData: $(async () => {}),
     refresh: $(async () => {}),
   });
 
-  const fetchData = $(async () => {
+  const fetchData = $(async (silent = false) => {
+    const hasWarm = !store.loading || store.rates.length > 0 || store.invoices.length > 0;
+    const endSync = silent || hasWarm ? beginSwrSync(TAX_SWR_KEY) : null;
     try {
       const [config, rates, invs, eway, tds, einvList] = await Promise.all([
         invoke("fin_get_tax_config").catch(() => null),
@@ -78,30 +93,45 @@ export default component$(() => {
         setGlobalCurrency(store.config.currency);
       }
 
+      setSwrData<TaxSwrSnapshot>(TAX_SWR_KEY, {
+        config: store.config,
+        rates: store.rates,
+        invoices: store.invoices,
+        einvoices: store.einvoices,
+        ewayBills: store.ewayBills,
+        tdsEntries: store.tdsEntries,
+      });
+
       store.loading = false;
     } catch (e: any) {
       console.error("[TaxContext] load failed:", e);
       store.error = e?.message ?? "Failed to load tax data";
       store.loading = false;
+    } finally {
+      endSync?.();
     }
   });
 
   const refreshData = $(async () => {
     try {
-      await fetchData();
+      await fetchData(true);
     } catch (e: any) {
       console.error("[TaxContext] sync failed:", e);
     }
   });
 
-  store.loadData = fetchData;
+  store.loadData = $(async () => { await fetchData(false); });
   store.refresh = refreshData;
 
   useContextProvider(TaxCtx, store);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await fetchData();
+  useVisibleTask$(async ({ cleanup }) => {
+    const unsub = subscribeSwrInvalidate(["tax", "accounts", "shop"], () => {
+      fetchData(true);
+    });
+    cleanup(unsub);
+    await fetchData(Boolean(getSwrData<TaxSwrSnapshot>(TAX_SWR_KEY)));
   });
 
   return (

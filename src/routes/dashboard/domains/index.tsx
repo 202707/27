@@ -43,74 +43,90 @@ import {
   domainsOpenUrl,
 } from "~/lib/ipc";
 import type { DomainItem } from "~/lib/types";
+import {
+  beginSwrSync,
+  getSwrData,
+  getTabUiState,
+  setSwrData,
+  setTabUiState,
+  subscribeSwrInvalidate,
+} from "~/lib/app-swr-cache";
 import { DomainModal } from "~/components/domains/DomainModal";
 import { DomainsAnalytics } from "~/components/domains/DomainsAnalytics";
 import styles from "./domains.css?inline";
 
-// ── In-Memory Module Session Cache ─────────────────────────────────────────────
-const domainsSessionCache: {
-  current: {
-    profileId: string;
-    domains: DomainItem[];
-    timestamp: number;
-  } | null;
-} = { current: null };
+const DOMAINS_SWR_KEY = "domains:list";
+const DOMAINS_UI_KEY = "domains:ui";
 
 export default component$(() => {
   useStylesScoped$(styles);
   const appCtx = useAppContext();
+  const initPid = appCtx.activeProfileId.value;
+  const cached = initPid ? getSwrData<DomainItem[]>(DOMAINS_SWR_KEY, initPid) : getSwrData<DomainItem[]>(DOMAINS_SWR_KEY);
+  const savedUi = getTabUiState<{
+    searchQuery: string;
+    statusFilter: "all" | "expiring" | "expired" | "cloudflare" | "manual";
+  }>(DOMAINS_UI_KEY, initPid);
 
   // ── Data State ───────────────────────────────────────────────────────────────
-  const domains = useSignal<DomainItem[]>([]);
-  const loading = useSignal(true);
+  const domains = useSignal<DomainItem[]>(cached || []);
+  const loading = useSignal(!cached);
   const isSyncing = useSignal(false);
   const refreshingIds = useSignal<Record<string, boolean>>({});
   const syncBanner = useSignal<string | null>(null);
 
   // ── Filter & Search State (My Domains) ───────────────────────────────────────
-  const searchQuery = useSignal("");
-  const statusFilter = useSignal<"all" | "expiring" | "expired" | "cloudflare" | "manual">("all");
+  const searchQuery = useSignal(savedUi.searchQuery || "");
+  const statusFilter = useSignal<"all" | "expiring" | "expired" | "cloudflare" | "manual">(savedUi.statusFilter || "all");
 
   // ── Modal State ──────────────────────────────────────────────────────────────
   const domainModalOpen = useSignal(false);
   const editingDomain = useSignal<DomainItem | null>(null);
 
-  // ── Load Domains with In-Memory Cache ────────────────────────────────────────
+  // ── Load Domains with Profile-Scoped SWR Cache ───────────────────────────────
   const loadDomains$ = $(async (force = false, showSpinner = true) => {
     const profileId = appCtx.activeProfileId.value;
     if (!profileId) return;
 
-    if (!force && domainsSessionCache.current && domainsSessionCache.current.profileId === profileId) {
-      domains.value = domainsSessionCache.current.domains;
+    const warm = getSwrData<DomainItem[]>(DOMAINS_SWR_KEY, profileId);
+    if (!force && warm) {
+      domains.value = warm;
       loading.value = false;
-      return;
-    }
-
-    if (showSpinner || domains.value.length === 0) {
+    } else if (showSpinner && domains.value.length === 0) {
       loading.value = true;
     }
+
+    const endSync = warm || !showSpinner ? beginSwrSync(DOMAINS_SWR_KEY) : null;
     try {
       const list = await domainsList();
       domains.value = list;
-      domainsSessionCache.current = {
-        profileId,
-        domains: list,
-        timestamp: Date.now(),
-      };
+      setSwrData<DomainItem[]>(DOMAINS_SWR_KEY, list, profileId);
     } catch (e) {
       console.error("[domains] load failed:", e);
     } finally {
       loading.value = false;
+      endSync?.();
     }
   });
 
   // ── Lifecycle: Visible Task ──────────────────────────────────────────────────
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const profileId = track(() => appCtx.activeProfileId.value);
     if (!profileId) return;
 
-    await loadDomains$(false);
+    const unsub = subscribeSwrInvalidate(["domains"], () => {
+      loadDomains$(true, false);
+    });
+    cleanup(() => {
+      unsub();
+      setTabUiState(DOMAINS_UI_KEY, {
+        searchQuery: searchQuery.value,
+        statusFilter: statusFilter.value,
+      }, profileId);
+    });
+
+    await loadDomains$(false, !getSwrData<DomainItem[]>(DOMAINS_SWR_KEY, profileId));
 
     // Auto-sync check: if any domain is from Cloudflare or never synced in 6 hours
     const nowSec = Math.floor(Date.now() / 1000);
@@ -191,8 +207,8 @@ export default component$(() => {
         autoRenew: nextVal,
       });
       domains.value = domains.value.map((d) => (d.id === domain.id ? updated : d));
-      if (domainsSessionCache.current) {
-        domainsSessionCache.current.domains = domains.value;
+      if (appCtx.activeProfileId.value) {
+        setSwrData<DomainItem[]>(DOMAINS_SWR_KEY, domains.value, appCtx.activeProfileId.value);
       }
       triggerHaptic("selection");
     } catch (err) {
@@ -208,8 +224,8 @@ export default component$(() => {
     try {
       await domainsDelete(id);
       domains.value = domains.value.filter((d) => d.id !== id);
-      if (domainsSessionCache.current) {
-        domainsSessionCache.current.domains = domains.value;
+      if (appCtx.activeProfileId.value) {
+        setSwrData<DomainItem[]>(DOMAINS_SWR_KEY, domains.value, appCtx.activeProfileId.value);
       }
       triggerHaptic("medium");
     } catch (err) {

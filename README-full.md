@@ -20,7 +20,7 @@ Detailed architectural specifications, developer context, domain schema mappings
 Hybrid desktop/mobile app with a "Bring Your Own Database" (BYODB) model via Turso. Two main parts:
 
 1. **Frontend (`src/`)** — Qwik SSG (Static Site Generation). No server features. All data via IPC.
-2. **Backend (`src-tauri/`)** — Rust handles local state, Turso connections, auth loopback, keychain.
+2. **Backend (`src-tauri/`)** — Rust handles local state, Turso connections, auth loopback, encrypted `.dat` cache, local automations/catch-up, and MCP stdio.
 
 ### Database Architecture
 
@@ -59,7 +59,7 @@ Works identically on macOS, iOS, Android, and Windows. See `ios-centraldb-flow.m
 ### Profile Switch & Authorization Flow
 
 ```
-switchProject(profileId) / connect_from_keychain()
+switchProject(profileId) / encrypted .dat cache restore
   └── verify_profile_access() [Step 0 Authorization Gate]
         ├── Direct Profile Owner? (profile.user_id == current_user_id) → ALLOW
         ├── Org Owner? (org.owner_user_id == current_user_id)          → ALLOW
@@ -101,7 +101,7 @@ UserDB credentials (URL + token) use an in-memory runtime model with secure encr
 
 4. **Security Hardening**:
    - **No Fallback Encryption Keys**: `ENCRYPTION_SECRET` is validated at compile time (`build.rs`). Release builds fail immediately if unset.
-   - **Content Security Policy (CSP)**: Strict script, style, and connect policies configured in `tauri.conf.json`.
+   - **Content Security Policy (CSP)**: `tauri.conf.json` keeps `"csp": null` so Qwik dynamic `import()` chunks hydrate inside WKWebView (never add a strict CSP; see Build Gotchas below).
    - **Scoped Asset Protocol**: `assetProtocol.scope` restricted to secure app data folders.
    - **Cloudflare Deployment**: Environment tokens (`TURSO_TOKEN`, `ENCRYPTION_SECRET`) deployed as `secret_text`.
    - **Resilient Transport**: `TursoConn` includes exponential backoff with randomized jitter for HTTP 429, 502, and 503 responses.
@@ -122,8 +122,15 @@ BusinessKit supports opening multiple concurrent workspace windows simultaneousl
 - **Design Parity**: 1:1 visual match with `businesskit-web`. Use `src/lib/design-system.ts`.
 - **Spacing**: All pages = `2rem` padding, `3rem` top/left margin. Nothing else.
 - **Explain Header**: All files must have a 5–20 line comment banner explaining purpose and flow on top.
-- **No src/lib/ services**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`). Zero DB logic, zero business logic. All business logic lives in `src-tauri/src/`.
-- **Schema lives in src-tauri/src/db/schema/ only**: Split by domain (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `core`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`). Each domain file defines a `provision()` fn. `mod.rs` `run_all()` calls them in order. Never add schema anywhere in `src/`.
+- **No `src/lib/` services**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`, `app-themes.ts`, `send-warning.ts`). Zero DB logic, zero business logic. All business logic lives in `src-tauri/src/`.
+- **Schema lives in `src-tauri/src/db/schema/` only**: Split by domain (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `products`, `links`, `pages`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `artifacts`, `inbox`, `domains`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`, `review`, `chat-agent`, plus triggers). Each domain file defines `provision()`; `mod.rs` `run_all()` calls them in order. Never add schema anywhere in `src/`.
+- **Independent `SCHEMA_VERSION`**: `SCHEMA_VERSION` in `src-tauri/src/db/schema_version.rs` (currently `"0.0.29"`) is decoupled from `Cargo.toml` — bump it only when adding a new `VersionMigrations` bucket.
+
+### AI Agents, Automations & Opt-In Background Architecture
+
+- **1:1 MCP Toolbelt Parity (`tools/` ⇄ `businesskit-agent` ⇄ `businesskit-web/src/automation/`)**: Rust registers **126** shared tools across **11** domains (`businesskit-agent/tools.json` holds **128** total including `2` CLI-only profile helpers `profile_list` / `profile_switch`), verified via `test_registry_parity_with_agent_tools_json` and `npm run tools:json`.
+- **Cloud Workflows + Desktop Local Runner (`local_runner.rs`, `bots.rs`)**: Workflows run on Cloudflare Workers (`is_published = 1`) or locally (`is_published = 0`, `bots.rs`, and App-only Starter Templates #9–#13 using `inbox.primary_brief`, `inbox.daily_digest`, `inbox.run_triage`, `crm.run_proactive`, `social.run_triage`). App-only actions are greyed out/blocked from Cloud publish and test runs (`flow_steps_require_local_only`).
+- **Deterministic Plumbing vs. Opt-In Proactive AI**: Background mailbox sync (`3600s` default), private R2 attachment filing, Rules v2, snooze wakeups, scheduled/approved sends & Composio posts, crash recovery, 120-day `agent_tasks` pruning, boot/foreground catch-up (`window.rs`), and opt-in desktop tray persistence (`tray-icon`, `keep_running_in_background.txt`) handle reliable execution, while unsolicited proactive AI/digests/nudges/proposals default to `false` in `crm_config` and Primary-only email filters protect CRM capture and Primary Brief.
 
 ## Build vs Dev — Known Gotchas (Read Before Touching CSS or tauri.conf.json)
 
@@ -209,10 +216,10 @@ Mac App Store · iOS · Android · Windows
 >
 > Do NOT use `"shell:all"` — App Store review will reject it.
 
-- Same Rust codebase builds for all targets — no platform-specific DB code
+- Same Rust codebase builds for all targets — no platform-specific DB code (`pty` and desktop `tray-icon` are gated behind desktop `cfg`)
 - `TursoConn` (reqwest + bundled CAs) works on all platforms without system CA access
-- Keychain: Data Protection Keychain on macOS/iOS (Team ID-locked, silent after notarization)
-- Credential file fallback covers Android and any sandboxed context
+- In-memory RAM cache (`state.user_db`, `ready_profiles`) + AES-256-GCM `.dat` fallback cover macOS, Windows, iOS, and Android without OS Keychain popup locks
+- Opt-in desktop background tray (`keep_running_in_background.txt`, default `false`) preserves background catches without default tray lock-in
 - No `window.location.reload()` anywhere — breaks mobile Tauri builds
 - No hardcoded localhost — Tauri custom protocol handles asset loading on all platforms
 
@@ -239,7 +246,7 @@ When porting any component or route from the web app (`businesskit-web`):
 - `businesskit-web` `ThinSidebar.tsx` = Tauri app `src/components/app/AppSidebar.tsx`
 - `businesskit-web` `DashboardBar.tsx` = Tauri app `src/components/app/AppTopbar.tsx`
 - Use Global CSS — do not add random padding/margin on pages
-- Never touch code in `businesskit-web/` (copy, do not move)
+- Keep `businesskit-web/` UI routes consistent (do not edit shared site UI files; Worker exceptions live in `businesskit-web/src/automation/` plus public edge-cached `docs`/`guides`/`changelog`/`.md`/`llms`/`sitemap`/`robots` endpoints in `src/routes/(public)/` and `src/routes/plugin.ts`)
 - Use [`design-system.ts`](file:///Users/2.o/businesskit/src/lib/design-system.ts)
 - Always add schema migrations in `src-tauri/src/db/schema_version.rs` (run once on app start)
 - Multi-platform mind-set: changes must compile and work cleanly on iOS, macOS, Windows, and Android.

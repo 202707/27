@@ -3,6 +3,9 @@
 /lib
 /lib-types
 /server
+/images
+/transcripts
+
 
 # Development
 node_modules

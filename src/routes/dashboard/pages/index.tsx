@@ -5,6 +5,7 @@ import { useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuHighlighter, LuSettings } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
 import { PageModal } from "~/components/page/PageModal";
@@ -12,32 +13,52 @@ import type { PageRecord } from "~/lib/types";
 
 const { spacing, borderRadius, typography } = designSystem;
 
+const PAGES_SWR_KEY = "pages:list";
+
 export default component$(() => {
   const nav = useNavigate();
   const appState = useAppContext();
-  const pagesData = useSignal<PageRecord[]>([]);
-  const loading = useSignal(true);
+  const initPid = appState.activeProfileId.value;
+  const cached = initPid ? getSwrData<PageRecord[]>(PAGES_SWR_KEY, initPid) : getSwrData<PageRecord[]>(PAGES_SWR_KEY);
+  const pagesData = useSignal<PageRecord[]>(cached || []);
+  const loading = useSignal(!cached);
 
   const isModalOpen = useSignal(false);
   const editingPage = useSignal<PageRecord | null>(null);
 
-  const fetchPages = $(async () => {
-    loading.value = true;
+  const fetchPages = $(async (silent = false) => {
+    const pid = appState.activeProfileId.value;
+    const warm = pid ? getSwrData<PageRecord[]>(PAGES_SWR_KEY, pid) : getSwrData<PageRecord[]>(PAGES_SWR_KEY);
+    if (warm && loading.value) {
+      pagesData.value = warm;
+      loading.value = false;
+    } else if (!silent && !warm && pagesData.value.length === 0) {
+      loading.value = true;
+    }
+    const endSync = silent || Boolean(warm) ? beginSwrSync(PAGES_SWR_KEY) : null;
     try {
       const res = await invoke("get_pages_by_profile");
       pagesData.value = res as PageRecord[];
+      if (pid) {
+        setSwrData<PageRecord[]>(PAGES_SWR_KEY, pagesData.value, pid);
+      }
     } catch (e) {
       console.error("Failed to fetch pages", e);
     } finally {
       loading.value = false;
+      endSync?.();
     }
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    track(() => appState.activeProfileId);
-    if (appState.activeProfileId) {
-      fetchPages();
+  useVisibleTask$(({ track, cleanup }) => {
+    const pid = track(() => appState.activeProfileId.value);
+    const unsub = subscribeSwrInvalidate(["pages", "content"], () => {
+      fetchPages(true);
+    });
+    cleanup(unsub);
+    if (pid) {
+      fetchPages(Boolean(getSwrData<PageRecord[]>(PAGES_SWR_KEY, pid)));
     }
   });
 

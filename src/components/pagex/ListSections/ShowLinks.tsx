@@ -3,7 +3,7 @@ import { CategorySections } from "~/components/public/CategorySections";
 import type { HomeCategorySection } from "~/lib/types";
 import { getProfile, getLinks } from "~/lib/ipc";
 
-export interface ShowLinksCentredProps {
+export interface ShowLinksProps {
   data: any;
   order: number;
   categorySections?: HomeCategorySection[];
@@ -12,7 +12,7 @@ export interface ShowLinksCentredProps {
   onUpdate$?: any;
 }
 
-export const ShowLinksCentredSchema = [
+export const ShowLinksSchema = [
   { name: "title", label: "Section Main Title", type: "text" },
   { name: "titleColor", label: "Title Color", type: "text" },
   { name: "description", label: "Section Main Description", type: "textarea" },
@@ -21,14 +21,14 @@ export const ShowLinksCentredSchema = [
   { name: "bgColor", label: "Section Background Color", type: "text" },
 ];
 
-export const ShowLinksCentredDefaultData = {
+export const ShowLinksDefaultData = {
   title: "Resources & Links",
   description: "Browse our active links and categories.",
   visibleCategories: {},
   bgColor: "transparent",
 };
 
-export const ShowLinksCentred = component$<ShowLinksCentredProps>(({ data, order, categorySections = [], editable = false }) => {
+export const ShowLinks = component$<ShowLinksProps>(({ data, order, categorySections = [], editable = false }) => {
   const dataObj = typeof data === "object" && data !== null ? data : {};
   const bgColor = dataObj.bgColor || "transparent";
   const titleColor = dataObj.titleColor || "var(--text-primary)";
@@ -88,41 +88,67 @@ export const ShowLinksCentred = component$<ShowLinksCentredProps>(({ data, order
   // Filter to only toggled-ON categories
   const filteredSections = hasToggles
     ? sourceSections
-      .filter((s) => {
-        const slug = s.category?.slug || s.category?.id;
-        return slug ? visMap[slug]?.visible === true : false;
-      })
-      .map((s) => {
-        const slug = s.category?.slug || s.category?.id;
-        const cfg = visMap[slug || ""];
-        if (cfg) return { ...s, heading: cfg.title ?? s.heading, description: cfg.description ?? s.description };
-        return s;
-      })
+        .filter((s) => {
+          const slug = s.category?.slug || s.category?.id;
+          return slug ? visMap[slug]?.visible === true : false;
+        })
+        .map((s) => {
+          const slug = s.category?.slug || s.category?.id;
+          const cfg = visMap[slug || ""];
+          if (cfg) return { ...s, heading: cfg.title ?? s.heading, description: cfg.description ?? s.description };
+          return s;
+        })
     : [];
 
   return (
-    <section class="pagex-show-links-centred-section" style={`display:flex;justify-content:center;width:100%;margin:0 auto;padding:4rem 1.5rem;box-sizing:border-box;background:${bgColor};order:${order};`}>
+    <section class="pagex-show-links-section" style={`display:flex;justify-content:center;width:100%;max-width:100%;min-width:0;margin:0 auto;padding:4rem 1.5rem;box-sizing:border-box;background:${bgColor};order:${order};`}>
       <style>{`
+        @media (max-width: 1024px) {
+          .pagex-show-links-section {
+            padding: 3rem 1.5rem !important;
+          }
+          .pagex-show-links-title {
+            font-size: 2rem !important;
+          }
+        }
         @media (max-width: 768px) {
-          .pagex-show-links-centred-section {
+          .pagex-show-links-section {
             padding: 2.5rem 1rem !important;
           }
-          .pagex-show-links-centred-title {
+          .pagex-show-links-title {
             font-size: 1.75rem !important;
           }
         }
+        [data-device-mode="tablet"] .pagex-show-links-section {
+          padding: 3rem 1.5rem !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          min-width: 0 !important;
+        }
+        [data-device-mode="tablet"] .pagex-show-links-title {
+          font-size: 2rem !important;
+        }
+        [data-device-mode="mobile"] .pagex-show-links-section {
+          padding: 2.25rem 1rem !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          min-width: 0 !important;
+        }
+        [data-device-mode="mobile"] .pagex-show-links-title {
+          font-size: 1.65rem !important;
+        }
       `}</style>
-      <div style="width:100%;max-width:1200px;display:flex;flex-direction:column;gap:2rem;">
+      <div style="width:100%;max-width:1200px;min-width:0;box-sizing:border-box;display:flex;flex-direction:column;gap:2rem;">
 
-        {/* Title & Description - Centred */}
+        {/* Title & Description */}
         {(dataObj.title || dataObj.description) && (
-          <div style="display:flex;flex-direction:column;gap:0.5rem;align-items:center;text-align:center;width:100%;">
+          <div style="display:flex;flex-direction:column;gap:0.5rem;align-items:flex-start;text-align:left;width:100%;min-width:0;">
             {dataObj.title && (
               <h2
-                class="pagex-show-links-centred-title"
+                class="pagex-show-links-title"
                 data-field="title"
                 contentEditable={editable ? "true" : undefined}
-                style={`margin:0;font-size:2.25rem;font-weight:700;color:${titleColor};line-height:1.2;text-align:center;cursor:${editable ? "text" : "default"}`}
+                style={`margin:0;font-size:2.25rem;font-weight:700;color:${titleColor};line-height:1.2;text-align:left;cursor:${editable ? "text" : "default"}`}
               >
                 {dataObj.title}
               </h2>
@@ -131,7 +157,7 @@ export const ShowLinksCentred = component$<ShowLinksCentredProps>(({ data, order
               <p
                 data-field="description"
                 contentEditable={editable ? "true" : undefined}
-                style={`margin:0;font-size:1rem;color:${descriptionColor};line-height:1.6;text-align:center;cursor:${editable ? "text" : "default"}`}
+                style={`margin:0;font-size:1rem;color:${descriptionColor};line-height:1.6;text-align:left;cursor:${editable ? "text" : "default"}`}
               >
                 {dataObj.description}
               </p>
@@ -139,10 +165,10 @@ export const ShowLinksCentred = component$<ShowLinksCentredProps>(({ data, order
           </div>
         )}
 
-        {/* Real category link cards filtered by form toggles - with centerHeader=true */}
-        <div style="width:100%;text-align:center;">
+        {/* Real category link cards filtered by form toggles */}
+        <div style="width:100%;min-width:0;box-sizing:border-box;text-align:left;">
           {filteredSections.length > 0 ? (
-            <CategorySections sections={filteredSections} standalone={true} centerHeader={true} listGap="1rem" />
+            <CategorySections sections={filteredSections} standalone={true} listGap="1rem" />
           ) : (
             <div style="padding:2.5rem;text-align:center;border:1px dashed var(--border);border-radius:0.75rem;color:var(--text-secondary);background:var(--surface-2);">
               {hasToggles

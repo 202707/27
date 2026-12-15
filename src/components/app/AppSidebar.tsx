@@ -19,6 +19,7 @@ import {
 } from "@builder.io/qwik";
 import { Link, useLocation, useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
+import { setSwrActiveProfile } from "~/lib/app-swr-cache";
 import {
   LuLayoutDashboard,
   LuBarChart2,
@@ -271,6 +272,7 @@ export default component$(() => {
 
       // Update active profile state synchronized with successful backend connection
       ctx.activeProfileId.value = id;
+      setSwrActiveProfile(id);
       if (typeof sessionStorage !== "undefined") sessionStorage.setItem("bk-window-profile", id);
       localStorage.setItem("bk-active-profile", id);
 

@@ -30,12 +30,12 @@ import {
   LuFileText,
   LuBuilding,
   LuImage,
-  LuExternalLink,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney } from "~/lib/fin-format";
 import { WhatsAppIcon } from "./InvoicePrintModal";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
+import { OriginalAttachmentViewer } from "./OriginalAttachmentViewer";
 
 export type PurchasePrintFormat = "dotmatrix" | "thermal" | "standard" | "original";
 
@@ -561,6 +561,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
   const fetchedReceipt = useSignal<PurchaseInvoiceData | null>(null);
   const attachedMedia = useSignal<MediaItem | null>(null);
   const loadingMedia = useSignal(false);
+  const imageRotation = useSignal<0 | 90 | 180 | 270>(0);
+  const imgDims = useSignal<{ w: number; h: number } | null>(null);
 
   // Dynamic store details initialized with prop fallbacks
   const storeInfo = useSignal({
@@ -662,17 +664,26 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
   // Auto-fetch attached media item when media_id exists
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
-    track(() => props.open.value);
+    const isOpen = track(() => props.open.value);
     track(() => activeFormat.value);
     track(() => fetchedReceipt.value);
     const currReceipt = (props.receipt && "value" in props.receipt ? props.receipt.value : props.receipt) || fetchedReceipt.value;
     const mId = currReceipt?.media_id;
+    if (!isOpen) {
+      imageRotation.value = 0;
+      imgDims.value = null;
+      return;
+    }
     if (!mId) {
       attachedMedia.value = null;
+      imageRotation.value = 0;
+      imgDims.value = null;
       return;
     }
     if (attachedMedia.value?.id === mId || attachedMedia.value?.url === mId) return;
 
+    imageRotation.value = 0;
+    imgDims.value = null;
     loadingMedia.value = true;
     try {
       const items = await invoke<MediaItem[]>("media_list", {
@@ -1779,238 +1790,16 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
             {/* FORMAT 4: ORIGINAL ATTACHED INVOICE (SCREENSHOT / DOCUMENT / PDF)    */}
             {/* ══════════════════════════════════════════════════════════════════════ */}
             {activeFormat.value === "original" && (
-              <div
-                class="print-canvas is-original"
-                style={{
-                  width: "100%",
-                  maxWidth: "780px",
-                  margin: "0 auto",
-                  background: "var(--surface-2)",
-                  borderRadius: "0.5rem",
-                  border: "1px solid var(--border)",
-                  boxShadow: "var(--shadow-lg, 0 10px 25px rgba(0,0,0,0.2))",
-                  padding: "18px 22px",
-                  boxSizing: "border-box",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.75rem",
-                }}
-              >
-                {/* Header Meta Bar */}
-                <div
-                  class="original-meta-bar"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "0.5rem 0.875rem",
-                    gap: "0.875rem",
-                    flexWrap: "wrap",
-                    boxSizing: "border-box",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-                    <div
-                      style={{
-                        width: "2.25rem",
-                        height: "2.25rem",
-                        borderRadius: "0.375rem",
-                        background: "rgba(59, 130, 246, 0.12)",
-                        border: "1px solid rgba(59, 130, 246, 0.25)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color: "#3b82f6",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <LuImage style={{ width: "1.25rem", height: "1.25rem" }} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.9375rem", fontWeight: "700", color: "var(--text-primary)" }}>
-                        Original Vendor Invoice
-                      </div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
-                        {receipt.media_id ? (
-                          <>
-                            Attachment ID: <span style={{ fontFamily: "monospace", color: "var(--text-primary)", fontWeight: "600" }}>{receipt.media_id}</span>
-                            {attachedMedia.value?.filename && ` · ${attachedMedia.value.filename}`}
-                            {attachedMedia.value?.size_bytes ? ` (${(attachedMedia.value.size_bytes / 1024).toFixed(1)} KB)` : ""}
-                          </>
-                        ) : (
-                          "No original document attached to this goods receipt."
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {receipt.media_id && (attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id.startsWith("http") || receipt.media_id.startsWith("/")) && (
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <button
-                        type="button"
-                        onClick$={$(async () => {
-                          const url = attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id || "";
-                          if (!url) return;
-                          try {
-                            await invoke("shop_open_url", { url });
-                          } catch {
-                            if (typeof window !== "undefined") window.open(url, "_blank");
-                          }
-                        })}
-                        style={{
-                          padding: "0.45rem 0.875rem",
-                          background: "var(--surface-3)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "0.375rem",
-                          color: "var(--text-primary)",
-                          fontSize: "0.75rem",
-                          fontWeight: "600",
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.35rem",
-                        }}
-                      >
-                        <LuExternalLink style={{ width: "0.8125rem", height: "0.8125rem" }} />
-                        Open Full
-                      </button>
-                      <button
-                        type="button"
-                        onClick$={$(() => {
-                          const url = attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id || "";
-                          if (!url) return;
-                          const fileName = attachedMedia.value?.filename || `Invoice_${receipt.ref_number || receipt.doc_number || "Attachment"}`;
-                          const a = document.createElement("a");
-                          a.href = url;
-                          a.download = fileName;
-                          a.target = "_blank";
-                          document.body.appendChild(a);
-                          a.click();
-                          setTimeout(() => { document.body.removeChild(a); }, 500);
-                        })}
-                        style={{
-                          padding: "0.45rem 1rem",
-                          background: "var(--button-primary-bg, #2563eb)",
-                          border: "none",
-                          borderRadius: "0.375rem",
-                          color: "var(--button-primary-text, #ffffff)",
-                          fontSize: "0.75rem",
-                          fontWeight: "600",
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.35rem",
-                        }}
-                      >
-                        <LuDownload style={{ width: "0.8125rem", height: "0.8125rem" }} />
-                        Download
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Content Area */}
-                {loadingMedia.value ? (
-                  <div style={{ padding: "4rem 1rem", textAlign: "center", color: "var(--text-secondary)" }}>
-                    <LuLoader2 style={{ width: "2rem", height: "2rem", animation: "spin 1s linear infinite", margin: "0 auto 0.75rem" }} />
-                    <div style={{ fontSize: "0.875rem" }}>Loading original invoice document…</div>
-                  </div>
-                ) : receipt.media_id ? (
-                  (() => {
-                    const mediaUrl = attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id || "";
-                    const isPdf =
-                      mediaUrl.toLowerCase().endsWith(".pdf") ||
-                      mediaUrl.toLowerCase().includes(".pdf?") ||
-                      attachedMedia.value?.mime_type === "application/pdf" ||
-                      attachedMedia.value?.mime_type?.includes("pdf") ||
-                      attachedMedia.value?.file_type === "document" ||
-                      attachedMedia.value?.file_type === "pdf" ||
-                      mediaUrl.startsWith("data:application/pdf");
-
-                    return (
-                      <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}>
-                        {isPdf ? (
-                          <div style={{ width: "100%" }}>
-                            <iframe
-                              src={mediaUrl}
-                              style={{
-                                width: "100%",
-                                minHeight: "850px",
-                                height: "1000px",
-                                borderRadius: "0.375rem",
-                                border: "1px solid var(--border)",
-                                background: "#ffffff",
-                              }}
-                              title="Original Invoice PDF"
-                            />
-                          </div>
-                        ) : (
-                          <div
-                            style={{
-                              width: "100%",
-                              display: "flex",
-                              justifyContent: "center",
-                              alignItems: "center",
-                              padding: 0,
-                              margin: 0,
-                            }}
-                          >
-                            <img
-                              src={mediaUrl}
-                              alt={attachedMedia.value?.filename || "Original Invoice Attachment"}
-                              width={800}
-                              height={600}
-                              style={{
-                                width: "100%",
-                                maxWidth: "100%",
-                                height: "auto",
-                                display: "block",
-                                borderRadius: "0.25rem",
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div
-                    style={{
-                      padding: "4rem 2rem",
-                      textAlign: "center",
-                      background: "var(--surface-1)",
-                      borderRadius: "0.5rem",
-                      border: "1px dashed var(--border)",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: "0.75rem",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: "3.5rem",
-                        height: "3.5rem",
-                        borderRadius: "50%",
-                        background: "var(--surface-3)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      <LuImage style={{ width: "1.75rem", height: "1.75rem" }} />
-                    </div>
-                    <div style={{ fontSize: "1rem", fontWeight: "700", color: "var(--text-primary)" }}>
-                      No Original Document Attached
-                    </div>
-                    <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", maxWidth: "420px", lineHeight: "1.5" }}>
-                      No vendor invoice screenshot or document was attached to Goods Receipt <strong>{receipt.doc_number}</strong>.
-                      You can attach original vendor invoices when receiving stock via the Receive Stock panel.
-                    </div>
-                  </div>
-                )}
-              </div>
+              <OriginalAttachmentViewer
+                mediaId={receipt.media_id}
+                attachedMedia={attachedMedia.value}
+                loadingMedia={loadingMedia.value}
+                title="Original Vendor Invoice"
+                emptyMessage={`No vendor invoice screenshot or document was attached to Goods Receipt ${receipt.doc_number}. You can attach original vendor invoices when receiving stock via the Receive Stock panel.`}
+                downloadFileName={`Invoice_${receipt.ref_number || receipt.doc_number || "Attachment"}`}
+                rotation={imageRotation}
+                imgDims={imgDims}
+              />
             )}
           </div>
         </div>

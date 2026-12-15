@@ -1016,8 +1016,8 @@ pub async fn invoice_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
     } else {
         let new_id = format!("cust_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
         conn.execute(
-            "INSERT INTO shop_customers (id, profile_id, name, customer_type, is_active) \
-             VALUES (?1, ?2, ?3, 'individual', 1)",
+            "INSERT INTO shop_customers (id, profile_id, name, is_active) \
+             VALUES (?1, ?2, ?3, 1)",
             turso_params![new_id.clone(), profile_id, customer_ref.to_string()],
         )
         .await
@@ -1249,7 +1249,11 @@ pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
     let profile_id = &ctx.profile_id;
 
     // ── Resolve or auto-create customer ──────────────────────────────────────
-    let (customer_id_opt, customer_display) = if let Some(cref) = customer_ref {
+    let clean_customer_ref = customer_ref
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("Counter Sale"));
+
+    let (customer_id_opt, customer_display) = if let Some(cref) = clean_customer_ref {
         let mut rows = conn
             .query(
                 "SELECT id, name FROM shop_customers \
@@ -1265,15 +1269,15 @@ pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
             let cname: String = row.get(1).unwrap_or_else(|_| cref.to_string());
             (Some(cid), cname)
         } else {
-            // Auto-create walk-in customer
+            // Auto-create customer in shop_customers (fail loudly rather than writing a dangling customer_id)
             let new_cid = format!("cust_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
-            let _ = conn
-                .execute(
-                    "INSERT INTO shop_customers (id, profile_id, name, customer_type, is_active) \
-                     VALUES (?1, ?2, ?3, 'individual', 1)",
-                    turso_params![new_cid.clone(), profile_id, cref.to_string()],
-                )
-                .await;
+            conn.execute(
+                "INSERT INTO shop_customers (id, profile_id, name, is_active) \
+                 VALUES (?1, ?2, ?3, 1)",
+                turso_params![new_cid.clone(), profile_id, cref.to_string()],
+            )
+            .await
+            .map_err(|e| format!("Failed to create customer '{}': {}", cref, e))?;
             (Some(new_cid), cref.to_string())
         }
     } else {
@@ -1816,4 +1820,99 @@ pub async fn product_update_pricing(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
         "margin_pct": margin_pct,
         "message": format!("Updated pricing for '{}' (SKU: {}): Cost ₹{}, Selling Price ₹{} (Margin: {}%)", item_name, sku_str, final_cost, final_price, margin_pct)
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::schema;
+    use crate::db::user::UserDb;
+
+    #[tokio::test]
+    async fn test_shop_create_new_bill_creates_customer_and_persists_media_id() {
+        let srv = start_sqlite_pipeline_server();
+        let url = format!("http://127.0.0.1:{}", srv.port);
+        let user_db = UserDb::connect(&url, "test").await.unwrap();
+        let conn = user_db.conn().unwrap();
+
+        schema::provision_all(&conn).await.unwrap();
+
+        let ctx = ToolCtx {
+            user_db: &conn,
+            profile_id: "p_bill_test".to_string(),
+            agent_user_id: "agent".to_string(),
+            agent_name: "Shop Agent".to_string(),
+            media_attachment_id: Some("media-raw-bill-001".to_string()),
+            media_attachment_url: Some("https://cdn.example.com/raw-bill.jpg".to_string()),
+        };
+
+        let res = shop_create_new_bill(
+            json!({
+                "customer_name": "M/S MEGHA ENTERPRISES UDAY PALACE",
+                "payment_status": "paid",
+                "payment_method": "cash",
+                "line_items": [
+                    { "item": "Tellzy 40 Tab", "qty": 90, "price": 83.93 }
+                ]
+            }),
+            &ctx,
+        )
+        .await
+        .expect("shop_create_new_bill succeeds");
+
+        let cid = res["customer_id"].as_str().expect("customer_id returned");
+        let doc_id = res["document_id"].as_str().expect("document_id returned");
+        assert_eq!(res["media_id"], json!("media-raw-bill-001"));
+
+        // Verify shop_customers row actually exists in DB
+        let mut cust_rows = conn
+            .query(
+                "SELECT id, name FROM shop_customers WHERE profile_id = 'p_bill_test' AND id = ?1",
+                turso_params![cid],
+            )
+            .await
+            .unwrap();
+        let cust_row = cust_rows.next().await.unwrap().expect("customer row must exist in shop_customers");
+        assert_eq!(cust_row.get::<String>(0).unwrap(), cid);
+        assert_eq!(cust_row.get::<String>(1).unwrap(), "M/S MEGHA ENTERPRISES UDAY PALACE");
+
+        // Verify shop_documents links both customer_id and media_id
+        let mut doc_rows = conn
+            .query(
+                "SELECT customer_id, media_id FROM shop_documents WHERE profile_id = 'p_bill_test' AND id = ?1",
+                turso_params![doc_id],
+            )
+            .await
+            .unwrap();
+        let doc_row = doc_rows.next().await.unwrap().expect("document row must exist");
+        assert_eq!(doc_row.get::<String>(0).unwrap(), cid);
+        assert_eq!(doc_row.get::<String>(1).unwrap(), "media-raw-bill-001");
+
+        // Second call with case-insensitive customer name reuses existing customer
+        let res2 = shop_create_new_bill(
+            json!({
+                "customer_name": "m/s megha enterprises uday palace",
+                "payment_status": "paid",
+                "line_items": [{ "item": "Tellzy 40 Tab", "qty": 1, "price": 83.93 }]
+            }),
+            &ctx,
+        )
+        .await
+        .unwrap();
+        assert_eq!(res2["customer_id"], json!(cid));
+
+        // Walk-in "Counter Sale" must not create a shop_customers row
+        let res3 = shop_create_new_bill(
+            json!({
+                "customer_name": "Counter Sale",
+                "payment_status": "paid",
+                "line_items": [{ "item": "Tellzy 40 Tab", "qty": 1, "price": 83.93 }]
+            }),
+            &ctx,
+        )
+        .await
+        .unwrap();
+        assert!(res3["customer_id"].is_null());
+    }
 }

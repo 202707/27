@@ -1,7 +1,8 @@
-import { component$, Slot, useContextProvider, createContextId, useStore, useTask$, $, QRL } from "@builder.io/qwik";
+import { component$, Slot, useContextProvider, createContextId, useStore, useTask$, useVisibleTask$, $, QRL } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { getProfile } from "~/lib/ipc";
 import { useAppContext } from "~/lib/app-context";
+import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
 
 export interface SettingsState {
   centralCredentials: any | null;
@@ -16,25 +17,50 @@ export interface SettingsState {
 
 export const SettingsContext = createContextId<SettingsState>("settings_context");
 
+const SETTINGS_SWR_KEY = "settings:layout";
+
+interface SettingsSwrSnapshot {
+  centralCredentials: any | null;
+  connections: any[];
+  profile: any | null;
+  teamMembers: any[];
+  teamInvites: any[];
+}
+
 export default component$(() => {
   const appCtx = useAppContext();
+  const initialPid = appCtx.activeProfileId.value;
+  const cached = initialPid ? getSwrData<SettingsSwrSnapshot>(SETTINGS_SWR_KEY, initialPid) : null;
 
   const state = useStore<SettingsState>({
-    centralCredentials: null,
-    connections: [],
-    profile: null,
-    teamMembers: [],
-    teamInvites: [],
-    loading: true,
+    centralCredentials: cached?.centralCredentials ?? null,
+    connections: cached?.connections || [],
+    profile: cached?.profile ?? null,
+    teamMembers: cached?.teamMembers || [],
+    teamInvites: cached?.teamInvites || [],
+    loading: !cached,
     error: "",
     refresh: $(async () => {}),
   });
 
-  const fetchData = $(async () => {
+  const fetchData = $(async (silent = false) => {
     // Wait until root app context has initialized and determined the active profile
-    if (!appCtx.activeProfileId.value) return;
+    const pid = appCtx.activeProfileId.value;
+    if (!pid) return;
 
-    state.loading = true;
+    const cachedSnapshot = getSwrData<SettingsSwrSnapshot>(SETTINGS_SWR_KEY, pid);
+    if (cachedSnapshot && state.loading) {
+      state.centralCredentials = cachedSnapshot.centralCredentials;
+      state.connections = cachedSnapshot.connections;
+      state.profile = cachedSnapshot.profile;
+      state.teamMembers = cachedSnapshot.teamMembers;
+      state.teamInvites = cachedSnapshot.teamInvites;
+      state.loading = false;
+    }
+
+    const hasWarm = !state.loading || Boolean(cachedSnapshot);
+    if (!silent && !hasWarm) state.loading = true;
+    const endSync = silent || hasWarm ? beginSwrSync(SETTINGS_SWR_KEY) : null;
     try {
       const [credsRes, connsRes, profileRes, membersRes, invitesRes] = await Promise.all([
         invoke("get_central_credentials").catch((e) => {
@@ -66,23 +92,39 @@ export default component$(() => {
         ...(membersRes as any[] || [])
       ];
       state.teamInvites = (invitesRes || []) as any[];
+      setSwrData<SettingsSwrSnapshot>(SETTINGS_SWR_KEY, {
+        centralCredentials: state.centralCredentials,
+        connections: state.connections,
+        profile: state.profile,
+        teamMembers: state.teamMembers,
+        teamInvites: state.teamInvites,
+      }, pid);
     } catch (e: any) {
       console.error("[settings/layout] Failed to load settings data:", e);
       state.error = e.message || "An error occurred";
     } finally {
       state.loading = false;
+      endSync?.();
     }
   });
 
-  state.refresh = fetchData;
+  state.refresh = $(async () => { await fetchData(false); });
 
   useContextProvider(SettingsContext, state);
 
   useTask$(({ track }) => {
-    track(() => appCtx.activeProfileId.value);
-    if (typeof window !== "undefined") {
-      fetchData();
+    const pid = track(() => appCtx.activeProfileId.value);
+    if (typeof window !== "undefined" && pid) {
+      fetchData(Boolean(getSwrData<SettingsSwrSnapshot>(SETTINGS_SWR_KEY, pid)));
     }
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const unsub = subscribeSwrInvalidate(["settings"], () => {
+      fetchData(true);
+    });
+    cleanup(unsub);
   });
 
   return (

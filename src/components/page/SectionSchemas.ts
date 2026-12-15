@@ -1,20 +1,51 @@
-import { FeaturedSectionSchema, FeaturedSectionDefaultData } from "~/components/pagex/FeaturedSection";
-import { HeroSectionSchema, HeroSectionDefaultData } from "~/components/pagex/HeroSection";
-import { PricingSectionSchema, PricingSectionDefaultData } from "~/components/pagex/PricingSection";
-import { FaqSectionSchema, FaqSectionDefaultData } from "~/components/pagex/FaqSection";
-import { AboutSectionSchema, AboutSectionDefaultData } from "~/components/pagex/AboutSection";
-import { CurriculumSectionSchema, CurriculumSectionDefaultData } from "~/components/pagex/CurriculumSection";
-import { TestimonialsSectionSchema, TestimonialsSectionDefaultData } from "~/components/pagex/TestimonialsSection";
-import { IntroSectionSchema, IntroSectionDefaultData } from "~/components/pagex/IntroSection";
-import { PeopleSectionSchema, PeopleSectionDefaultData } from "~/components/pagex/PeopleSection";
-import { CtaSectionSchema, CtaSectionDefaultData } from "~/components/pagex/CtaSection";
-import { TextSectionSchema, TextSectionDefaultData } from "~/components/pagex/TextSection";
-import { TextLeftSectionSchema, TextLeftSectionDefaultData } from "~/components/pagex/TextLeftSection";
-import { ShowLinksSchema, ShowLinksDefaultData } from "~/components/pagex/ShowLinks";
-import { ShowLinksCentredSchema, ShowLinksCentredDefaultData } from "~/components/pagex/ShowLinksCentred";
-import { HeroSliderSectionSchema, HeroSliderSectionDefaultData } from "~/components/pagex/HeroSliderSection";
-import { HeroSliderSection2Schema, HeroSliderSection2DefaultData } from "~/components/pagex/HeroSliderSection2";
-import { LandingHeroSectionSchema, LandingHeroSectionDefaultData } from "~/components/pagex/LandingHeroSection";
+import {
+  HeroSectionSchema,
+  HeroSectionDefaultData,
+  HeroSliderSectionSchema,
+  HeroSliderSectionDefaultData,
+  HeroSliderSection2Schema,
+  HeroSliderSection2DefaultData,
+  LandingHeroSectionSchema,
+  LandingHeroSectionDefaultData,
+} from "~/components/pagex/HeroSections";
+import { IntroSectionSchema, IntroSectionDefaultData } from "~/components/pagex/IntroSections";
+import {
+  AboutSectionSchema,
+  AboutSectionDefaultData,
+  TextSectionSchema,
+  TextSectionDefaultData,
+  TextLeftSectionSchema,
+  TextLeftSectionDefaultData,
+} from "~/components/pagex/About";
+import {
+  ShowLinksSchema,
+  ShowLinksDefaultData,
+  ShowLinksCentredSchema,
+  ShowLinksCentredDefaultData,
+  FaqSectionSchema,
+  FaqSectionDefaultData,
+  CurriculumSectionSchema,
+  CurriculumSectionDefaultData,
+} from "~/components/pagex/ListSections";
+import {
+  FeaturedSectionSchema,
+  FeaturedSectionDefaultData,
+  PricingSectionSchema,
+  PricingSectionDefaultData,
+  TestimonialsSectionSchema,
+  TestimonialsSectionDefaultData,
+  PeopleSectionSchema,
+  PeopleSectionDefaultData,
+} from "~/components/pagex/GridSections";
+import { CtaSectionSchema, CtaSectionDefaultData } from "~/components/pagex/CtaSections";
+import {
+  SkillDropSectionSchema,
+  SkillDropSectionDefaultData,
+  ChatDropSectionSchema,
+  ChatDropSectionDefaultData,
+  ResourceVaultSectionSchema,
+  ResourceVaultSectionDefaultData,
+} from "~/components/pagex/LeadCapture";
 import {
   SuperConsoleNavbarSectionSchema,
   SuperConsoleNavbarSectionDefaultData,
@@ -65,6 +96,21 @@ export const ComponentSchemas: Record<string, any[]> = {
   landingHero: LandingHeroSectionSchema,
   hero_landing: LandingHeroSectionSchema,
   heroLanding: LandingHeroSectionSchema,
+  skill_drop: SkillDropSectionSchema,
+  skillDrop: SkillDropSectionSchema,
+  skill_gate: SkillDropSectionSchema,
+  skillGate: SkillDropSectionSchema,
+  drops_showcase: SkillDropSectionSchema,
+  dropsShowcase: SkillDropSectionSchema,
+  skill_drop_full: SkillDropSectionSchema,
+  skillDropFull: SkillDropSectionSchema,
+  chat_drop: ChatDropSectionSchema,
+  chatDrop: ChatDropSectionSchema,
+  chat_gate: ChatDropSectionSchema,
+  chatGate: ChatDropSectionSchema,
+  resource_vault: ResourceVaultSectionSchema,
+  resourceVault: ResourceVaultSectionSchema,
+  vault: ResourceVaultSectionSchema,
   sc_navbar: SuperConsoleNavbarSectionSchema,
   superconsole_navbar: SuperConsoleNavbarSectionSchema,
   superconsoleNavbar: SuperConsoleNavbarSectionSchema,
@@ -125,6 +171,21 @@ export const ComponentDefaultData: Record<string, any> = {
   landingHero: LandingHeroSectionDefaultData,
   hero_landing: LandingHeroSectionDefaultData,
   heroLanding: LandingHeroSectionDefaultData,
+  skill_drop: SkillDropSectionDefaultData,
+  skillDrop: SkillDropSectionDefaultData,
+  skill_gate: SkillDropSectionDefaultData,
+  skillGate: SkillDropSectionDefaultData,
+  drops_showcase: SkillDropSectionDefaultData,
+  dropsShowcase: SkillDropSectionDefaultData,
+  skill_drop_full: SkillDropSectionDefaultData,
+  skillDropFull: SkillDropSectionDefaultData,
+  chat_drop: ChatDropSectionDefaultData,
+  chatDrop: ChatDropSectionDefaultData,
+  chat_gate: ChatDropSectionDefaultData,
+  chatGate: ChatDropSectionDefaultData,
+  resource_vault: ResourceVaultSectionDefaultData,
+  resourceVault: ResourceVaultSectionDefaultData,
+  vault: ResourceVaultSectionDefaultData,
   sc_navbar: SuperConsoleNavbarSectionDefaultData,
   superconsole_navbar: SuperConsoleNavbarSectionDefaultData,
   superconsoleNavbar: SuperConsoleNavbarSectionDefaultData,

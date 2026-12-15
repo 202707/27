@@ -42,7 +42,7 @@ export default component$(() => {
         Header is handled by the global AppTopbar and the ContentTabs
         which are injected at the top. We only render the page content here.
       */}
-      {state.loading ? (
+      {state.loading || state.contentLoading ? (
         <div class="stats-grid" style="margin-bottom:var(--space-lg);display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} class="stat-card" style="padding:1.25rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.75rem;">
