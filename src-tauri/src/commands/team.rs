@@ -733,6 +733,7 @@ pub async fn get_my_owned_profiles(
         return Ok(Vec::new());
     }
 
+    let _ = db.ensure_profiles_is_active_column().await;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let mut rows = conn
         .query(
@@ -740,7 +741,7 @@ pub async fn get_my_owned_profiles(
                     COALESCE(o.name, 'Personal') as org_name, 'owner' as role, p.allocated_plan
              FROM profiles p
              LEFT JOIN organizations o ON o.id = p.organization_id
-             WHERE p.user_id = ?1
+             WHERE p.user_id = ?1 AND COALESCE(p.is_active, 1) = 1
              ORDER BY p.created_at ASC",
             crate::turso_params![users_id],
         )

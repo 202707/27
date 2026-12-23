@@ -1,21 +1,19 @@
-# Build & Lint Status
+warning: static `ALLOW_APP_QUIT` is never used
+  --> src/lib.rs:15:8
+   |
+15 | static ALLOW_APP_QUIT: AtomicBool = AtomicBool::new(false);
+   |        ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
-All 5 ESLint warnings and errors resolved:
+warning: function `should_hide_on_close` is never used
+  --> src/lib.rs:19:15
+   |
+19 | pub(crate) fn should_hide_on_close(
+   |               ^^^^^^^^^^^^^^^^^^^^
 
-1. `src/components/domains/DomainModal.tsx`:
-   - Removed unused `eslint-disable` directive.
-
-2. `src/components/inbox/ComposeModal.tsx`:
-   - Added `key={mb.id}` to `<option>` inside the mailbox selector iterator.
-
-3. `src/routes/dashboard/domains/analytics/index.tsx`:
-   - Added `// eslint-disable-next-line qwik/no-use-visible-task` on `useVisibleTask$`.
-
-4. `src/routes/dashboard/domains/index.tsx`:
-   - Removed unused `eslint-disable` directive.
-   - Added `// eslint-disable-next-line qwik/no-use-visible-task` on `useVisibleTask$`.
-   - Cleaned up unused `LuAlertTriangle` import and unused `savedDomain` parameter.
-
-### Verification Results
-- `npm run lint` — **Passed (0 errors, 0 warnings)**
-- `npm run build` (`qwik build`) — **Passed (exit code 0, 318 pages generated)**
+warning: function `load_keep_running_in_background_pref` is never used
+  --> src/lib.rs:27:15
+   |
+27 | pub(crate) fn load_keep_running_in_background_pref() -> bool {
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

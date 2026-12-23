@@ -6,9 +6,88 @@
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
+
+// ── Active auth attempt tracking (allows clean cancel/retry on port 4666) ────
+
+static AUTH_GENERATION: AtomicU64 = AtomicU64::new(0);
+static AUTH_CANCEL_FLAG: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+#[cfg(target_os = "ios")]
+static IOS_AUTH_APP_HANDLE: Mutex<Option<AppHandle>> = Mutex::new(None);
+#[cfg(target_os = "ios")]
+static IOS_AUTH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "ios")]
+type OpenSafariFn = extern "C" fn(*const std::os::raw::c_char) -> bool;
+#[cfg(target_os = "ios")]
+type DismissSafariFn = extern "C" fn();
+
+#[cfg(target_os = "ios")]
+static IOS_OPEN_SAFARI_PTR: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+#[cfg(target_os = "ios")]
+static IOS_DISMISS_SAFARI_PTR: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// Called from `SafariAuth.mm`'s `+[BKSafariAuthController load]` so Rust has no
+/// unresolved `extern "C"` symbols when Cargo links the `cdylib` target on iOS.
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn bk_ios_register_safari_bridge(
+    open_fn: OpenSafariFn,
+    dismiss_fn: DismissSafariFn,
+) {
+    IOS_OPEN_SAFARI_PTR.store(open_fn as *mut std::ffi::c_void, Ordering::Release);
+    IOS_DISMISS_SAFARI_PTR.store(dismiss_fn as *mut std::ffi::c_void, Ordering::Release);
+}
+
+#[cfg(target_os = "ios")]
+fn ios_open_safari(url: &str) -> Result<(), String> {
+    let ptr = IOS_OPEN_SAFARI_PTR.load(Ordering::Acquire);
+    if ptr.is_null() {
+        return Err("In-app Safari sign-in bridge is not registered".to_string());
+    }
+    let open_fn: OpenSafariFn = unsafe { std::mem::transmute(ptr) };
+    let c_url = std::ffi::CString::new(url).map_err(|e| format!("Invalid auth URL: {}", e))?;
+    let ok = open_fn(c_url.as_ptr());
+    if ok {
+        Ok(())
+    } else {
+        Err("Failed to present in-app Safari sign-in view".to_string())
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn ios_dismiss_safari() {
+    IOS_AUTH_IN_PROGRESS.store(false, Ordering::SeqCst);
+    let ptr = IOS_DISMISS_SAFARI_PTR.load(Ordering::Acquire);
+    if ptr.is_null() {
+        return;
+    }
+    let dismiss_fn: DismissSafariFn = unsafe { std::mem::transmute(ptr) };
+    dismiss_fn();
+}
+
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn bk_ios_safari_dismissed() {
+    if !IOS_AUTH_IN_PROGRESS.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    if let Ok(guard) = AUTH_CANCEL_FLAG.lock() {
+        if let Some(flag) = guard.as_ref() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+    if let Ok(guard) = IOS_AUTH_APP_HANDLE.lock() {
+        if let Some(app) = guard.as_ref() {
+            let _ = app.emit("auth-cancelled", ());
+        }
+    }
+}
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -275,6 +354,10 @@ async fn complete_login(
                 internal_user_id = uid;
             }
             Err(e) => {
+                if e.to_string().contains("ACCOUNT_DELETED") {
+                    log::warn!("Rejected login for deactivated user workos_id={}", workos_id);
+                    return Err("This account has been deactivated and can no longer be accessed. Please contact support if you need assistance.".to_string());
+                }
                 log::warn!("Could not upsert user from workos_id {}: {} — falling back", workos_id, e);
                 if let Ok(uid) = db.get_user_id_by_workos_id(&workos_id).await {
                     internal_user_id = uid;
@@ -354,12 +437,31 @@ fn recv_callback(
     app: AppHandle,
     server: tiny_http::Server,
     expected_state: String,
+    cancel_flag: Arc<AtomicBool>,
+    generation: u64,
 ) -> Option<String> {
-    let request = match server.recv_timeout(Duration::from_secs(300)) {
-        Ok(Some(r)) => r,
-        _ => {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    let request = loop {
+        if cancel_flag.load(Ordering::SeqCst) || AUTH_GENERATION.load(Ordering::SeqCst) != generation {
+            return None;
+        }
+        if Instant::now() >= deadline {
+            #[cfg(target_os = "ios")]
+            ios_dismiss_safari();
             let _ = app.emit("auth-error", "Sign-in timed out".to_string());
             return None;
+        }
+        match server.recv_timeout(Duration::from_millis(400)) {
+            Ok(Some(r)) => break r,
+            Ok(None) => continue,
+            Err(_) => {
+                if !cancel_flag.load(Ordering::SeqCst) && AUTH_GENERATION.load(Ordering::SeqCst) == generation {
+                    #[cfg(target_os = "ios")]
+                    ios_dismiss_safari();
+                    let _ = app.emit("auth-error", "Sign-in callback listener failed".to_string());
+                }
+                return None;
+            }
         }
     };
 
@@ -374,6 +476,8 @@ fn recv_callback(
 
     if let Some(err) = params.get("error") {
         respond(request, "Sign-in failed");
+        #[cfg(target_os = "ios")]
+        ios_dismiss_safari();
         let _ = app.emit("auth-error", err.clone());
         return None;
     }
@@ -383,16 +487,22 @@ fn recv_callback(
 
     if state_param != expected_state {
         respond(request, "Sign-in failed");
+        #[cfg(target_os = "ios")]
+        ios_dismiss_safari();
         let _ = app.emit("auth-error", "State mismatch — possible CSRF".to_string());
         return None;
     }
     if code.is_empty() {
         respond(request, "Sign-in failed");
+        #[cfg(target_os = "ios")]
+        ios_dismiss_safari();
         let _ = app.emit("auth-error", "No authorization code returned".to_string());
         return None;
     }
 
     respond(request, "Signed in to BusinessKit");
+    #[cfg(target_os = "ios")]
+    ios_dismiss_safari();
     Some(code)
 }
 
@@ -415,10 +525,24 @@ pub async fn sign_in(
         .or_else(|| std::env::var("WORKOS_API_KEY").ok().filter(|s| !s.is_empty()))
         .unwrap_or_default();
 
-    let mut server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).ok();
-    if server.is_none() {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).ok();
+    // Cancel any previous in-flight attempt so port 4666 is released cleanly for retries.
+    let generation = AUTH_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    if let Ok(mut guard) = AUTH_CANCEL_FLAG.lock() {
+        if let Some(prev) = guard.replace(cancel_flag.clone()) {
+            prev.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let mut server = None;
+    for attempt in 0..10 {
+        if let Ok(s) = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)) {
+            server = Some(s);
+            break;
+        }
+        if attempt < 9 {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
     }
     let server = server.ok_or_else(|| {
         format!("Failed to bind OAuth callback server on port {} — please ensure no other instance is using this port.", CALLBACK_PORT)
@@ -427,17 +551,35 @@ pub async fn sign_in(
     let state_param = uuid::Uuid::new_v4().to_string();
     let url = authorize_url(&client_id, &state_param, screen_hint.as_deref());
 
-    use tauri_plugin_shell::ShellExt;
-    #[allow(deprecated)]
-    app.shell().open(&url, None).map_err(|e| format!("Failed to open browser: {}", e))?;
-    log::info!("Opened WorkOS AuthKit: {}", url);
+    #[cfg(target_os = "ios")]
+    {
+        if let Ok(mut guard) = IOS_AUTH_APP_HANDLE.lock() {
+            *guard = Some(app.clone());
+        }
+        IOS_AUTH_IN_PROGRESS.store(true, Ordering::SeqCst);
+        if let Err(e) = ios_open_safari(&url) {
+            IOS_AUTH_IN_PROGRESS.store(false, Ordering::SeqCst);
+            cancel_flag.store(true, Ordering::SeqCst);
+            return Err(e);
+        }
+        log::info!("Opened WorkOS AuthKit in SFSafariViewController: {}", url);
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    {
+        use tauri_plugin_shell::ShellExt;
+        #[allow(deprecated)]
+        app.shell().open(&url, None).map_err(|e| format!("Failed to open browser: {}", e))?;
+        log::info!("Opened WorkOS AuthKit: {}", url);
+    }
 
     let app2 = app.clone();
     let state_inner = state.inner().clone();
+    let cancel_for_cb = cancel_flag.clone();
     tauri::async_runtime::spawn(async move {
         let app3 = app2.clone();
         let code = tokio::task::spawn_blocking(move || {
-            recv_callback(app3, server, state_param)
+            recv_callback(app3, server, state_param, cancel_for_cb, generation)
         }).await;
 
         let code = match code {
@@ -449,6 +591,10 @@ pub async fn sign_in(
                 return;
             }
         };
+
+        if AUTH_GENERATION.load(Ordering::SeqCst) != generation {
+            return;
+        }
 
         match complete_login(&app2, &state_inner, &client_id, &api_key, &code).await {
             Ok(_) => log::info!("Login complete"),
@@ -490,15 +636,13 @@ pub async fn auth_status(state: State<'_, Arc<AppState>>) -> Result<Option<AuthI
     auth_status_native(state.inner()).await
 }
 
-/// Sign out — clear session, purge credential files, and reset RAM state.
-#[tauri::command]
-pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+async fn purge_local_session_and_caches(state: &AppState) {
     clear_session_fallback();
     crate::license::clear_user_id();
     crate::license::clear_profile_id();
     crate::license::clear_license_cache();
 
-    // 1. Purge all cached userdb credentials and id files from credential directories
+    // Purge all cached userdb credentials and id files from credential directories
     for dir in crate::commands::organization::get_cred_cache_dirs() {
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
@@ -517,7 +661,28 @@ pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
         }
     }
 
-    // 1.5 Best-effort rotation of automation signing secret on sign-out (§12 #9)
+    // Clear in-memory session cache & disconnect DB
+    crate::commands::onboarding::invalidate_bg_profile_caches().await;
+    state.ready_profiles.write().await.clear();
+    *state.user_db.write().await = None;
+    *state.active_profile_id.write().await = None;
+    *state.auth_session.write().await = None;
+    *state.organization.write().await = None;
+
+    let now = chrono::Utc::now().timestamp();
+    *state.license.write().await = crate::LicenseStatus {
+        status: "inactive".to_string(),
+        plan: "free".to_string(),
+        expires_at: None,
+        checked_at: now,
+        grace_until: None,
+    };
+}
+
+/// Sign out — clear session, purge credential files, and reset RAM state.
+#[tauri::command]
+pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    // Best-effort rotation of automation signing secret on sign-out (§12 #9)
     if let (Some(profile_id), Some(org_id)) = (
         state.active_profile_id.read().await.clone(),
         state.organization.read().await.as_ref().map(|o| o.id.clone()),
@@ -557,23 +722,46 @@ pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
         }
     }
 
-    // 2. Clear in-memory session cache & disconnect DB
-    crate::commands::onboarding::invalidate_bg_profile_caches().await;
-    state.ready_profiles.write().await.clear();
-    *state.user_db.write().await = None;
-    *state.active_profile_id.write().await = None;
-    *state.auth_session.write().await = None;
-    *state.organization.write().await = None;
-
-    let now = chrono::Utc::now().timestamp();
-    *state.license.write().await = crate::LicenseStatus {
-        status: "inactive".to_string(),
-        plan: "free".to_string(),
-        expires_at: None,
-        checked_at: now,
-        grace_until: None,
-    };
-    
+    purge_local_session_and_caches(state.inner()).await;
     log::info!("Signed out: all session data, RAM connections, and credential files purged");
+    Ok(())
+}
+
+/// Soft-delete the currently signed-in account:
+/// - Marks `users.is_active = 0` in Central DB (no hard delete)
+/// - Marks all owned `profiles.is_active = 0` in Central DB (no hard delete)
+/// - Removes `userdb` rows for all owned profiles
+/// - Purges local session, RAM connections, and cached credential files
+#[tauri::command]
+pub async fn delete_account(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    hydrate_session(state.inner()).await;
+    let user_id = state
+        .auth_session
+        .read()
+        .await
+        .as_ref()
+        .map(|s| s.user.id.clone())
+        .ok_or_else(|| "Not signed in.".to_string())?;
+
+    if user_id.trim().is_empty() || user_id == "owner" {
+        return Err("Unable to identify active user account.".to_string());
+    }
+
+    let cdb = state
+        .cdb()
+        .await
+        .map_err(|e| format!("Failed to connect to account service: {}", e))?;
+
+    let deactivated_profiles = cdb
+        .deactivate_user_account(&user_id)
+        .await
+        .map_err(|e| format!("Failed to delete account: {}", e))?;
+
+    purge_local_session_and_caches(state.inner()).await;
+    log::info!(
+        "Account deactivated: user_id={}, deactivated_profiles={}",
+        user_id,
+        deactivated_profiles.len()
+    );
     Ok(())
 }

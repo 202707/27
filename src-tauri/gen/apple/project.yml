@@ -33,6 +33,8 @@ targets:
       - path: Sources
       - path: Assets.xcassets
       - path: Externals
+        excludes:
+          - "**/*.a"
       - path: businesskit_iOS
       - path: assets
         buildPhase: resources
@@ -56,8 +58,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.0.31
-        CFBundleVersion: "33"
+        CFBundleShortVersionString: 0.0.32
+        CFBundleVersion: "34"
     entitlements:
       path: businesskit_iOS/businesskit_iOS.entitlements
     scheme:
@@ -90,6 +92,7 @@ targets:
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
+      - sdk: SafariServices.framework
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: WebKit.framework

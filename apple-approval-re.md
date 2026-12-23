@@ -50,3 +50,58 @@ Resources
 - Learn more about requirements to prevent spam on the App Store in guideline 4.3.
 - Learn more about requirements for apps created from a template or app generation service in guideline 4.2.6.
 - Use TestFlight to share the app with beta testers and gather feedback before resubmitting.
+
+____________
+
+Apple2026-11-24 7:55 PM
+Hello,
+
+Thank you for your resubmission. Upon further review, we identified additional issues that need your attention. See below for more information.
+
+If you have any questions, we are here to help. Reply to this message in App Store Connect and let us know.
+
+Review Environment
+
+Submission ID: 0291c266-83b9-4e7c-9c97-ac54f630edec
+Review date: November 24, 2026
+Review Device: iPad Air 11-inch (M3)
+Version reviewed: 0.0.24 (26.26)
+
+Guideline 2.3.10 - Performance - Accurate Metadata
+
+Issue Description
+
+The app or metadata includes information about third-party platforms that may not be relevant for App Store users, who are focused on experiences offered by the app itself.
+
+Next Steps
+
+Revise the app's screenshots to remove Android references.
+
+Revised screenshots should accurately reflect the app in use on the supported devices and highlight the app's main features in the majority of the screenshots. Note some screenshots may only be viewed and updated by selecting "View All Sizes in Media Manager" in the Previews and Screenshots section of App Store Connect.
+
+Reply to App Review in App Store Connect with additional information if the app's functionality and how it interacts with third-party platforms has been misunderstood.
+
+Resources
+
+Learn how to edit App Store metadata on App Store Connect Help.
+Guideline 4 - Design
+
+Issue Description
+
+We noticed that the user is taken to the default web browser to sign in or register for an account, which provides a poor user experience.
+
+Next Steps
+
+To resolve this issue, please revise the app to enable users to sign in or register for an account in the app.
+
+You may also choose to implement the Safari View Controller API to display web content within the app. The Safari View Controller allows the display of a URL and inspection of the certificate from an embedded browser in an app so that customers can verify the webpage URL and SSL certificate to confirm they are entering their sign in credentials into a legitimate page.
+
+Resources
+
+- For additional information on the Safari View Controller API, please review the What's New in Safari webpage.
+- Note that apps that support account creation must also offer account deletion, per guideline 4. Learn more about offering account deletion in the app.
+Support
+
+- Reply to this message in your preferred language if you need assistance. If you need additional support, use the Contact Us module.
+- Consult with fellow developers and Apple engineers on the Apple Developer Forums.
+- Provide feedback on this message and your review experience by completing a short survey.

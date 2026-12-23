@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "BusinessKit",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "identifier": "io.businesskit.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -64,7 +64,7 @@
     },
     "iOS": {
       "developmentTeam": "2C77ZB7Z5U",
-      "bundleVersion": "33"
+      "bundleVersion": "34"
     },
     "macOS": {
       "entitlements": "./entitlements.mac.plist",

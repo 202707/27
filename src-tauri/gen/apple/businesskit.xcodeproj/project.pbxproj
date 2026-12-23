@@ -13,11 +13,13 @@
 		5E7257F53FCE1BB223810E61 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 1EEF580495C0E5EF08D25A65 /* LaunchScreen.storyboard */; };
 		91C1A7276FCD571936CE48D8 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0797B348C7EF574F062B7BF /* WebKit.framework */; };
 		9D6B5958638DDEABD8D5CFB3 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A7706E99AA71EE31514D8D3 /* Security.framework */; };
+		5AF0A1000000000000000001 /* SafariServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5AF0A1000000000000000002 /* SafariServices.framework */; };
 		D0FD0591905458F9FE9F5EC0 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1BF41F8D09D92D0EC7165C08 /* UIKit.framework */; };
 		D215231BD59AB21CD9289C64 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A0ABC866DC50155B6F57C81 /* Metal.framework */; };
 		DEA54EEC957A35BA06CA7B97 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 54D3F5819CD62968B3103D57 /* MetalKit.framework */; };
 		E898C5DEED1429AAA9DA9AAF /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 6DEEACEF0070764473F96583 /* assets */; };
 		ED51619B5936C1A921F43506 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = E215E3D331934724C860BAA8 /* main.mm */; };
+		5AF0A1000000000000000003 /* SafariAuth.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5AF0A1000000000000000004 /* SafariAuth.mm */; };
 		EE2A6DDCC192DA531D741C60 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0CFD8C3F04AC656FF2B56185 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -91,6 +93,7 @@
 		7859DA193FE981752BCB2356 /* mod.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = mod.rs; sourceTree = "<group>"; };
 		7A0ABC866DC50155B6F57C81 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		7A7706E99AA71EE31514D8D3 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		5AF0A1000000000000000002 /* SafariServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SafariServices.framework; path = System/Library/Frameworks/SafariServices.framework; sourceTree = SDKROOT; };
 		7BC3D0398A5CC091122427F2 /* app_commands.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = app_commands.rs; sourceTree = "<group>"; };
 		7EB038A9839C46A680136449 /* jobs.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = jobs.rs; sourceTree = "<group>"; };
 		7F060242DDBB6CFFC196F4FD /* payments.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = payments.rs; sourceTree = "<group>"; };
@@ -131,6 +134,7 @@
 		DD6C763C1406A97622FF6DB0 /* einvoice.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = einvoice.rs; sourceTree = "<group>"; };
 		DFF7FC4D371FFE4AD05A7C29 /* sales.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = sales.rs; sourceTree = "<group>"; };
 		E215E3D331934724C860BAA8 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		5AF0A1000000000000000004 /* SafariAuth.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = SafariAuth.mm; sourceTree = "<group>"; };
 		E383397DF6EB1745A4D3513F /* SectionEditorModal.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = SectionEditorModal.tsx; sourceTree = "<group>"; };
 		E39A47E28A15D8C822ABFEA2 /* voice_calls.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = voice_calls.rs; sourceTree = "<group>"; };
 		E3B0FB142C08EB5D921C9107 /* IntroSection.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = IntroSection.tsx; sourceTree = "<group>"; };
@@ -168,6 +172,7 @@
 				DEA54EEC957A35BA06CA7B97 /* MetalKit.framework in Frameworks */,
 				5B5AFA650A043E7717F8AF09 /* QuartzCore.framework in Frameworks */,
 				9D6B5958638DDEABD8D5CFB3 /* Security.framework in Frameworks */,
+				5AF0A1000000000000000001 /* SafariServices.framework in Frameworks */,
 				D0FD0591905458F9FE9F5EC0 /* UIKit.framework in Frameworks */,
 				91C1A7276FCD571936CE48D8 /* WebKit.framework in Frameworks */,
 			);
@@ -332,6 +337,7 @@
 			isa = PBXGroup;
 			children = (
 				E215E3D331934724C860BAA8 /* main.mm */,
+				5AF0A1000000000000000004 /* SafariAuth.mm */,
 				286D768BFFAB6D91BDE8C96C /* bindings */,
 			);
 			path = businesskit;
@@ -427,6 +433,7 @@
 				54D3F5819CD62968B3103D57 /* MetalKit.framework */,
 				ABD963418D40E14C299E4F3C /* QuartzCore.framework */,
 				7A7706E99AA71EE31514D8D3 /* Security.framework */,
+				5AF0A1000000000000000002 /* SafariServices.framework */,
 				1BF41F8D09D92D0EC7165C08 /* UIKit.framework */,
 				C0797B348C7EF574F062B7BF /* WebKit.framework */,
 			);
@@ -552,6 +559,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				ED51619B5936C1A921F43506 /* main.mm in Sources */,
+				5AF0A1000000000000000003 /* SafariAuth.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -566,7 +574,7 @@
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = 2C77ZB7Z5U;
+				DEVELOPMENT_TEAM = "2C77ZB7Z5U";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -593,7 +601,7 @@
 					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = io.businesskit.desktop;
-				PRODUCT_NAME = BusinessKit;
+				PRODUCT_NAME = "BusinessKit";
 				PROVISIONING_PROFILE_SPECIFIER = "BusinessKit App Store Profile";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -608,7 +616,7 @@
 				CODE_SIGN_ENTITLEMENTS = businesskit_iOS/businesskit_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 2C77ZB7Z5U;
+				DEVELOPMENT_TEAM = "2C77ZB7Z5U";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -635,7 +643,7 @@
 					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = io.businesskit.desktop;
-				PRODUCT_NAME = BusinessKit;
+				PRODUCT_NAME = "BusinessKit";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;

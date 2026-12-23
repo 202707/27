@@ -28,8 +28,8 @@ android {
         applicationId = "io.businesskit.desktop"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "33").toInt().coerceAtLeast(33)
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.0.31")
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "34").toInt().coerceAtLeast(34)
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.0.32")
     }
     signingConfigs {
         create("release") {

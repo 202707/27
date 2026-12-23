@@ -88,13 +88,17 @@ impl CentralDb {
         // 1. Check if user already exists by workos_id
         let mut rows = conn
             .query(
-                "SELECT id FROM users WHERE workos_id = ?1 LIMIT 1",
+                "SELECT id, COALESCE(is_active, 1) FROM users WHERE workos_id = ?1 LIMIT 1",
                 crate::turso_params![workos_id],
             )
             .await?;
 
         if let Some(row) = rows.next().await? {
             let existing_id: String = row.get(0)?;
+            let is_active: i64 = row.get(1).unwrap_or(1);
+            if is_active == 0 {
+                return Err(anyhow!("ACCOUNT_DELETED"));
+            }
             conn.execute(
                 "UPDATE users SET 
                     email = ?1,
@@ -120,13 +124,17 @@ impl CentralDb {
         // 2. Check if user exists by email (e.g. pre-invited)
         let mut email_rows = conn
             .query(
-                "SELECT id FROM users WHERE email = ?1 LIMIT 1",
+                "SELECT id, COALESCE(is_active, 1) FROM users WHERE email = ?1 LIMIT 1",
                 crate::turso_params![email],
             )
             .await?;
 
         if let Some(row) = email_rows.next().await? {
             let existing_id: String = row.get(0)?;
+            let is_active: i64 = row.get(1).unwrap_or(1);
+            if is_active == 0 {
+                return Err(anyhow!("ACCOUNT_DELETED"));
+            }
             conn.execute(
                 "UPDATE users SET 
                     workos_id = ?1,
@@ -856,11 +864,125 @@ impl CentralDb {
         }
     }
 
-    // ── Profiles list ─────────────────────────────────────────────────────────
+    // ── Profiles list & soft-delete ──────────────────────────────────────────
 
-    /// Primary: fetch all profiles for a user by user_id.
+    /// Ensures the `is_active` column exists on Central DB `profiles` table.
+    /// Cached per process so PRAGMA table_info runs at most once after succeeding.
+    pub async fn ensure_profiles_is_active_column(&self) -> Result<()> {
+        static ENSURED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if ENSURED.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
+        let conn = self.conn()?;
+        let mut has_col = false;
+        if let Ok(mut rows) = conn
+            .query("PRAGMA table_info(profiles)", crate::turso_params![])
+            .await
+        {
+            while let Ok(Some(row)) = rows.next().await {
+                if let Ok(name) = row.get::<String>(1) {
+                    if name == "is_active" {
+                        has_col = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !has_col {
+            if let Err(e) = conn
+                .execute(
+                    "ALTER TABLE profiles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1",
+                    crate::turso_params![],
+                )
+                .await
+            {
+                let msg = e.to_string().to_lowercase();
+                if !msg.contains("duplicate column") {
+                    return Err(e);
+                }
+            }
+        }
+        ENSURED.store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    /// Returns false if the profile has been soft-deleted (`is_active = 0`).
+    pub async fn is_profile_active(&self, profile_id: &str) -> Result<bool> {
+        let _ = self.ensure_profiles_is_active_column().await;
+        let conn = self.conn()?;
+        let mut rows = conn
+            .query(
+                "SELECT COALESCE(is_active, 1) FROM profiles WHERE id = ?1 LIMIT 1",
+                crate::turso_params![profile_id],
+            )
+            .await?;
+        if let Some(row) = rows.next().await? {
+            let active: i64 = row.get(0).unwrap_or(1);
+            Ok(active != 0)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Soft-deletes a user account in Central DB (Option B):
+    /// 1. Ensures `profiles.is_active` exists.
+    /// 2. Marks all owned profiles `is_active = 0` (no hard delete).
+    /// 3. Deletes `userdb` rows for all owned profiles.
+    /// 4. Marks `users.is_active = 0` (no hard delete).
+    /// Returns the deactivated profile IDs.
+    pub async fn deactivate_user_account(&self, user_id: &str) -> Result<Vec<String>> {
+        self.ensure_profiles_is_active_column().await?;
+        let conn = self.conn()?;
+        let now = chrono::Utc::now().timestamp();
+
+        let mut profile_ids = Vec::new();
+        let mut rows = conn
+            .query(
+                "SELECT id FROM profiles
+                 WHERE user_id = ?1
+                    OR organization_id IN (SELECT id FROM organizations WHERE owner_user_id = ?1)",
+                crate::turso_params![user_id],
+            )
+            .await?;
+        while let Some(row) = rows.next().await? {
+            if let Ok(pid) = row.get::<String>(0) {
+                profile_ids.push(pid);
+            }
+        }
+
+        conn.execute(
+            "DELETE FROM userdb
+             WHERE profile_id IN (
+                 SELECT id FROM profiles
+                 WHERE user_id = ?1
+                    OR organization_id IN (SELECT id FROM organizations WHERE owner_user_id = ?1)
+             )",
+            crate::turso_params![user_id],
+        )
+        .await?;
+
+        conn.execute(
+            "UPDATE profiles
+             SET is_active = 0, updated_at = ?2
+             WHERE user_id = ?1
+                OR organization_id IN (SELECT id FROM organizations WHERE owner_user_id = ?1)",
+            crate::turso_params![user_id, now],
+        )
+        .await?;
+
+        conn.execute(
+            "UPDATE users SET is_active = 0, updated_at = ?2 WHERE id = ?1",
+            crate::turso_params![user_id, now],
+        )
+        .await?;
+
+        Ok(profile_ids)
+    }
+
+    /// Primary: fetch all active profiles for a user by user_id.
     /// profiles.user_id = users.id (internal UUID). Pass users.id, NOT workos_id.
     pub async fn get_profiles_for_user(&self, user_id: &str) -> Result<Vec<crate::Profile>> {
+        let _ = self.ensure_profiles_is_active_column().await;
         let conn = self.conn()?;
         let mut rows = conn
             .query(
@@ -869,7 +991,8 @@ impl CentralDb {
                  FROM profiles p
                  LEFT JOIN organizations o ON o.id = p.organization_id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
-                 WHERE p.user_id = ?1 OR o.owner_user_id = ?1 OR (tm.user_id = ?1 AND tm.status = 'accepted')
+                 WHERE COALESCE(p.is_active, 1) = 1
+                   AND (p.user_id = ?1 OR o.owner_user_id = ?1 OR (tm.user_id = ?1 AND tm.status = 'accepted'))
                  ORDER BY p.created_at ASC",
                 crate::turso_params![user_id],
             )
@@ -884,14 +1007,17 @@ impl CentralDb {
         Ok(profiles)
     }
 
-    /// Fallback: fetch profiles by organization_id (used when user_id unavailable).
+    /// Fallback: fetch active profiles by organization_id (used when user_id unavailable).
     pub async fn get_profiles_for_org(&self, org_id: &str) -> Result<Vec<crate::Profile>> {
+        let _ = self.ensure_profiles_is_active_column().await;
         let conn = self.conn()?;
         let mut rows = conn
             .query(
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
                         created_at, updated_at, allocated_plan, plan_allocated_at
-                 FROM profiles WHERE organization_id = ?1 ORDER BY created_at ASC",
+                 FROM profiles
+                 WHERE organization_id = ?1 AND COALESCE(is_active, 1) = 1
+                 ORDER BY created_at ASC",
                 crate::turso_params![org_id],
             )
             .await?;
@@ -905,9 +1031,10 @@ impl CentralDb {
         Ok(profiles)
     }
 
-    /// Get profiles for an org plus any team-member profiles the user has access to within that org.
+    /// Get active profiles for an org plus any team-member profiles the user has access to within that org.
     /// org_id = organizations.id, user_id = users.id (internal UUID, NOT workos_id).
     pub async fn get_profiles_for_org_and_invites(&self, org_id: &str, user_id: &str) -> Result<Vec<crate::Profile>> {
+        let _ = self.ensure_profiles_is_active_column().await;
         let conn = self.conn()?;
         let mut rows = conn
             .query(
@@ -916,8 +1043,9 @@ impl CentralDb {
                  FROM profiles p
                  LEFT JOIN organizations o ON o.id = p.organization_id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
-                 WHERE (p.organization_id = ?1 AND (p.user_id = ?2 OR o.owner_user_id = ?2 OR (tm.user_id = ?2 AND tm.status = 'accepted')))
-                    OR p.user_id = ?2
+                 WHERE COALESCE(p.is_active, 1) = 1
+                   AND ((p.organization_id = ?1 AND (p.user_id = ?2 OR o.owner_user_id = ?2 OR (tm.user_id = ?2 AND tm.status = 'accepted')))
+                        OR p.user_id = ?2)
                  ORDER BY p.created_at ASC",
                 crate::turso_params![org_id, user_id],
             )

@@ -383,6 +383,13 @@ pub async fn verify_profile_access(state: &AppState, profile_id: &str) -> Result
         .await
         .map_err(|_| format!("Profile not found: {}", profile_id))?;
 
+    if !db.is_profile_active(profile_id).await.unwrap_or(true) {
+        return Err(format!(
+            "Access denied: Profile '{}' has been deactivated.",
+            profile_id
+        ));
+    }
+
     // 2. Fetch organization owner if profile has org
     let mut org_owner_id = None;
     if let Some(ref org_id) = profile.organization_id {

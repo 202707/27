@@ -26,8 +26,15 @@ export default component$(() => {
   const loading = useSignal(true);
   const signingIn = useSignal(false);
   const error = useSignal<string | null>(null);
+  const isIOS = useSignal(false);
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ cleanup }) => {
+    if (typeof navigator !== "undefined") {
+      const ua = navigator.userAgent || "";
+      isIOS.value =
+        /iPhone|iPad|iPod/i.test(ua) ||
+        (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    }
     const navigateAfterAuth = async () => {
       try {
         const { getProjects } = await import("~/lib/ipc");
@@ -80,9 +87,15 @@ export default component$(() => {
       signingIn.value = false;
     });
 
+    // Listen for in-app sign-in sheet cancellation (iOS SFSafariViewController)
+    const unlistenCancel = await listen("auth-cancelled", () => {
+      signingIn.value = false;
+    });
+
     cleanup(() => {
       unlisten();
       unlistenErr();
+      unlistenCancel();
     });
   });
 
@@ -144,10 +157,10 @@ export default component$(() => {
           {signingIn.value ? (
             <>
               <LuLoader2 style="width:16px;height:16px;animation:spin 0.7s linear infinite" />
-              Opening browser…
+              {isIOS.value ? "Signing in…" : "Opening browser…"}
             </>
           ) : (
-            "Sign in with WorkOS"
+            "Sign in"
           )}
         </button>
 
@@ -164,8 +177,14 @@ export default component$(() => {
         </div>
 
         <p style="margin-top:24px;text-align:center;font-size:0.75rem;color:var(--text-muted)">
-          A browser window opens on port 4666 for authentication.
-          <br />Return here after signing in.
+          {isIOS.value ? (
+            <>Secure sign-in opens right inside the app.</>
+          ) : (
+            <>
+              A browser window opens on port 4666 for authentication.
+              <br />Return here after signing in.
+            </>
+          )}
         </p>
       </div>
 

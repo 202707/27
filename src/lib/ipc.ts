@@ -28,6 +28,9 @@ export const signIn = (screenHint?: "sign-in" | "sign-up") =>
 export const signOut = () =>
   invoke<void>("sign_out");
 
+export const deleteAccount = () =>
+  invoke<void>("delete_account");
+
 export interface UserSettingsData {
   id?: string;
   email?: string;

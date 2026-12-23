@@ -11,7 +11,7 @@ use crate::db::schema::Migration;
 
 /// Current schema version maintained independently of the app binary version (`Cargo.toml`).
 /// Bump this only when adding a new `VersionMigrations` bucket below.
-pub const SCHEMA_VERSION: &str = "0.0.31";
+pub const SCHEMA_VERSION: &str = "0.0.32";
 
 #[derive(Clone, Copy)]
 pub struct VersionMigrations {
@@ -192,6 +192,14 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
             id: "profile_apps_hidden_v1",
             table: "profile_apps",
             sql: "ALTER TABLE profile_apps ADD COLUMN hidden TEXT NOT NULL DEFAULT '[]'",
+        }],
+    },
+    VersionMigrations {
+        version: "0.0.32",
+        migrations: &[Migration {
+            id: "profiles_is_active_v1",
+            table: "profiles",
+            sql: "ALTER TABLE profiles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1",
         }],
     },
 ];
@@ -408,8 +416,8 @@ mod tests {
 
     #[test]
     fn test_0_0_24_keeps_single_migration_and_0_0_27_has_clean_tables() {
-        assert_eq!(SCHEMA_VERSION, "0.0.31");
-        assert_eq!(VERSIONED_MIGRATIONS.len(), 6);
+        assert_eq!(SCHEMA_VERSION, "0.0.32");
+        assert_eq!(VERSIONED_MIGRATIONS.len(), 7);
         assert_eq!(VERSIONED_MIGRATIONS[0].version, "0.0.24");
         assert_eq!(VERSIONED_MIGRATIONS[0].migrations.len(), 1);
         assert_eq!(
@@ -420,6 +428,7 @@ mod tests {
         assert_eq!(VERSIONED_MIGRATIONS[3].version, "0.0.29");
         assert_eq!(VERSIONED_MIGRATIONS[4].version, "0.0.30");
         assert_eq!(VERSIONED_MIGRATIONS[5].version, "0.0.31");
+        assert_eq!(VERSIONED_MIGRATIONS[6].version, "0.0.32");
 
         let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.24"), "0.0.27")
             .into_iter()
@@ -477,6 +486,12 @@ mod tests {
             .map(|m| m.id)
             .collect();
         assert_eq!(ids_31, vec!["profile_apps_hidden_v1"]);
+
+        let ids_32: Vec<&str> = migrations_for_upgrade(Some("0.0.31"), "0.0.32")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids_32, vec!["profiles_is_active_v1"]);
     }
 }
 

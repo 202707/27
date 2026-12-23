@@ -899,6 +899,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     avatar_agent_personality TEXT,
     form_id TEXT,
     is_hiring INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
     allocated_plan TEXT DEFAULT 'FREE',
     plan_allocated_at INTEGER DEFAULT 0
   )"#,

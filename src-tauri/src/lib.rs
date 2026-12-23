@@ -12,10 +12,12 @@ static BOOT_DB_READY: AtomicBool = AtomicBool::new(false);
 static LAST_CATCHUP_TRIGGER_TS: AtomicI64 = AtomicI64::new(0);
 static DOMAIN_BG_TICK_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 static KEEP_RUNNING_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 static ALLOW_APP_QUIT: AtomicBool = AtomicBool::new(false);
 
 const BG_PREF_FILE: &str = "keep_running_in_background.txt";
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub(crate) fn should_hide_on_close(
     keep_in_background: bool,
     allow_quit: bool,
@@ -24,6 +26,7 @@ pub(crate) fn should_hide_on_close(
     keep_in_background && !allow_quit && open_window_count <= 1
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn load_keep_running_in_background_pref() -> bool {
     let path = crate::license::get_app_storage_dir().join(BG_PREF_FILE);
     let enabled = std::fs::read_to_string(path)
@@ -868,6 +871,7 @@ pub fn run() {
             commands::auth::sign_in,
             commands::auth::auth_status,
             commands::auth::sign_out,
+            commands::auth::delete_account,
             commands::team::invite_member,
             commands::team::get_pending_invites,
             commands::team::get_team_members,
