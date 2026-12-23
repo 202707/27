@@ -36,6 +36,7 @@ Desktop (Tauri)                         User's Cloudflare account
 ```
 
 - **Decided (Dec 2026): one Worker.** The automation runner lives in `businesskit-web`, the same Worker that already serves website, store and email. It adds `scheduled()` (dispatcher), the `/trigger`, `/webhook/:id`, `/approve` and `/mcp` routes, and the `AgentRunnerWorkflow` class + `workflows` binding to the existing wrangler config. This is the explicit exception to the "never edit businesskit-web" rule; edit it only for this feature, keep changes in new files (`src/automation/…`) plus the minimal entrypoint wiring, and update README/CODEBASE wording.
+- **Users deploy one Worker per profile: the full `businesskit-web` bundle** (site + email + `src/automation/`). The standalone `src/automation/` bundle (`build.automation-worker`) is an internal module and dev-test bundle, never a second Worker a user installs.
 - Consequences to handle (§12 #1): (a) one `scheduled()` handler already exists for the email worker's */5 cron; the dispatcher must be added to it, not replace it. (b) Site CPU limits and the automation CPU limits share one script; keep automation routes off the hot site path. (c) A site redeploy ships new Workflow code while instances are running: step names must stay stable and `flow_steps` interpretation must stay backward compatible, so never rename or reorder runner step ids. (d) Users without a website still get the Worker deployed with automation routes only.
 - Requires a connected Cloudflare account. The gate reads the UserDB `connections` row (`service = 'cloudflare'`, `access_token`, `extra = cfAccountId`), the same one `validate_cloudflare_connection` + `create_connection` write. Do not use `connect_cloudflare` in `ipc.ts` (unused). Without a connection the Automation app shows a connect gate. No fallback local runner.
 
@@ -53,7 +54,7 @@ Desktop (Tauri)                         User's Cloudflare account
 
 **Webhook tokens.** Generated in the app, shown once, rotatable and revocable. Only the SHA-256 hash is stored (`trigger_config.webhook_token_hash`); the Worker hashes the presented token and compares. Cap body size (suggest 32 KB), store the payload in `agent_tasks.input`, pass only the task id to the Workflow. The payload is **untrusted data**: when an `ai` step sees it, it is wrapped (`<untrusted-trigger-data>…</untrusted-trigger-data>`) and the step's system prompt says it is data, not instructions. A webhook, a template or a saved prompt never counts as approval; only an `approval_gate` resolved by the human does.
 
-Desktop → Worker calls are signed (HMAC-SHA256 over body + timestamp, secret in the Connections row, vault-encrypted, pushed to the Worker as `secret_text` at deploy). Reject unsigned or >5 min old requests. The approve endpoint without this would let anyone approve a payment chase.
+Desktop → Worker calls are signed (HMAC-SHA256 over the canonical request `${timestamp}.${METHOD}.${pathname}${search}.${sha256(rawBody)}` in `X-BK-Timestamp` / `X-BK-Signature`, so a signature cannot be replayed on another path, method or body; shipped 23 Dec 2026. App and Worker must be the same version: a 401 on `/automation/capabilities` means update the app and redeploy. Secret in the Connections row, vault-encrypted, pushed to the Worker as `secret_text` at deploy). Reject unsigned or >5 min old requests. The approve endpoint without this would let anyone approve a payment chase.
 
 ## 3. `flow_steps` v1
 
@@ -85,13 +86,13 @@ JSON array, executed in order. Each step has `id`, `type`, `name`, plus type fie
 - `approval_gate` = `step.waitForEvent(name, { type: 'human-approval', timeout: '7 days' })`. **Set the timeout explicitly** (CF default is 24 h, max 365 d). On timeout the call throws and the instance fails: wrap in `try/catch`, set `status='rejected'`, `error='approval_timeout'`. Verified: the option is `type` (the docs overview example's `event` key is not the API). Event `type` must match `^[a-zA-Z0-9_][a-zA-Z0-9-_]*$`, max 100 chars, **no periods**. An event sent before the instance reaches the wait is buffered, so approve-while-running cannot be lost. Never nest `waitForEvent`/`sleep` inside a `step.do`.
 - **Approval state lives in Turso, not in the Workflow.** Spike-verified: `instance.status()` reports `running` while a run waits on `waitForEvent`. `agent_tasks.status='awaiting_approval'` is the source of truth for the UI, the NotificationBell and the dispatcher. `/approve` does a compare-and-set first (`UPDATE agent_tasks SET status='approved' WHERE id=?1 AND status='awaiting_approval'`, proceed only if 1 row changed), then `sendEvent`. A double click or retried call is then harmless.
 - Code between steps must be deterministic: no `Date.now()` or `Math.random()` outside a `step.do`. Resolve `{{...}}` templates from step results only.
-- Secrets (LLM keys, Turso token) come from Worker `secret_text` bindings, never from params or instance metadata (both are readable via `instance.status()`).
+- Secrets: the Turso token and the signing secret come from Worker `secret_text` bindings. **LLM keys are not Worker secrets**: the runner reads them from the profile's `connections` rows in Turso at call time (never `.env`, `.dev.vars` or Worker env; no fallback). Neither kind goes in params, instance metadata or step results (all persisted, readable via `instance.status()`). Load an LLM key inside the step that makes the call and never return it.
 
 ## 4b. Run ownership (no double runs)
 
 Possible runners: cloud Workflow, desktop app (Inbox scheduled send, CRM jobs), and the user's own agent via `businesskit-agent` (Antigravity / Claude Code). Any two firing the same schedule = double email, double stock adjustment, double journal entry.
 
-- **One scheduler of record per agent.** `trigger_config.runner` = `cloud` (default once Cloudflare is connected) or `local` (desktop, only while the app is open, only if no Cloudflare). No new column. Flipping to `cloud` happens on connect.
+- **One scheduler of record per agent: the existing `agents.is_published` column.** `0` = runs locally (desktop / mobile tick, only while the app or background tick is alive); `1` = published to run 24/7 on the Worker (dispatcher), skipped by the local ticker. The code already uses it this way; do not add a second `trigger_config.runner` flag. Publishing = deploy + set `1`; pausing a routine never changes it (below).
 - **Atomic claim before every run, wherever it runs.** Slot = the scheduled time, not "now" (`cron-<agent_id>-<slot_ts>`). `INSERT INTO agent_tasks (... idempotency_key) ... ON CONFLICT DO NOTHING`, then check `affected_row_count` from the Turso pipeline. 0 rows = someone else owns this run, exit. Turso is single-writer, so the unique index is the lock.
 - **Compare-and-set for queued sends.** `UPDATE inbox_messages SET send_status='sending' WHERE id=?1 AND send_status='scheduled'`; send only if 1 row changed. Same pattern for any "due" queue.
 - **Agent-side schedulers exist now.** Antigravity `/automation` and `/schedule`, Claude Code scheduled tasks, Cursor and Factory Automations can all call our MCP tools unattended, on their own cron, outside our claim. Assume it will happen. Therefore:
@@ -117,7 +118,7 @@ Possible runners: cloud Workflow, desktop app (Inbox scheduled send, CRM jobs), 
 ## 6. Agent modes in the cloud
 
 - Cloud runner supports `mode='chat'` (hosted API providers) only. `mode='cli'` (claude / agy / codex subprocess) and PTY cannot run in a Worker. UI disables cloud triggers for CLI agents and says why.
-- Provider keys the user wants available in the cloud are pushed as Worker secrets on deploy, opt-in per provider. Ollama/local models: not available in cloud.
+- Provider keys the cloud may use are the profile's `connections` rows in Turso, opt-in per provider (no row = provider unavailable in the cloud). No LLM keys as Worker secrets and no env fallback; remove any deploy step that pushes them. Ollama / local models and `cli:*` providers: not available in the cloud.
 
 ## 7. Frontend
 
@@ -223,7 +224,7 @@ Positioning stays: they are general-purpose; ours already knows the user's shop,
 9. Signed-request secret storage in the Connections row and rotation on sign-out.
 10. `wait_event_type` must equal the `sendEvent` type exactly. Limits verified (§9); store the string `human-approval`.
 11. Claim insert shape: `agent_tasks` requires `id`, `agent_id`, `profile_id`, `title` (NOT NULL). `agent_id` is not a declared foreign key (the schema comment says it may be a logical id like `'crm'`), so the claim must use the real `agents.id` of the automation and always set `profile_id`. Use `status='pending'`, `idempotency_key=<slot id>`, `workflow_instance_id=<same string>`.
-12. `agents.trigger_config` JSON keys to add by convention (no new column): `runner`, `activated_at`, `webhook_token_hash`.
+12. `agents.trigger_config` JSON keys by convention (no new column): `activated_at`, `webhook_token_hash`, `auto_paused_at`, `auto_paused_reason`, routine cost keys. The runner choice is `agents.is_published`, not a JSON key.
 13. `agent_kb` is gone (Dec 2026). Ignore any mention of it (e.g. the businesskit-agent README); nothing in the runner may read it.
 14. Whether `agents.is_active` plus `trigger_config.activated_at` is enough for the auto-pause count, or an existing column already tracks consecutive failures.
 

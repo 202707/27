@@ -29,6 +29,7 @@ pub fn pages_domain_prompt() -> &'static str {
           * `html`: Clean semantic HTML with `contenteditable=\"true\"` and `data-field=\"<name>\"` on all editable text. Wrap action buttons with `<a href=\"#\" data-field=\"<btn>Url\" data-element-type=\"link\"><button data-field=\"<btn>\" data-element-type=\"button\">Text</button></a>`.\n\
           * `css`: Scoped CSS under a unique container class (e.g. `.comp-faq-custom { ... }`), min 80px 24px desktop padding, and design system tokens (`var(--surface-1, #09090b)`, `var(--surface-2, #18181b)`, `var(--accent, #38bdf8)`, `var(--text-primary, #ffffff)`, `var(--text-secondary, #a1a1aa)`).\n\
           * `schema`: Explicit field definitions array (`[{ name: \"title\", label: \"Headline\", type: \"text\" }, { name: \"primaryBtnUrl\", label: \"Button Link\", type: \"url\" }, { name: \"bgColor\", label: \"Background Color\", type: \"color\" }]`).\n\
+          * NATIVE SUBMISSION FORMS: Whenever a component collects submissions (`<form>` with inputs/textarea/select or `form_questions`), `component_create` automatically creates & publishes a native `forms` + `questions` record FIRST and wires `data-bk-form-id`, `data-bk-form-slug`, and `action=\"/api/forms/<slug>/submit\"` (or pass `form_id` to reuse an existing form).\n\
        3. ASSEMBLE INTO PAGE: Call `page_create` (or `page_update`) and assemble the page sections in order, using `{ 'type': 'custom', 'component_id': id }` alongside native sections.\n\
      - TOOLS: `page_create`, `page_get`, `page_update`, `page_publish`, `page_list`, `page_get_section_schema`, `component_create`, `component_list`, `component_get`.\n\
      =============================================\n\n"
@@ -67,7 +68,8 @@ pub fn pages_command_directive(trimmed: &str) -> Option<&'static str> {
              3. Generate bespoke HTML and scoped CSS matching the learned category standards: high visual polish, responsive mobile layout, and design system CSS variables (`var(--surface-1)`, `var(--accent)`, `var(--text-primary)`).\n\
              4. In the HTML, include `contenteditable=\"true\"` and `data-field=\"<fieldName>\"` on text elements. Wrap buttons with `<a href=\"#\" data-field=\"<btn>Url\" data-element-type=\"link\"><button data-field=\"<btn>\" data-element-type=\"button\">Text</button></a>`.\n\
              5. Provide explicit `schema` in `component_create` with fields for texts, URLs, and colors (`type: \"color\"`). Set `collection` to the normalized category name.\n\
-             6. Execute `component_create` and return the component ID and usage snippet for page assembly.\n\
+             6. NATIVE SUBMISSIONS: If the component collects user input via a `<form>` (lead capture, contact, waitlist, application, feedback), include named `<input>`/`<textarea>`/`<select>` fields (or pass `form_id`/`form_questions`); `component_create` auto-creates the backing native `forms` + `questions` record first and wires `/api/forms/<slug>/submit`.\n\
+             7. Execute `component_create` and return the component ID, backing form slug/ID (if any), and usage snippet for page assembly.\n\
              ===================================================\n\n",
         )
     } else {

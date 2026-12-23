@@ -59,6 +59,7 @@ aws-sdk-sesv2 = "1.51"
 
 # Dates
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 
 # OS Keychain — Turso creds + CF token, never plaintext on disk
 

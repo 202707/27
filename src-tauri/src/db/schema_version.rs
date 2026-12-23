@@ -1,3 +1,6 @@
+use crate::db::schema::agents::{
+    AGENT_CHAT_SESSIONS_IDX_GROUP_SQL, BOT_GROUPS_CREATE_SQL, BOT_GROUPS_IDX_PROFILE_SQL,
+};
 use crate::db::schema::artifacts::ARTIFACTS_CREATE_SQL;
 use crate::db::schema::inbox::{
     INBOX_RULES_CONDITIONS_MIGRATION_SQL, INBOX_RULES_LEARNED_MIGRATION_SQL,
@@ -8,7 +11,7 @@ use crate::db::schema::Migration;
 
 /// Current schema version maintained independently of the app binary version (`Cargo.toml`).
 /// Bump this only when adding a new `VersionMigrations` bucket below.
-pub const SCHEMA_VERSION: &str = "0.0.29";
+pub const SCHEMA_VERSION: &str = "0.0.31";
 
 #[derive(Clone, Copy)]
 pub struct VersionMigrations {
@@ -137,6 +140,59 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
                 sql: "INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000054', 'Solutions', 'Industry and role-based solutions', 'solutions', 'cat_54')",
             },
         ],
+    },
+    VersionMigrations {
+        version: "0.0.30",
+        migrations: &[
+            Migration {
+                id: "agent_chat_sessions_summary_v1",
+                table: "agent_chat_sessions",
+                sql: "ALTER TABLE agent_chat_sessions ADD COLUMN summary TEXT",
+            },
+            Migration {
+                id: "agent_chat_sessions_group_id_v1",
+                table: "agent_chat_sessions",
+                sql: "ALTER TABLE agent_chat_sessions ADD COLUMN group_id TEXT",
+            },
+            Migration {
+                id: "agent_chat_sessions_idx_group_v1",
+                table: "agent_chat_sessions",
+                sql: AGENT_CHAT_SESSIONS_IDX_GROUP_SQL,
+            },
+            Migration {
+                id: "agent_chat_messages_sender_agent_id_v1",
+                table: "agent_chat_messages",
+                sql: "ALTER TABLE agent_chat_messages ADD COLUMN sender_agent_id TEXT",
+            },
+            Migration {
+                id: "agent_chat_messages_sender_name_v1",
+                table: "agent_chat_messages",
+                sql: "ALTER TABLE agent_chat_messages ADD COLUMN sender_name TEXT",
+            },
+            Migration {
+                id: "agent_chat_messages_metadata_json_v1",
+                table: "agent_chat_messages",
+                sql: "ALTER TABLE agent_chat_messages ADD COLUMN metadata_json TEXT",
+            },
+            Migration {
+                id: "bot_groups_create_v1",
+                table: "bot_groups",
+                sql: BOT_GROUPS_CREATE_SQL,
+            },
+            Migration {
+                id: "bot_groups_idx_profile_v1",
+                table: "bot_groups",
+                sql: BOT_GROUPS_IDX_PROFILE_SQL,
+            },
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.31",
+        migrations: &[Migration {
+            id: "profile_apps_hidden_v1",
+            table: "profile_apps",
+            sql: "ALTER TABLE profile_apps ADD COLUMN hidden TEXT NOT NULL DEFAULT '[]'",
+        }],
     },
 ];
 
@@ -352,8 +408,8 @@ mod tests {
 
     #[test]
     fn test_0_0_24_keeps_single_migration_and_0_0_27_has_clean_tables() {
-        assert_eq!(SCHEMA_VERSION, "0.0.29");
-        assert_eq!(VERSIONED_MIGRATIONS.len(), 4);
+        assert_eq!(SCHEMA_VERSION, "0.0.31");
+        assert_eq!(VERSIONED_MIGRATIONS.len(), 6);
         assert_eq!(VERSIONED_MIGRATIONS[0].version, "0.0.24");
         assert_eq!(VERSIONED_MIGRATIONS[0].migrations.len(), 1);
         assert_eq!(
@@ -362,6 +418,8 @@ mod tests {
         );
         assert_eq!(VERSIONED_MIGRATIONS[2].version, "0.0.28");
         assert_eq!(VERSIONED_MIGRATIONS[3].version, "0.0.29");
+        assert_eq!(VERSIONED_MIGRATIONS[4].version, "0.0.30");
+        assert_eq!(VERSIONED_MIGRATIONS[5].version, "0.0.31");
 
         let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.24"), "0.0.27")
             .into_iter()
@@ -395,6 +453,30 @@ mod tests {
         assert!(ids_29.contains(&"cms_hub_52_changelog_v1"));
         assert!(ids_29.contains(&"cms_hub_53_use_cases_v1"));
         assert!(ids_29.contains(&"cms_hub_54_solutions_v1"));
+
+        let ids_30: Vec<&str> = migrations_for_upgrade(Some("0.0.29"), "0.0.30")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(
+            ids_30,
+            vec![
+                "agent_chat_sessions_summary_v1",
+                "agent_chat_sessions_group_id_v1",
+                "agent_chat_sessions_idx_group_v1",
+                "agent_chat_messages_sender_agent_id_v1",
+                "agent_chat_messages_sender_name_v1",
+                "agent_chat_messages_metadata_json_v1",
+                "bot_groups_create_v1",
+                "bot_groups_idx_profile_v1",
+            ]
+        );
+
+        let ids_31: Vec<&str> = migrations_for_upgrade(Some("0.0.30"), "0.0.31")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids_31, vec!["profile_apps_hidden_v1"]);
     }
 }
 

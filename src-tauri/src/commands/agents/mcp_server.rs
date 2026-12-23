@@ -459,6 +459,23 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                             &arguments,
                         )
                         .await
+                    } else if clean_name == "session_summary_update" {
+                        let env_bot_id = std::env::var("BIZKIT_BOT_ID")
+                            .ok()
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        let env_sess_id = std::env::var("BIZKIT_SESSION_ID")
+                            .ok()
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        crate::commands::agents::bots::execute_session_summary_update(
+                            conn,
+                            &target_profile_id,
+                            env_sess_id.as_deref(),
+                            env_bot_id.as_deref(),
+                            &arguments,
+                        )
+                        .await
                     } else {
                         tools::execute(clean_name, arguments, &ctx).await
                     };
@@ -572,7 +589,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 126);
+        assert_eq!(mcp_tools.len(), 140);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());

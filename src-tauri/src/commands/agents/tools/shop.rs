@@ -3,7 +3,8 @@
 
 use super::helpers::{
     get_or_create_default_warehouse, get_stock_balance, parse_date_to_timestamp,
-    resolve_or_create_item_with_params, resolve_or_create_vendor, ItemCreationParams,
+    resolve_or_create_item_with_params, resolve_or_create_vendor, run_idempotent_write,
+    ItemCreationParams,
 };
 use super::ToolCtx;
 use crate::db::turso::{TursoConn, TursoParam};
@@ -63,6 +64,13 @@ pub async fn get_or_create_tax_rate(
 }
 
 pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    run_idempotent_write(ctx, "inventory_receive_purchase_invoice", &args, || {
+        inventory_receive_purchase_invoice_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn inventory_receive_purchase_invoice_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let vendor_name = args
         .get("vendor_name")
         .and_then(Value::as_str)
@@ -776,6 +784,13 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
 }
 
 pub async fn inventory_add_stock(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    run_idempotent_write(ctx, "inventory_add_stock", &args, || {
+        inventory_add_stock_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn inventory_add_stock_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let sku_or_item = args
         .get("sku")
         .and_then(Value::as_str)
@@ -980,6 +995,13 @@ pub async fn inventory_get_levels(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
 }
 
 pub async fn invoice_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    run_idempotent_write(ctx, "invoice_create", &args, || {
+        invoice_create_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn invoice_create_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let customer_ref = args
         .get("customer_id")
         .and_then(Value::as_str)
@@ -1200,6 +1222,13 @@ pub async fn invoice_send(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
 ///   - Records stock ledger movements with movement_type = 'sale' (qty_out).
 ///   - Optionally resolves or auto-creates customer by name.
 pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    run_idempotent_write(ctx, "shop_create_new_bill", &args, || {
+        shop_create_new_bill_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn shop_create_new_bill_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     // ── Parse top-level fields ────────────────────────────────────────────────
     let raw_lines = args
         .get("line_items")

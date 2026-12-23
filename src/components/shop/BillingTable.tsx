@@ -22,6 +22,8 @@ export interface BillingTableProps {
   loadingMore?: boolean;
   pageSize?: number;
   showProfitColumns?: boolean;
+  emptyTitle?: string;
+  emptySubtitle?: string;
   onLoadMore$?: PropFunction<() => void>;
   onSelectInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
   onEditInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
@@ -99,6 +101,8 @@ export const BillingTable = component$<BillingTableProps>(({
   loadingMore = false,
   pageSize = 30,
   showProfitColumns = true,
+  emptyTitle,
+  emptySubtitle,
   onLoadMore$,
   onSelectInvoice$,
   onDeleteInvoice$,
@@ -155,10 +159,10 @@ export const BillingTable = component$<BillingTableProps>(({
           <LuFileText style={{ width: "1.5rem", height: "1.5rem" }} />
         </div>
         <div style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)" }}>
-          No invoices yet
+          {emptyTitle || "No invoices yet"}
         </div>
         <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-          Hit "New Bill (POS)" to record and print your first sale.
+          {emptySubtitle || "Hit \"New Bill (POS)\" to record and print your first sale."}
         </div>
       </div>
     );

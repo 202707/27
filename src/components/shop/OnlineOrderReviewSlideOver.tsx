@@ -32,6 +32,11 @@ import { fmtMoney } from "~/lib/fin-format";
 import type { InvoiceDetail, InvoiceLine } from "./InvoiceDetailSlideOver";
 import type { ItemBatch } from "./NewBillModal";
 import type { CustomerBillingContext } from "./CustomerDetailSlideOver";
+import {
+  InvoiceQuickDetailHost,
+  OutstandingInvoicesList,
+  type QuickInvoiceTarget,
+} from "./OutstandingInvoicesSection";
 export type { ItemBatch };
 
 export interface AcceptForBillingPayload {
@@ -72,6 +77,7 @@ export const OnlineOrderReviewSlideOver = component$<OnlineOrderReviewSlideOverP
   // Credit Line & Customer Context state (matches CustomerDetailSlideOver)
   const creditContext = useSignal<CustomerBillingContext | null>(null);
   const showOutstanding = useSignal(false);
+  const selectedOutstandingInvoice = useSignal<QuickInvoiceTarget | null>(null);
   const isEditingCreditLimit = useSignal(false);
   const newCreditLimit = useSignal("");
 
@@ -341,6 +347,7 @@ export const OnlineOrderReviewSlideOver = component$<OnlineOrderReviewSlideOverP
   });
 
   return (
+    <>
     <SlideOver
       open={open}
       title={order.value ? `Review B2B Order ${order.value.doc_number}` : "Review B2B Online Order"}
@@ -589,27 +596,19 @@ export const OnlineOrderReviewSlideOver = component$<OnlineOrderReviewSlideOverP
                   </div>
 
                   {/* Outstanding Invoices Accordion */}
-                  {creditContext.value.outstanding_invoices.length > 0 && (
-                    <div style={{ marginTop: "0.5rem", borderTop: "1px solid var(--border)", paddingTop: "0.4rem" }}>
-                      <button
-                        type="button"
-                        onClick$={() => { showOutstanding.value = !showOutstanding.value; }}
-                        style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.75rem", cursor: "pointer", padding: 0, textDecoration: "underline" }}
-                      >
-                        {showOutstanding.value ? "Hide prior unpaid invoices" : `View ${creditContext.value.outstanding_invoices.length} prior unpaid invoice(s)`}
-                      </button>
-                      {showOutstanding.value && (
-                        <div style={{ marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.35rem", maxHeight: "130px", overflowY: "auto" }}>
-                          {creditContext.value.outstanding_invoices.map((inv) => (
-                            <div key={inv.document_id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", padding: "0.25rem 0", borderBottom: "1px solid var(--border)" }}>
-                              <span style={{ color: "var(--text-primary)" }}>{inv.doc_number}</span>
-                              <span style={{ color: "var(--error, #ef4444)", fontWeight: "600" }}>Due: {fmtMoney(inv.amount_due)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <OutstandingInvoicesList
+                    invoices={creditContext.value.outstanding_invoices}
+                    open={showOutstanding}
+                    marginTop="0.5rem"
+                    paddingTop="0.4rem"
+                    onSelect$={$((inv: QuickInvoiceTarget) => {
+                      selectedOutstandingInvoice.value = {
+                        ...inv,
+                        customer_name: creditContext.value?.customer_name || order.value?.customer_name || null,
+                        customer_phone: creditContext.value?.phone || order.value?.customer_phone || null,
+                      };
+                    })}
+                  />
                 </div>
               ) : (
                 <div style={{ padding: "0.25rem 0" }}>
@@ -1000,5 +999,21 @@ export const OnlineOrderReviewSlideOver = component$<OnlineOrderReviewSlideOverP
         </div>
       )}
     </SlideOver>
+
+    <InvoiceQuickDetailHost
+      selected={selectedOutstandingInvoice}
+      zIndex={100020}
+      onPaymentRecorded$={$(async () => {
+        const custId = creditContext.value?.customer_id || order.value?.customer_id;
+        if (!custId) return;
+        try {
+          const ctx = await invoke<CustomerBillingContext>("shop_get_customer_billing_context", {
+            customerId: custId,
+          });
+          creditContext.value = ctx;
+        } catch { /* ignore */ }
+      })}
+    />
+    </>
   );
 });

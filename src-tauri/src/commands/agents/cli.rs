@@ -1236,7 +1236,15 @@ pub async fn run_cli_turn_for_profile(
     .await;
     if let Some(bot) = active_bot {
         system_prompt.push_str("\n\n");
-        system_prompt.push_str(&crate::commands::agents::bots::build_bot_prompt_section(bot));
+        system_prompt.push_str(
+            &crate::commands::agents::bots::build_bot_prompt_section_with_summaries(
+                &conn,
+                &profile_id,
+                bot,
+                Some(session_id),
+            )
+            .await,
+        );
     }
 
     let current_exe = std::env::current_exe()
@@ -1308,6 +1316,7 @@ pub async fn run_cli_turn_for_profile(
             if let Some(bot) = active_bot {
                 cmd.env("BIZKIT_BOT_ID", &bot.id);
             }
+            cmd.env("BIZKIT_SESSION_ID", session_id);
             cmd.stdin(Stdio::piped());
             cmd.stdout(Stdio::piped());
             cmd.stderr(Stdio::piped());
@@ -2049,14 +2058,18 @@ pub async fn run_cli_turn_for_profile(
         Some(json!(all_tool_results).to_string())
     };
 
+    let sender_agent_id = active_bot.map(|b| b.id.clone());
+    let sender_name = active_bot.map(|b| b.name.clone());
     conn.execute(
-        "INSERT INTO agent_chat_messages (id, session_id, role, content, tool_calls_json, created_at) \
-         VALUES (?1, ?2, 'assistant', ?3, ?4, strftime('%s','now'))",
+        "INSERT INTO agent_chat_messages (id, session_id, role, content, tool_calls_json, sender_agent_id, sender_name, created_at) \
+         VALUES (?1, ?2, 'assistant', ?3, ?4, ?5, ?6, strftime('%s','now'))",
         crate::turso_params![
             assistant_msg_id,
             session_id.to_string(),
             total_assistant_text.clone(),
-            tool_calls_json.clone()
+            tool_calls_json.clone(),
+            sender_agent_id,
+            sender_name
         ],
     )
     .await
@@ -2118,6 +2131,10 @@ pub async fn run_cli_turn_for_profile(
 
     let _ = aggregate_agent_analytics(&conn, &profile_id).await;
 
+    let sender_agent_id_ev = active_bot.map(|b| b.id.clone());
+    let sender_name_ev = active_bot.map(|b| b.name.clone());
+    let sender_slug_ev = active_bot.and_then(|b| b.slug.clone());
+
     // Emit chat-done event
     let _ = app.emit(
         "chat-done",
@@ -2126,6 +2143,13 @@ pub async fn run_cli_turn_for_profile(
             session_id: session_id.to_string(),
             content: total_assistant_text,
             tool_results: all_tool_results,
+            sender_agent_id: sender_agent_id_ev,
+            sender_name: sender_name_ev,
+            sender_slug: sender_slug_ev,
+            total_tokens: Some(total_turn_tokens),
+            total_cost: Some(turn_cost),
+            delegated_tokens: None,
+            delegated_cost: None,
         },
     );
 

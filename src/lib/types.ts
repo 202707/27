@@ -2174,7 +2174,9 @@ export interface ChatSession {
   user_id?: string | null;
   staff_id?: string | null;
   agent_id?: string | null;
+  group_id?: string | null;
   title: string;
+  summary?: string | null;
   model?: string | null;
   provider?: string | null;
   mode?: "hosted" | "cli" | "pty" | string | null;
@@ -2276,6 +2278,9 @@ export interface ChatMessage {
   role: "user" | "assistant" | "system";
   content: string;
   tool_calls_json: string | null;
+  sender_agent_id?: string | null;
+  sender_name?: string | null;
+  metadata_json?: string | null;
   created_at: number;
 }
 
@@ -2323,6 +2328,31 @@ export interface ChatDonePayload {
   session_id: string;
   content: string;
   tool_results: Array<{ tool: string; id: string; result: unknown }>;
+  sender_agent_id?: string | null;
+  sender_name?: string | null;
+  sender_slug?: string | null;
+  total_tokens?: number;
+  total_cost?: number;
+  delegated_tokens?: number;
+  delegated_cost?: number;
+}
+
+export interface ChatBotSpeakerPayload {
+  request_id: string;
+  session_id: string;
+  sender_agent_id: string;
+  sender_name: string;
+  sender_slug?: string | null;
+  status: "speaking" | "done";
+}
+
+export interface GroupTurnCompletePayload {
+  request_id: string;
+  session_id: string;
+  group_id: string;
+  turns: number;
+  total_tokens: number;
+  total_cost: number;
 }
 
 export interface ChatErrorPayload {
@@ -3124,7 +3154,6 @@ export interface AutomationCfStatus {
   workerName: string | null;
   profileTimezone: string;
   connectedAiProviders: string[];
-  syncedAiProviders: string[];
 }
 
 export interface AutomationAgentRow {
@@ -3267,7 +3296,10 @@ export interface BotRow extends AutomationAgentRow {
   last_message_preview?: string | null;
   last_session_at?: number | null;
   pending_approvals: number;
+  unread_routines: number;
   sessions_count: number;
+  routine_spend_today?: number;
+  cloud_run_overdue?: boolean;
 }
 
 export interface CreateBotInput {
@@ -3281,6 +3313,7 @@ export interface CreateBotInput {
   systemPrompt?: string | null;
   allowedTools?: string | null;
   approvalMode?: string | null;
+  handoffTargets?: string | null;
   cmsId?: string | null;
   cmsSlug?: string | null;
   imageUrl?: string | null;
@@ -3291,6 +3324,8 @@ export interface CreateBotInput {
   scheduleTz?: string | null;
   userPrompt?: string | null;
   isPublished?: boolean | null;
+  routineMaxCostPerRun?: number | null;
+  routineDailySpendCap?: number | null;
 }
 
 export interface UpdateBotInput {
@@ -3305,6 +3340,7 @@ export interface UpdateBotInput {
   systemPrompt?: string | null;
   allowedTools?: string | null;
   approvalMode?: string | null;
+  handoffTargets?: string | null;
   cmsId?: string | null;
   cmsSlug?: string | null;
   clearCms?: boolean | null;
@@ -3318,6 +3354,62 @@ export interface UpdateBotInput {
   scheduleTz?: string | null;
   userPrompt?: string | null;
   isPublished?: boolean | null;
+  clearRoutinePause?: boolean | null;
+  routineMaxCostPerRun?: number | null;
+  routineDailySpendCap?: number | null;
+}
+
+export interface BotGroupMemberSummary {
+  id: string;
+  name: string;
+  slug?: string | null;
+  role?: string | null;
+  domain: string;
+  image_url?: string | null;
+  is_active: boolean;
+}
+
+export interface BotGroupRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  member_ids: string[];
+  members: BotGroupMemberSummary[];
+  lead_agent_id?: string | null;
+  routing_mode: 'mentions_or_lead' | 'mentions_only' | string;
+  max_auto_turns: number;
+  is_archived: boolean;
+  last_session_id?: string | null;
+  last_message_preview?: string | null;
+  last_session_at?: number | null;
+  pending_approvals: number;
+  sessions_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateBotGroupInput {
+  name: string;
+  slug?: string | null;
+  description?: string | null;
+  memberIds: string[];
+  leadAgentId?: string | null;
+  routingMode?: 'mentions_or_lead' | 'mentions_only' | null;
+  maxAutoTurns?: number | null;
+}
+
+export interface UpdateBotGroupInput {
+  id: string;
+  name?: string | null;
+  slug?: string | null;
+  description?: string | null;
+  memberIds?: string[] | null;
+  leadAgentId?: string | null;
+  clearLead?: boolean | null;
+  routingMode?: 'mentions_or_lead' | 'mentions_only' | null;
+  maxAutoTurns?: number | null;
 }
 
 // ── Artifacts (slides, report, video, carousel) ───────────────────────────────

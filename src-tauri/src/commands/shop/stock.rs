@@ -26,6 +26,8 @@ pub struct Warehouse {
     pub profile_id: String,
     pub name: String,
     pub warehouse_type: String,
+    #[serde(default)]
+    pub address: Option<String>,
     pub is_default: i64,
     pub is_active: i64,
 }
@@ -60,6 +62,7 @@ pub struct ReceiveStockData {
     pub vehicle_number: Option<String>,  // Vehicle #
     pub transaction_id: Option<String>,  // Payment Txn / UTR #
     pub payment_method: Option<String>,  // cash, upi, bank_transfer, card, credit
+    pub payment_date: Option<i64>,       // Payment date (Unix sec or ms) when upfront payment is recorded
     pub media_id: Option<String>,        // Invoice attachment / screenshot media_id
     pub amount_paid: Option<f64>,        // Amount paid (partial or full)
 }
@@ -297,7 +300,7 @@ pub async fn shop_seed_warehouses(
 
     let mut rows = conn
         .query(
-            "SELECT id, profile_id, name, warehouse_type, is_default, is_active \
+            "SELECT id, profile_id, name, warehouse_type, address, is_default, is_active \
              FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY is_default DESC, name ASC",
             crate::turso_params![profile_id],
         )
@@ -311,8 +314,9 @@ pub async fn shop_seed_warehouses(
             profile_id: row.get(1).unwrap_or_default(),
             name: row.get(2).unwrap_or_default(),
             warehouse_type: row.get(3).unwrap_or_else(|_| "store".into()),
-            is_default: row.get(4).unwrap_or(0),
-            is_active: row.get(5).unwrap_or(1),
+            address: row.get(4).ok(),
+            is_default: row.get(5).unwrap_or(0),
+            is_active: row.get(6).unwrap_or(1),
         });
     }
     Ok(out)
@@ -329,7 +333,7 @@ pub async fn shop_list_warehouses(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, name, warehouse_type, is_default, is_active \
+        "SELECT id, profile_id, name, warehouse_type, address, is_default, is_active \
          FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY is_default DESC, name ASC",
         crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
@@ -341,8 +345,9 @@ pub async fn shop_list_warehouses(
             profile_id: row.get(1).unwrap_or_default(),
             name: row.get(2).unwrap_or_default(),
             warehouse_type: row.get(3).unwrap_or_else(|_| "store".into()),
-            is_default: row.get(4).unwrap_or(0),
-            is_active: row.get(5).unwrap_or(1),
+            address: row.get(4).ok(),
+            is_default: row.get(5).unwrap_or(0),
+            is_active: row.get(6).unwrap_or(1),
         });
     }
 
@@ -384,7 +389,7 @@ pub async fn shop_create_warehouse(
             profile_id.clone(),
             data.name.clone(),
             wh_type.clone(),
-            data.address,
+            data.address.clone(),
             is_default,
         ],
     )
@@ -396,6 +401,7 @@ pub async fn shop_create_warehouse(
         profile_id,
         name: data.name,
         warehouse_type: wh_type,
+        address: data.address,
         is_default,
         is_active: 1,
     })
@@ -431,7 +437,7 @@ pub async fn shop_update_warehouse(
         crate::turso_params![
             data.name.clone(),
             wh_type.clone(),
-            data.address,
+            data.address.clone(),
             is_default,
             warehouse_id.clone(),
             profile_id.clone(),
@@ -445,12 +451,14 @@ pub async fn shop_update_warehouse(
         profile_id,
         name: data.name,
         warehouse_type: wh_type,
+        address: data.address,
         is_default,
         is_active: 1,
     })
 }
 
 /// Soft-delete a warehouse (sets is_active = 0).
+/// Prevents removing the last active warehouse and reassigns default if needed.
 #[tauri::command]
 pub async fn shop_delete_warehouse(
     warehouse_id: String,
@@ -460,12 +468,54 @@ pub async fn shop_delete_warehouse(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let active_count: i64 = {
+        let mut r = conn
+            .query(
+                "SELECT COUNT(*) FROM shop_warehouses WHERE profile_id = ? AND is_active = 1",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Ok(Some(row)) = r.next().await {
+            row.get(0).unwrap_or(0)
+        } else {
+            0
+        }
+    };
+    if active_count <= 1 {
+        return Err("Cannot delete the only active warehouse".to_string());
+    }
+
     conn.execute(
-        "UPDATE shop_warehouses SET is_active = 0 WHERE id = ? AND profile_id = ?",
-        crate::turso_params![warehouse_id, profile_id],
+        "UPDATE shop_warehouses SET is_active = 0, is_default = 0 WHERE id = ? AND profile_id = ?",
+        crate::turso_params![warehouse_id, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    let default_count: i64 = {
+        let mut r = conn
+            .query(
+                "SELECT COUNT(*) FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 AND is_default = 1",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Ok(Some(row)) = r.next().await {
+            row.get(0).unwrap_or(0)
+        } else {
+            0
+        }
+    };
+    if default_count == 0 {
+        let _ = conn
+            .execute(
+                "UPDATE shop_warehouses SET is_default = 1 \
+                 WHERE id = (SELECT id FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY created_at ASC LIMIT 1)",
+                crate::turso_params![profile_id],
+            )
+            .await;
+    }
 
     Ok(())
 }
@@ -707,17 +757,19 @@ pub async fn shop_receive_stock(
     if paid_amt > 0.0 {
         let pay_id = new_id("pay");
         let pay_mode = data.payment_method.unwrap_or_else(|| "cash".to_string());
+        let pay_ts = super::payments::normalize_payment_ts(data.payment_date);
         conn.execute(
             "INSERT INTO shop_document_payments \
-             (id, profile_id, document_id, amount, payment_mode, reference) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+             (id, profile_id, document_id, amount, payment_mode, reference, payment_date, notes) \
+             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, strftime('%s','now')), 'Initial vendor payment')",
             crate::turso_params![
                 pay_id,
                 profile_id.clone(),
                 doc_id.clone(),
                 paid_amt,
                 pay_mode,
-                data.transaction_id
+                data.transaction_id,
+                pay_ts
             ],
         )
         .await
@@ -1583,6 +1635,8 @@ pub struct GoodsReceiptDetail {
     pub vehicle_number: Option<String>,
     pub media_id: Option<String>,
     pub lines: Vec<GoodsReceiptLineDetail>,
+    #[serde(default)]
+    pub payments: Vec<super::billing::DocumentPayment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1805,6 +1859,7 @@ pub async fn shop_get_goods_receipt(
             vehicle_number: row.get(44).ok(),
             media_id: row.get(45).ok(),
             lines: Vec::new(),
+            payments: Vec::new(),
         }
     } else {
         return Err("Goods receipt not found".to_string());
@@ -1864,6 +1919,9 @@ pub async fn shop_get_goods_receipt(
 
     let mut result = summary;
     result.lines = lines;
+    result.payments = super::payments::fetch_document_payments_inner(&conn, &result.summary.id)
+        .await
+        .unwrap_or_default();
     Ok(result)
 }
 
@@ -2112,25 +2170,43 @@ pub async fn shop_update_receive_stock(
         ],
     ).await.map_err(|e| format!("update doc: {}", e))?;
 
-    // Step 5: Record payment if any
+    // Step 5: Record initial payment only if none exists yet (avoid duplicating installments on edit)
     if paid_amt > 0.0 {
-        let pay_id = new_id("pay");
-        let pay_mode = data.payment_method.unwrap_or_else(|| "cash".to_string());
-        conn.execute(
-            "INSERT INTO shop_document_payments \
-             (id, profile_id, document_id, amount, payment_mode, reference) \
-             VALUES (?, ?, ?, ?, ?, ?)",
-            crate::turso_params![
-                pay_id,
-                profile_id.clone(),
-                doc_id.clone(),
-                paid_amt,
-                pay_mode,
-                data.transaction_id
-            ],
-        )
-        .await
-        .ok();
+        let existing_count: i64 = {
+            let mut r = conn
+                .query(
+                    "SELECT COUNT(*) FROM shop_document_payments WHERE document_id = ?",
+                    crate::turso_params![doc_id.clone()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Ok(Some(row)) = r.next().await {
+                row.get(0).unwrap_or(0)
+            } else {
+                0
+            }
+        };
+        if existing_count == 0 {
+            let pay_id = new_id("pay");
+            let pay_mode = data.payment_method.unwrap_or_else(|| "cash".to_string());
+            let pay_ts = super::payments::normalize_payment_ts(data.payment_date);
+            conn.execute(
+                "INSERT INTO shop_document_payments \
+                 (id, profile_id, document_id, amount, payment_mode, reference, payment_date, notes) \
+                 VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, strftime('%s','now')), 'Initial vendor payment')",
+                crate::turso_params![
+                    pay_id,
+                    profile_id.clone(),
+                    doc_id.clone(),
+                    paid_amt,
+                    pay_mode,
+                    data.transaction_id,
+                    pay_ts
+                ],
+            )
+            .await
+            .ok();
+        }
     }
 
     // Step 6: Re-insert ledger rows, batches, and document lines

@@ -93,6 +93,27 @@ pub const AGENT_TASKS_IDX_PARENT_SQL: &str =
 pub const AGENT_TASKS_IDX_IDEM_SQL: &str =
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tasks_idem ON agent_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL";
 
+pub const AGENT_CHAT_SESSIONS_IDX_GROUP_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_agent_chat_sessions_group ON agent_chat_sessions (profile_id, group_id, updated_at DESC)";
+
+pub const BOT_GROUPS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS bot_groups (
+    id              TEXT PRIMARY KEY,
+    profile_id      TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    slug            TEXT NOT NULL,
+    description     TEXT,
+    member_ids      TEXT NOT NULL DEFAULT '[]',
+    lead_agent_id   TEXT,
+    routing_mode    TEXT NOT NULL DEFAULT 'mentions_or_lead',
+    max_auto_turns  INTEGER NOT NULL DEFAULT 6,
+    is_archived     INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const BOT_GROUPS_IDX_PROFILE_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_bot_groups_profile ON bot_groups (profile_id, is_archived, updated_at DESC)";
+
 pub const SCHEMA_SQL: &[&str] = &[
     // ── agent_analytics (1 row per profile - AI Agent & Autonomous System usage) ──
     r#"CREATE TABLE IF NOT EXISTS agent_analytics (
@@ -148,7 +169,9 @@ pub const SCHEMA_SQL: &[&str] = &[
     user_id              TEXT,
     staff_id             TEXT,
     agent_id             TEXT,
+    group_id             TEXT,
     title                TEXT,
+    summary              TEXT,
     model                TEXT,
     provider             TEXT,
     mode                 TEXT NOT NULL DEFAULT 'hosted',
@@ -171,6 +194,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at           INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_agent_chat_sessions_profile ON agent_chat_sessions (profile_id, updated_at DESC)"#,
+    AGENT_CHAT_SESSIONS_IDX_GROUP_SQL,
     // ── agent_chat_messages ───────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS agent_chat_messages (
     id              TEXT PRIMARY KEY,
@@ -178,9 +202,15 @@ pub const SCHEMA_SQL: &[&str] = &[
     role            TEXT NOT NULL,
     content         TEXT NOT NULL,
     tool_calls_json TEXT,
+    sender_agent_id TEXT,
+    sender_name     TEXT,
+    metadata_json   TEXT,
     created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_agent_chat_messages_session ON agent_chat_messages (session_id, created_at ASC)"#,
+    // ── bot_groups ────────────────────────────────────────────────────────────
+    BOT_GROUPS_CREATE_SQL,
+    BOT_GROUPS_IDX_PROFILE_SQL,
     // ── agent_commands ────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS agent_commands (
     id              TEXT PRIMARY KEY,

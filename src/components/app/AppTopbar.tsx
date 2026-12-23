@@ -17,7 +17,7 @@ import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuB
 import { useAppContext } from "~/lib/app-context";
 import { type DesktopOs, detectDesktopEnvironment, saveAppTabs } from "~/lib/app-tabs";
 import { captureRouteDomDraft, hasUnsavedOpenModal } from "~/lib/app-drafts";
-import { captureAppScroll } from "~/lib/app-swr-cache";
+import { captureAppScroll, markSwrStale } from "~/lib/app-swr-cache";
 import { IconForId } from "~/components/AppsDashboardCard";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -244,6 +244,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isFlashVisible = useSignal(false);
   const recentlyOpenedId = useSignal<string | null>(null);
   const isBackgroundSyncing = useSignal(false);
+  const isRouteRefreshing = useSignal(false);
   const pendingTabSwitch = useSignal<{ tabId: string | null; path: string } | null>(null);
   const setPagesDeviceMode = $((mode: "desktop" | "tablet" | "mobile") => {
     pagesDeviceMode.value = mode;
@@ -394,6 +395,18 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
         isHoveringTabs.value = false;
       }
     }, 180);
+  });
+
+  const handleRefreshCurrentRoute$ = $(() => {
+    isRouteRefreshing.value = true;
+    markSwrStale();
+    ctx.routeRefreshNonce.value = ctx.routeRefreshNonce.value + 1;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("bk-route-refresh", { detail: { pathname: loc.url.pathname } }));
+    }
+    setTimeout(() => {
+      isRouteRefreshing.value = false;
+    }, 550);
   });
 
   const handleCloseAppTab$ = $((tabId: string) => {
@@ -709,7 +722,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
         .bk-app-tabs-nav {
           display: inline-flex;
           align-items: center;
-          height: 1.42rem;
+          height: calc(1.42rem + 2px);
           border-radius: 9999px;
           border: 1px solid var(--border);
           background: var(--surface-2);
@@ -985,6 +998,18 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
                       }}
                     >
                       <LuArrowRight style="width:0.75rem;height:0.75rem;" />
+                    </button>
+                    <span class="bk-app-tabs-nav-divider" aria-hidden="true" />
+                    <button
+                      type="button"
+                      class="bk-app-tabs-nav-btn"
+                      title="Refresh current route"
+                      aria-label="Refresh current route"
+                      onClick$={handleRefreshCurrentRoute$}
+                    >
+                      <LuRefreshCw
+                        style={`width:0.72rem;height:0.72rem;${isRouteRefreshing.value ? "animation:spin 0.65s linear infinite;" : ""}`}
+                      />
                     </button>
                   </div>
 

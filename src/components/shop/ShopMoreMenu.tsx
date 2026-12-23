@@ -3,7 +3,7 @@
 // "More" dropdown using native <details>/<summary> — zero JS state,
 // works in any WebView including Tauri/WKWebView. No serialization issues.
 
-import { component$, useSignal, $ } from "@builder.io/qwik";
+import { component$, useSignal, useOnDocument, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
   LuLayoutGrid,
@@ -17,6 +17,7 @@ import {
   LuAward,
   LuGlobe,
   LuScale,
+  LuWarehouse,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -48,6 +49,27 @@ export const ShopMoreMenu = component$(() => {
     }
   });
 
+  useOnDocument(
+    "pointerdown",
+    $((ev: Event) => {
+      const el = detailsRef.value;
+      if (!el || !el.open) return;
+      const target = ev.target as Node | null;
+      if (target && !el.contains(target)) {
+        el.open = false;
+      }
+    })
+  );
+
+  useOnDocument(
+    "keydown",
+    $((ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && detailsRef.value?.open) {
+        detailsRef.value.open = false;
+      }
+    })
+  );
+
   const isActive = (href: string) =>
     path === href || path.startsWith(href + "/");
 
@@ -55,6 +77,7 @@ export const ShopMoreMenu = component$(() => {
     isActive("/dashboard/shop/staff") ||
     isActive("/dashboard/shop/customers") ||
     isActive("/dashboard/shop/vendors") ||
+    isActive("/dashboard/shop/warehouses") ||
     isActive("/dashboard/shop/collections") ||
     isActive("/dashboard/shop/categories") ||
     isActive("/dashboard/shop/brands") ||
@@ -108,6 +131,11 @@ export const ShopMoreMenu = component$(() => {
         <Link href="/dashboard/shop/vendors" style={itemStyle(isActive("/dashboard/shop/vendors"))}>
           <LuTruck style="width:1rem;height:1rem;flex-shrink:0;" />
           Vendors
+        </Link>
+
+        <Link href="/dashboard/shop/warehouses" style={itemStyle(isActive("/dashboard/shop/warehouses"))}>
+          <LuWarehouse style="width:1rem;height:1rem;flex-shrink:0;" />
+          Warehouses
         </Link>
 
         <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />

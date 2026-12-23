@@ -620,11 +620,22 @@ pub async fn auto_heal_first_profile_plan(
         }
         if let Some(exp) = org.subscription_expires_at {
             if exp <= now {
-                if let Ok(conn) = cdb.conn() {
-                    let _ = conn.execute(
-                        "UPDATE organizations SET plan = 'free', subscription_status = 'active', subscription_expires_at = NULL WHERE id = ?1",
-                        crate::turso_params![org.id.clone()],
-                    ).await;
+                let org_plan_lower = org.plan.as_deref().unwrap_or("free").trim().to_lowercase();
+                let org_status_lower = org
+                    .subscription_status
+                    .as_deref()
+                    .unwrap_or("active")
+                    .trim()
+                    .to_lowercase();
+                if org_plan_lower != "free"
+                    || matches!(org_status_lower.as_str(), "active" | "trial" | "grace")
+                {
+                    if let Ok(conn) = cdb.conn() {
+                        let _ = conn.execute(
+                            "UPDATE organizations SET plan = 'free', subscription_status = 'expired' WHERE id = ?1",
+                            crate::turso_params![org.id.clone()],
+                        ).await;
+                    }
                 }
             }
         }
@@ -823,7 +834,7 @@ pub async fn create_new_organization(
     Ok(org)
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct PlanAllocations {
     pub total_slots: usize,
     pub used_slots: usize,
@@ -831,6 +842,132 @@ pub struct PlanAllocations {
     pub current_plan: String,
     pub expires_at: Option<i64>,
     pub subscription_status: String,
+    pub previous_plan: Option<String>,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
+    pub cancel_at_period_end: bool,
+    pub was_trial: bool,
+}
+
+fn normalize_timestamp_secs(val: Option<i64>) -> Option<i64> {
+    val.and_then(|v| {
+        if v <= 0 {
+            None
+        } else if v > 100_000_000_000 {
+            Some(v / 1000)
+        } else {
+            Some(v)
+        }
+    })
+}
+
+pub fn build_plan_allocations(
+    lic_opt: Option<&crate::LicenseStatus>,
+    org: &crate::Organization,
+    profiles: &[crate::Profile],
+    sub_started_at: Option<i64>,
+    now: i64,
+) -> PlanAllocations {
+    let current_plan = resolve_effective_plan(lic_opt, org, now);
+    let max_premium_slots = get_max_premium_slots(&current_plan);
+
+    let used_premium_slots = if current_plan == "FREE" {
+        0
+    } else {
+        profiles
+            .iter()
+            .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
+            .count()
+    };
+
+    let expires_at = normalize_timestamp_secs(
+        lic_opt
+            .and_then(|l| l.expires_at)
+            .or(org.subscription_expires_at),
+    );
+    let started_at = normalize_timestamp_secs(sub_started_at)
+        .or_else(|| normalize_timestamp_secs(Some(org.created_at)));
+
+    let raw_lic_status = lic_opt
+        .map(|l| l.status.trim().to_lowercase())
+        .unwrap_or_default();
+    let raw_org_status = org
+        .subscription_status
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+
+    let ended_at = if current_plan == "FREE" {
+        expires_at.filter(|&exp| exp <= now)
+    } else {
+        None
+    };
+
+    let subscription_status = if current_plan == "FREE" {
+        if matches!(
+            raw_lic_status.as_str(),
+            "cancelled" | "expired" | "inactive" | "past_due"
+        ) {
+            raw_lic_status.clone()
+        } else if matches!(
+            raw_org_status.as_str(),
+            "cancelled" | "expired" | "inactive" | "past_due"
+        ) {
+            raw_org_status.clone()
+        } else if ended_at.is_some() || raw_lic_status == "trial" || raw_org_status == "trial" {
+            "expired".to_string()
+        } else {
+            "active".to_string()
+        }
+    } else {
+        lic_opt
+            .map(|l| l.status.clone())
+            .or_else(|| org.subscription_status.clone())
+            .unwrap_or_else(|| "active".to_string())
+    };
+
+    let has_ended = current_plan == "FREE"
+        && (ended_at.is_some()
+            || matches!(
+                subscription_status.as_str(),
+                "cancelled" | "expired" | "inactive" | "past_due"
+            ));
+
+    let previous_plan = if has_ended {
+        let lic_plan = lic_opt
+            .map(|l| l.plan.trim().to_uppercase())
+            .filter(|p| !p.is_empty() && p != "FREE" && p != "STARTER");
+        let org_plan = org
+            .plan
+            .as_deref()
+            .map(|p| p.trim().to_uppercase())
+            .filter(|p| !p.is_empty() && p != "FREE" && p != "STARTER");
+        lic_plan.or(org_plan)
+    } else {
+        None
+    };
+
+    let was_trial = raw_lic_status == "trial"
+        || raw_org_status == "trial"
+        || (has_ended && subscription_status == "expired" && previous_plan.is_none());
+
+    let cancel_at_period_end =
+        current_plan != "FREE" && matches!(raw_lic_status.as_str(), "grace" | "cancelled");
+
+    PlanAllocations {
+        total_slots: max_premium_slots,
+        used_slots: used_premium_slots,
+        available_slots: max_premium_slots.saturating_sub(used_premium_slots),
+        current_plan,
+        expires_at,
+        subscription_status,
+        previous_plan,
+        started_at,
+        ended_at,
+        cancel_at_period_end,
+        was_trial,
+    }
 }
 
 #[tauri::command]
@@ -877,53 +1014,22 @@ pub async fn get_plan_allocations(
     if let Some(ref fresh) = lic_opt {
         *state.license.write().await = fresh.clone();
     }
+    let sub_started_at = cdb.get_subscription_started_at(&org.owner_user_id).await;
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
 
-    let current_plan = resolve_effective_plan(lic_opt.as_ref(), &org, now);
-    let max_premium_slots = get_max_premium_slots(&current_plan);
-
     auto_heal_first_profile_plan(&mut profiles, &org, &cdb, &state).await;
 
-    let used_premium_slots = if current_plan == "FREE" {
-        0
-    } else {
-        profiles
-            .iter()
-            .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
-            .count()
-    };
-
-    let expires_at = if current_plan == "FREE" {
-        None
-    } else {
-        lic_opt
-            .as_ref()
-            .and_then(|l| l.expires_at)
-            .or(org.subscription_expires_at)
-            .and_then(|v| if v <= 0 { None } else if v > 100_000_000_000 { Some(v / 1000) } else { Some(v) })
-    };
-    let subscription_status = if current_plan == "FREE" {
-        "active".to_string()
-    } else {
-        lic_opt
-            .as_ref()
-            .map(|l| l.status.clone())
-            .or_else(|| org.subscription_status.clone())
-            .unwrap_or_else(|| "active".to_string())
-    };
-
-    Ok(PlanAllocations {
-        total_slots: max_premium_slots,
-        used_slots: used_premium_slots,
-        available_slots: max_premium_slots.saturating_sub(used_premium_slots),
-        current_plan,
-        expires_at,
-        subscription_status,
-    })
+    Ok(build_plan_allocations(
+        lic_opt.as_ref(),
+        &org,
+        &profiles,
+        sub_started_at,
+        now,
+    ))
 }
 
 #[tauri::command]
@@ -1178,5 +1284,65 @@ mod tests {
             grace_until: None,
         };
         assert_eq!(resolve_effective_plan(Some(&lic_paid), &org_expired, now), "BUSINESS");
+    }
+
+    #[test]
+    fn test_build_plan_allocations_ended_paid_and_trial() {
+        let now = 1_800_000_000;
+        let ended_ts = now - 3 * 86_400;
+
+        // 1. Cancelled paid subscription past period end
+        let org_free = make_test_org(Some("free"), Some("active"), None);
+        let lic_cancelled = crate::LicenseStatus {
+            status: "cancelled".to_string(),
+            plan: "PRO".to_string(),
+            expires_at: Some(ended_ts),
+            checked_at: now,
+            grace_until: Some(ended_ts),
+        };
+        let started_ts = now - 33 * 86_400;
+        let alloc_cancelled = build_plan_allocations(Some(&lic_cancelled), &org_free, &[], Some(started_ts), now);
+        assert_eq!(alloc_cancelled.current_plan, "FREE");
+        assert_eq!(alloc_cancelled.subscription_status, "cancelled");
+        assert_eq!(alloc_cancelled.expires_at, Some(ended_ts));
+        assert_eq!(alloc_cancelled.started_at, Some(started_ts));
+        assert_eq!(alloc_cancelled.ended_at, Some(ended_ts));
+        assert_eq!(alloc_cancelled.previous_plan.as_deref(), Some("PRO"));
+        assert!(!alloc_cancelled.was_trial);
+        assert!(!alloc_cancelled.cancel_at_period_end);
+
+        // 2. Expired 7-day trial (preserved expiry timestamp, fallback to org.created_at)
+        let org_expired_trial = make_test_org(Some("free"), Some("expired"), Some(ended_ts));
+        let lic_expired_trial = crate::LicenseStatus {
+            status: "expired".to_string(),
+            plan: "FREE".to_string(),
+            expires_at: Some(ended_ts),
+            checked_at: now,
+            grace_until: None,
+        };
+        let alloc_trial = build_plan_allocations(Some(&lic_expired_trial), &org_expired_trial, &[], None, now);
+        assert_eq!(alloc_trial.current_plan, "FREE");
+        assert_eq!(alloc_trial.subscription_status, "expired");
+        assert_eq!(alloc_trial.started_at, Some(1_700_000_000));
+        assert_eq!(alloc_trial.ended_at, Some(ended_ts));
+        assert_eq!(alloc_trial.previous_plan, None);
+        assert!(alloc_trial.was_trial);
+
+        // 3. Cancelled subscription still in active grace period
+        let future_ts = now + 5 * 86_400;
+        let lic_grace = crate::LicenseStatus {
+            status: "grace".to_string(),
+            plan: "BUSINESS".to_string(),
+            expires_at: Some(future_ts),
+            checked_at: now,
+            grace_until: Some(future_ts),
+        };
+        let alloc_grace = build_plan_allocations(Some(&lic_grace), &org_free, &[], Some(started_ts), now);
+        assert_eq!(alloc_grace.current_plan, "BUSINESS");
+        assert_eq!(alloc_grace.subscription_status, "grace");
+        assert_eq!(alloc_grace.expires_at, Some(future_ts));
+        assert_eq!(alloc_grace.started_at, Some(started_ts));
+        assert_eq!(alloc_grace.ended_at, None);
+        assert!(alloc_grace.cancel_at_period_end);
     }
 }

@@ -63,9 +63,12 @@ export interface LowStockItem {
 }
 
 export interface Warehouse {
-  id:         string;
-  name:       string;
+  id: string;
+  name: string;
+  warehouse_type?: string;
+  address?: string | null;
   is_default: number;
+  is_active?: number;
 }
 
 export interface InvoiceBasic {

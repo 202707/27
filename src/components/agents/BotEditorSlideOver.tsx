@@ -20,7 +20,7 @@ import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPicker
 import { AgentToolsPicker, type ToolCatalogItem } from "./AgentToolsPicker";
 import { BotAvatar } from "./BotAvatar";
 import { CRON_PRESETS } from "~/components/automations/templates";
-import { clearBotMemory, deleteBot, listCms } from "~/lib/ipc";
+import { checkWorkerBotPublishReady, clearBotMemory, deleteBot, listCms } from "~/lib/ipc";
 import { getCachedCmsList, setCachedCmsList, AGENT_MODEL_OPTIONS, AGENT_PROVIDER_OPTIONS } from "~/lib/agent-config";
 import type { BotRow, CmsRow } from "~/lib/types";
 
@@ -255,6 +255,55 @@ const STYLES = `
   }
 `;
 
+export const DEFAULT_ROUTINE_MAX_COST_PER_RUN_USD = 0.5;
+export const DEFAULT_ROUTINE_DAILY_SPEND_CAP_USD = 5.0;
+
+export interface BotRoutinePauseInfo {
+  at: number;
+  reason?: string;
+}
+
+export interface BotRoutineCostPolicy {
+  maxCostPerRun: number;
+  dailySpendCap: number;
+}
+
+export function parseBotRoutinePaused(triggerConfig?: string | null): BotRoutinePauseInfo | null {
+  if (!triggerConfig) return null;
+  try {
+    const parsed = JSON.parse(triggerConfig) as Record<string, unknown>;
+    const at = Number(parsed?.auto_paused_at || 0);
+    if (!Number.isFinite(at) || at <= 0) return null;
+    const reason =
+      typeof parsed?.auto_paused_reason === "string" && parsed.auto_paused_reason.trim()
+        ? parsed.auto_paused_reason.trim()
+        : undefined;
+    return { at, reason };
+  } catch {
+    return null;
+  }
+}
+
+export function parseBotRoutineCostPolicy(triggerConfig?: string | null): BotRoutineCostPolicy {
+  let maxCostPerRun = DEFAULT_ROUTINE_MAX_COST_PER_RUN_USD;
+  let dailySpendCap = DEFAULT_ROUTINE_DAILY_SPEND_CAP_USD;
+  if (!triggerConfig) return { maxCostPerRun, dailySpendCap };
+  try {
+    const parsed = JSON.parse(triggerConfig) as Record<string, unknown>;
+    const rawRun = Number(parsed?.routine_max_cost_per_run);
+    if (Number.isFinite(rawRun) && rawRun >= 0.001 && rawRun <= 100) {
+      maxCostPerRun = rawRun;
+    }
+    const rawDaily = Number(parsed?.routine_daily_spend_cap);
+    if (Number.isFinite(rawDaily) && rawDaily >= 0.001 && rawDaily <= 1000) {
+      dailySpendCap = rawDaily;
+    }
+  } catch {
+    /* keep defaults */
+  }
+  return { maxCostPerRun, dailySpendCap };
+}
+
 export interface BotEditorSavePayload {
   id?: string;
   name: string;
@@ -267,6 +316,7 @@ export interface BotEditorSavePayload {
   systemPrompt: string;
   allowedTools: string[];
   approvalMode: "ask" | "always_ask" | "auto";
+  handoffTargets: string[];
   cmsId: string | null;
   cmsSlug: string | null;
   imageUrl: string | null;
@@ -277,11 +327,15 @@ export interface BotEditorSavePayload {
   scheduleTz: string | null;
   userPrompt: string | null;
   isPublished: boolean;
+  clearRoutinePause?: boolean;
+  routineMaxCostPerRun: number;
+  routineDailySpendCap: number;
 }
 
 export interface BotEditorSlideOverProps {
   open: Signal<boolean>;
   initial: BotRow | null;
+  availableBots?: BotRow[];
   toolsCatalog?: ToolCatalogItem[];
   saving: Signal<boolean>;
   saveError?: Signal<string | null>;
@@ -310,6 +364,7 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
   const mediaPickerOpen = useSignal(false);
   const cmsHubs = useSignal<CmsRow[]>(getCachedCmsList() || []);
   const selectedTools = useSignal<string[]>([]);
+  const selectedHandoffTargets = useSignal<string[]>([]);
 
   const state = useStore({
     id: "" as string,
@@ -320,7 +375,7 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
     description: "",
     domain: "all",
     provider: "openrouter",
-    model: "google/gemini-2.5-flash",
+    model: "google/gemini-3.5-flash-lite",
     systemPrompt: "",
     approvalMode: "ask" as "ask" | "always_ask" | "auto",
     cmsSlug: "",
@@ -332,6 +387,13 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
     scheduleTz: "",
     userPrompt: "",
     isPublished: false,
+    routinePausedAt: 0,
+    routinePausedReason: "",
+    reEnableRoutine: false,
+    routineMaxCostPerRun: String(DEFAULT_ROUTINE_MAX_COST_PER_RUN_USD.toFixed(2)),
+    routineDailySpendCap: String(DEFAULT_ROUTINE_DAILY_SPEND_CAP_USD.toFixed(2)),
+    routineSpendToday: 0,
+    cloudRunOverdue: false,
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -364,7 +426,7 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       state.description = initial.description || "";
       state.domain = initial.domain || "all";
       state.provider = initial.provider || "openrouter";
-      state.model = initial.model || "google/gemini-2.5-flash";
+      state.model = initial.model || "google/gemini-3.5-flash-lite";
       state.systemPrompt = initial.system_prompt || "";
       state.approvalMode =
         initial.approval_mode === "auto" || initial.approval_mode === "always_ask"
@@ -382,11 +444,28 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       state.scheduleTz = initial.schedule_tz || "";
       state.userPrompt = initial.user_prompt || "";
       state.isPublished = Number(initial.is_published) === 1;
+      const pauseInfo = parseBotRoutinePaused(initial.trigger_config);
+      state.routinePausedAt = pauseInfo?.at || 0;
+      state.routinePausedReason = pauseInfo?.reason || "";
+      state.reEnableRoutine = false;
+      const costPolicy = parseBotRoutineCostPolicy(initial.trigger_config);
+      state.routineMaxCostPerRun = String(costPolicy.maxCostPerRun);
+      state.routineDailySpendCap = String(costPolicy.dailySpendCap);
+      state.routineSpendToday = Number(initial.routine_spend_today || 0);
+      state.cloudRunOverdue = Boolean(initial.cloud_run_overdue);
       try {
         const parsed = initial.allowed_tools ? JSON.parse(initial.allowed_tools) : [];
         selectedTools.value = Array.isArray(parsed) ? parsed : [];
       } catch {
         selectedTools.value = [];
+      }
+      try {
+        const parsedHandoff = initial.handoff_targets ? JSON.parse(initial.handoff_targets) : [];
+        selectedHandoffTargets.value = Array.isArray(parsedHandoff)
+          ? parsedHandoff.map((x: any) => String(x || "").trim()).filter(Boolean)
+          : [];
+      } catch {
+        selectedHandoffTargets.value = [];
       }
     } else {
       state.id = "";
@@ -397,7 +476,7 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       state.description = "";
       state.domain = "all";
       state.provider = "openrouter";
-      state.model = "google/gemini-2.5-flash";
+      state.model = "google/gemini-3.5-flash-lite";
       state.systemPrompt = "";
       state.approvalMode = "ask";
       state.cmsSlug = "";
@@ -409,7 +488,15 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       state.scheduleTz = "";
       state.userPrompt = "";
       state.isPublished = false;
+      state.routinePausedAt = 0;
+      state.routinePausedReason = "";
+      state.reEnableRoutine = false;
+      state.routineMaxCostPerRun = String(DEFAULT_ROUTINE_MAX_COST_PER_RUN_USD.toFixed(2));
+      state.routineDailySpendCap = String(DEFAULT_ROUTINE_DAILY_SPEND_CAP_USD.toFixed(2));
+      state.routineSpendToday = 0;
+      state.cloudRunOverdue = false;
       selectedTools.value = [];
+      selectedHandoffTargets.value = [];
     }
   });
 
@@ -438,10 +525,21 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       activeTab.value = "routine";
       return;
     }
+    const maxRunCost = Number(state.routineMaxCostPerRun);
+    if (!Number.isFinite(maxRunCost) || maxRunCost < 0.001 || maxRunCost > 100) {
+      errorMsg.value = "Per-run cost ceiling must be between $0.001 and $100.00.";
+      activeTab.value = "routine";
+      return;
+    }
+    const dailySpendCap = Number(state.routineDailySpendCap);
+    if (!Number.isFinite(dailySpendCap) || dailySpendCap < 0.001 || dailySpendCap > 1000) {
+      errorMsg.value = "Daily spend cap must be between $0.001 and $1,000.00.";
+      activeTab.value = "routine";
+      return;
+    }
     const matchedHub = cmsHubs.value.find(
       (h) => h.slug === state.cmsSlug || h.id === state.cmsSlug,
     );
-    const cliMode = state.provider.startsWith("cli:") || state.provider.startsWith("cli_");
 
     await props.onSave$({
       id: state.id || undefined,
@@ -451,10 +549,11 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       role: state.role.trim(),
       domain: state.domain || "all",
       provider: state.provider || "openrouter",
-      model: state.model || "google/gemini-2.5-flash",
+      model: state.model || "google/gemini-3.5-flash-lite",
       systemPrompt: state.systemPrompt,
       allowedTools: [...selectedTools.value],
       approvalMode: state.approvalMode,
+      handoffTargets: [...selectedHandoffTargets.value],
       cmsId: matchedHub?.id || null,
       cmsSlug: state.cmsSlug.trim() || null,
       imageUrl: state.imageUrl.trim() || null,
@@ -464,7 +563,13 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       scheduleCron: cronClean || null,
       scheduleTz: state.scheduleTz.trim() || null,
       userPrompt: state.userPrompt.trim() || null,
-      isPublished: state.triggerType === "cron" && state.isActive && !cliMode ? state.isPublished : false,
+      isPublished:
+        state.isActive && !isCliProvider && state.triggerType === "cron"
+          ? state.isPublished
+          : false,
+      clearRoutinePause: state.reEnableRoutine || undefined,
+      routineMaxCostPerRun: maxRunCost,
+      routineDailySpendCap: dailySpendCap,
     });
   });
 
@@ -811,31 +916,67 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
               </button>
             </div>
 
-            <div class="bes-switch-card">
+            <div
+              class="bes-switch-card"
+              style={
+                isCliProvider || !state.isActive || state.triggerType !== "cron"
+                  ? "opacity:0.7;"
+                  : undefined
+              }
+            >
               <div>
                 <div class="bes-switch-title">Publish to Cloud Workflows</div>
                 <div class="bes-switch-sub">
                   {isCliProvider
-                    ? "Unavailable for CLI providers — runs locally while app is open"
-                    : state.isPublished
-                      ? `Runs 24/7 on Cloudflare Cron (${state.scheduleCron || "0 9 * * *"})`
-                      : "Keep off to run only in this app (private Bot Memory stays local)"}
+                    ? "CLI bots run locally in your app and cannot run on Cloudflare Workers."
+                    : state.triggerType !== "cron"
+                      ? "Enable a Scheduled Routine (Cron) in the Routine tab first to publish to Cloud Workflows."
+                      : "Run scheduled routines 24/7 on your deployed Cloudflare Worker & allow Cloud team delegation."}
                 </div>
               </div>
               <button
                 type="button"
                 class="bes-switch"
                 role="switch"
-                aria-checked={state.isPublished && !isCliProvider}
-                disabled={isCliProvider || !state.isActive}
-                onClick$={() => {
-                  const next = !state.isPublished;
-                  state.isPublished = next;
-                  if (next) {
-                    state.triggerType = "cron";
-                    if (!state.scheduleCron.trim()) {
-                      state.scheduleCron = "0 9 * * *";
+                aria-checked={
+                  state.isPublished &&
+                  state.isActive &&
+                  !isCliProvider &&
+                  state.triggerType === "cron"
+                }
+                disabled={isCliProvider || !state.isActive || state.triggerType !== "cron"}
+                title={
+                  isCliProvider
+                    ? "CLI bots cannot run on Cloudflare Workers"
+                    : !state.isActive
+                      ? "Activate bot first to publish"
+                      : state.triggerType !== "cron"
+                        ? "Enable a Scheduled Routine (Cron) first to publish"
+                        : "Publish bot to Cloudflare Workers"
+                }
+                onClick$={async () => {
+                  if (isCliProvider || !state.isActive || state.triggerType !== "cron") {
+                    state.isPublished = false;
+                    return;
+                  }
+                  if (state.isPublished) {
+                    state.isPublished = false;
+                    return;
+                  }
+                  errorMsg.value = null;
+                  state.isPublished = true;
+                  try {
+                    const cap = await checkWorkerBotPublishReady();
+                    if (!cap?.ok || !cap?.bot_routines) {
+                      state.isPublished = false;
+                      errorMsg.value = "Redeploy your Worker to enable cloud bots.";
                     }
+                  } catch (err: any) {
+                    state.isPublished = false;
+                    errorMsg.value =
+                      typeof err === "string"
+                        ? err
+                        : err?.message || "Redeploy your Worker to enable cloud bots.";
                   }
                 }}
               >
@@ -845,6 +986,73 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
           </>
         ) : activeTab.value === "routine" ? (
           <div class="bes-group" style="gap:0.85rem;">
+            {state.cloudRunOverdue && state.routinePausedAt === 0 && (
+              <div
+                style="padding:0.75rem 0.85rem;border-radius:8px;border:1px solid rgba(245,158,11,0.45);background:rgba(245,158,11,0.08);display:flex;flex-direction:column;gap:0.35rem;"
+              >
+                <span style="font-size:0.8rem;font-weight:600;color:#F59E0B;">
+                  Cloud run overdue. Check your Worker.
+                </span>
+                <div style="font-size:0.76rem;color:var(--text-secondary);line-height:1.4;">
+                  This published bot&apos;s scheduled cron slot is more than 10 minutes past due with no cloud run recorded. Verify your deployed Cloudflare Worker is online and within quota.
+                </div>
+              </div>
+            )}
+            {state.routinePausedAt > 0 && (
+              <div
+                style="padding:0.75rem 0.85rem;border-radius:8px;border:1px solid rgba(245,158,11,0.45);background:rgba(245,158,11,0.08);display:flex;flex-direction:column;gap:0.45rem;"
+              >
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
+                  <span style="font-size:0.8rem;font-weight:600;color:#F59E0B;">
+                    {state.routinePausedReason.startsWith("daily_cap")
+                      ? "Routine paused · Daily spend cap reached"
+                      : "Routine paused"}
+                  </span>
+                  <button
+                    type="button"
+                    class="bes-switch"
+                    role="switch"
+                    aria-checked={state.reEnableRoutine}
+                    title="Re-enable routine schedule on save"
+                    onClick$={() => {
+                      state.reEnableRoutine = !state.reEnableRoutine;
+                    }}
+                  >
+                    <span class="bes-switch-thumb" />
+                  </button>
+                </div>
+                <div style="font-size:0.76rem;color:var(--text-secondary);line-height:1.4;">
+                  {state.routinePausedReason ||
+                    "Routine auto-paused after 5 consecutive failures."}
+                  {" "}
+                  Bot chat and team handoffs remain active. Toggle re-enable
+                  {state.routinePausedReason.startsWith("daily_cap")
+                    ? " (or raise the daily cap above today's spend)"
+                    : " or update the routine schedule/prompt"}
+                  , then save.
+                </div>
+              </div>
+            )}
+            <div
+              style="padding:0.65rem 0.85rem;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:0.75rem;"
+            >
+              <div>
+                <div style="font-size:0.76rem;font-weight:600;color:var(--text-primary);">
+                  Routine spend today
+                </div>
+                <div style="font-size:0.71rem;color:var(--text-secondary);">
+                  Resets daily at local midnight ({state.scheduleTz.trim() || "profile timezone"}) across runs for this bot
+                </div>
+              </div>
+              <div style="text-align:right;font-variant-numeric:tabular-nums;">
+                <span style="font-size:0.9rem;font-weight:700;color:var(--text-primary);">
+                  ${state.routineSpendToday.toFixed(4)}
+                </span>
+                <span style="font-size:0.73rem;color:var(--text-secondary);margin-left:0.25rem;">
+                  / ${Number(state.routineDailySpendCap || DEFAULT_ROUTINE_DAILY_SPEND_CAP_USD).toFixed(2)} cap
+                </span>
+              </div>
+            </div>
             <div class="bes-row-2">
               <div class="bes-group">
                 <label class="bes-label">Routine Schedule Mode</label>
@@ -927,22 +1135,64 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
                   />
                 </div>
 
-                <div class="bes-switch-card">
+                <div class="bes-row-2">
+                  <div class="bes-group">
+                    <label class="bes-label">Per-Run Cost Ceiling (USD)</label>
+                    <input
+                      class="bes-input"
+                      type="number"
+                      step="0.05"
+                      min="0.001"
+                      max="100"
+                      value={state.routineMaxCostPerRun}
+                      placeholder="0.50"
+                      onInput$={(_, el) => {
+                        state.routineMaxCostPerRun = el.value;
+                      }}
+                    />
+                    <span class="bes-hint">
+                      Unattended run cap (default $0.50 vs $2.50 in interactive chat).
+                    </span>
+                  </div>
+                  <div class="bes-group">
+                    <label class="bes-label">Daily Spend Cap per Bot (USD)</label>
+                    <input
+                      class="bes-input"
+                      type="number"
+                      step="0.50"
+                      min="0.001"
+                      max="1000"
+                      value={state.routineDailySpendCap}
+                      placeholder="5.00"
+                      onInput$={(_, el) => {
+                        state.routineDailySpendCap = el.value;
+                      }}
+                    />
+                    <span class="bes-hint">
+                      Pauses only the routine (reason: daily_cap) once daily spend reaches this cap.
+                    </span>
+                  </div>
+                </div>
+
+                <div class="bes-switch-card" style="opacity:0.7;">
                   <div>
-                    <div class="bes-switch-title">Publish to Cloud Workflows</div>
+                    <div class="bes-switch-title" style="display:flex;align-items:center;gap:0.4rem;">
+                      <span>Publish to Cloud Workflows</span>
+                      <span style="font-size:0.66rem;font-weight:600;padding:0.1rem 0.4rem;border-radius:999px;border:1px solid var(--border);background:var(--surface-3);color:var(--text-secondary);">
+                        Coming soon
+                      </span>
+                    </div>
                     <div class="bes-switch-sub">
-                      Run this schedule 24/7 on Cloudflare even when the desktop app is closed
+                      24/7 Cloudflare Workers execution for bot routines is coming soon. Routines currently run locally while BusinessKit is open.
                     </div>
                   </div>
                   <button
                     type="button"
                     class="bes-switch"
                     role="switch"
-                    aria-checked={state.isPublished && !isCliProvider}
-                    disabled={isCliProvider || !state.isActive}
-                    onClick$={() => {
-                      state.isPublished = !state.isPublished;
-                    }}
+                    aria-checked={false}
+                    disabled
+                    title="Cloud bot routines coming soon"
                   >
                     <span class="bes-switch-thumb" />
                   </button>
@@ -952,10 +1202,8 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
                   {isCliProvider
                     ? "CLI bots run locally in background only while the desktop app is open."
                     : !state.isActive
-                      ? "Bot is paused — turn on Active in Bots Roster before activating its schedule."
-                      : state.isPublished
-                        ? "Collision-proof Cloud mode: your deployed Cloudflare Worker runs this cron 24/7, while the local desktop ticker skips it. Note: private Bot Memory stays app-only and is not sent to Cloud Workers."
-                        : "Local App-Background mode: runs automatically every minute when due while BusinessKit is open, using this bot's full instructions and private memory."}
+                      ? "Bot is inactive — turn on Active in Bot Settings before activating its schedule."
+                      : "Local App-Background mode: runs automatically every minute when due while BusinessKit is open, using this bot's full instructions, memory, and session history."}
                 </span>
               </>
             ) : (
@@ -966,8 +1214,89 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
           </div>
         ) : activeTab.value === "tools" ? (
           <div class="bes-group">
+            {(props.availableBots || []).filter((b) => b.id !== state.id).length > 0 && (
+              <div style="border:1px solid var(--border);border-radius:10px;padding:0.75rem;background:var(--surface-2);display:flex;flex-direction:column;gap:0.5rem;">
+                <div class="bes-label-row">
+                  <label class="bes-label">Can message / delegate to</label>
+                  {selectedHandoffTargets.value.length > 0 && (
+                    <button
+                      type="button"
+                      class="bes-btn"
+                      style="height:1.55rem;padding:0 0.55rem;font-size:0.73rem;"
+                      onClick$={() => {
+                        selectedHandoffTargets.value = [];
+                      }}
+                    >
+                      Allow any active bot
+                    </button>
+                  )}
+                </div>
+                <span class="bes-hint">
+                  {selectedHandoffTargets.value.length === 0
+                    ? "Any active bot allowed (default). Select specific bots below to restrict @delegation and bot_context_get access."
+                    : `Restricted to ${selectedHandoffTargets.value.length} selected peer bot${selectedHandoffTargets.value.length === 1 ? "" : "s"}.`}
+                </span>
+                <div style="display:flex;flex-wrap:wrap;gap:0.4rem;">
+                  {(props.availableBots || [])
+                    .filter((b) => b.id !== state.id)
+                    .map((peer) => {
+                      const peerKey = (peer.slug || peer.id).replace(/^@+/, "");
+                      const peerIdLower = peer.id.toLowerCase();
+                      const peerSlugLower = (peer.slug || "").replace(/^@+/, "").toLowerCase();
+                      const isSelected = selectedHandoffTargets.value.some((entry) => {
+                        const clean = entry.replace(/^@+/, "").toLowerCase();
+                        return clean === peerIdLower || (peerSlugLower && clean === peerSlugLower);
+                      });
+                      const isPaused = Number(peer.is_active) === 0;
+                      return (
+                        <button
+                          key={peer.id}
+                          type="button"
+                          onClick$={() => {
+                            if (isSelected) {
+                              selectedHandoffTargets.value = selectedHandoffTargets.value.filter(
+                                (entry) => {
+                                  const clean = entry.replace(/^@+/, "").toLowerCase();
+                                  return (
+                                    clean !== peerIdLower &&
+                                    (!peerSlugLower || clean !== peerSlugLower)
+                                  );
+                                },
+                              );
+                            } else {
+                              selectedHandoffTargets.value = [
+                                ...selectedHandoffTargets.value,
+                                peerKey,
+                              ];
+                            }
+                          }}
+                          style={`display:inline-flex;align-items:center;gap:0.35rem;padding:0.28rem 0.6rem;border-radius:999px;font-size:0.77rem;font-weight:500;cursor:pointer;border:1px solid ${
+                            isSelected ? "var(--button-primary-bg)" : "var(--border)"
+                          };background:${
+                            isSelected ? "rgba(59,130,246,0.14)" : "var(--surface-3)"
+                          };color:var(--text-primary);`}
+                        >
+                          <span>{peer.name}</span>
+                          {peer.slug && (
+                            <span style="font-size:0.7rem;color:var(--text-muted);">
+                              @{peer.slug}
+                            </span>
+                          )}
+                          {isPaused && (
+                            <span style="font-size:0.65rem;color:#F59E0B;">(Paused)</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
             <div class="bes-hint">
-              Select the tools this bot may use. Leaving all unchecked allows tools in its selected domain ({state.domain}). `bot_memory_update` is always included.
+              {selectedTools.value.length === 0
+                ? state.domain === "all"
+                  ? "No tools selected: this bot gets only read-only system tools (least privilege) plus memory, summary, history lookup, and delegation tools."
+                  : `No tools selected: this bot gets only its domain's tools (${state.domain}) plus read-only system tools.`
+                : `Selected ${selectedTools.value.length} tool(s). Uncheck all to restrict this bot to only its domain's tools and read-only system tools.`}
             </div>
             <AgentToolsPicker
               tools={props.toolsCatalog}

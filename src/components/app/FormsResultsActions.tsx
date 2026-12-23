@@ -3,9 +3,11 @@
 // WHAT:  Right-slot for Summary and Analytics tabs.
 //        Share + View + Settings — no Save/Publish.
 
-import { component$, useSignal, $ } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useLocation } from "@builder.io/qwik-city";
-import { LuShare2, LuExternalLink, LuSettings } from "@qwikest/icons/lucide";
+import { LuCheck, LuCopy, LuExternalLink, LuSettings } from "@qwikest/icons/lucide";
+import { useAppContext } from "~/lib/app-context";
+import { getFallbackPublicSiteBase, resolveActiveFormId, resolveFormPublicUrl } from "~/lib/public-site-url";
 import { FormModal } from "~/components/FormModal";
 
 const iconBtn = (extra = "") =>
@@ -13,20 +15,38 @@ const iconBtn = (extra = "") =>
 
 export const FormsResultsActions = component$(() => {
   const loc        = useLocation();
+  const appState   = useAppContext();
   const modalOpen  = useSignal(false);
   const linkCopied = useSignal(false);
 
-  const seg    = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
-  const formId = seg[0] ?? "";
-  const formUrl = typeof window !== "undefined"
-    ? `${window.location.origin}/form/${formId}`
-    : `/form/${formId}`;
+  const seg      = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
+  const formId   = resolveActiveFormId(seg[0] ?? "");
+  const profSlug = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value)?.slug ?? "";
+  const formUrl  = useSignal<string>(
+    `${getFallbackPublicSiteBase(profSlug)}/form/${encodeURIComponent(formId)}`,
+  );
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const activeSlug = track(() => {
+      const p = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+      return p?.slug ?? "";
+    });
+    const currentPath = track(() => loc.url.pathname + loc.url.search);
+    void currentPath;
+    const segs = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
+    formUrl.value = await resolveFormPublicUrl(segs[0] ?? "", activeSlug);
+  });
 
   const doCopy = $(async () => {
     try {
-      await navigator.clipboard.writeText(formUrl);
+      const segs = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
+      const activeSlug = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value)?.slug ?? "";
+      const freshUrl = await resolveFormPublicUrl(segs[0] ?? "", activeSlug);
+      formUrl.value = freshUrl;
+      await navigator.clipboard.writeText(freshUrl);
       linkCopied.value = true;
-      setTimeout(() => { linkCopied.value = false; }, 2000);
+      setTimeout(() => { linkCopied.value = false; }, 1800);
     } catch { /* ignore */ }
   });
 
@@ -36,9 +56,13 @@ export const FormsResultsActions = component$(() => {
       <div style="display:flex;align-items:center;gap:0.375rem;">
         <button type="button" title={linkCopied.value ? "Copied!" : "Copy link"} onClick$={doCopy}
           style={iconBtn(linkCopied.value ? "border-color:var(--success);" : "")}>
-          <LuShare2 style={`width:1rem;height:1rem;${linkCopied.value ? "color:var(--success);" : "color:var(--text-secondary);"}`} />
+          {linkCopied.value ? (
+            <LuCheck style="width:1rem;height:1rem;color:var(--success);" />
+          ) : (
+            <LuCopy style="width:1rem;height:1rem;color:var(--text-secondary);" />
+          )}
         </button>
-        <a href={formUrl} target="_blank" title="View form" style={iconBtn("text-decoration:none;")}>
+        <a href={formUrl.value} target="_blank" title="View form" style={iconBtn("text-decoration:none;")}>
           <LuExternalLink style="width:1rem;height:1rem;color:var(--text-secondary);" />
         </a>
         <button type="button" title="Form settings" onClick$={() => { modalOpen.value = true; }} style={iconBtn()}>

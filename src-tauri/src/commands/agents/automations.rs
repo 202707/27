@@ -9,7 +9,7 @@
 
 use crate::commands::agents::tasks::{AgentRow, AgentTaskRow};
 use crate::commands::deploy::{
-    get_or_create_automation_signing_secret, get_synced_ai_providers, load_cloudflare_connection,
+    get_or_create_automation_signing_secret, load_cloudflare_connection,
 };
 use crate::AppState;
 use chrono::{Datelike, Timelike};
@@ -34,7 +34,6 @@ pub struct AutomationCfStatus {
     pub worker_name: Option<String>,
     pub profile_timezone: String,
     pub connected_ai_providers: Vec<String>,
-    pub synced_ai_providers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -121,10 +120,26 @@ pub async fn resolve_profile_timezone(
     "UTC".to_string()
 }
 
-pub fn sign_worker_payload(secret: &str, timestamp_sec: i64, raw_body: &str) -> Result<String, String> {
+pub fn sign_worker_payload(
+    secret: &str,
+    timestamp_sec: i64,
+    method: &str,
+    path_with_query: &str,
+    raw_body: &str,
+) -> Result<String, String> {
+    let mut hasher = Sha256::new();
+    hasher.update(raw_body.as_bytes());
+    let body_hash = hex::encode(hasher.finalize());
+    let canonical = format!(
+        "{}.{}.{}.{}",
+        timestamp_sec,
+        method.trim().to_ascii_uppercase(),
+        path_with_query,
+        body_hash
+    );
     let mut mac = HmacSha256::new_from_slice(secret.trim().as_bytes())
         .map_err(|e| format!("HMAC key error: {}", e))?;
-    mac.update(format!("{}.{}", timestamp_sec, raw_body).as_bytes());
+    mac.update(canonical.as_bytes());
     Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
@@ -218,13 +233,12 @@ pub(crate) fn validate_flow_steps_json(raw: &str) -> Result<Vec<serde_json::Valu
 fn merge_trigger_config_activation(
     existing_raw: &str,
     activated_at: i64,
-    runner: &str,
 ) -> String {
     let mut obj = serde_json::from_str::<serde_json::Value>(existing_raw)
         .ok()
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
-    obj.insert("runner".into(), serde_json::json!(runner));
+    obj.remove("runner");
     obj.insert("activated_at".into(), serde_json::json!(activated_at));
     serde_json::Value::Object(obj).to_string()
 }
@@ -328,7 +342,7 @@ pub async fn compute_next_cron_run(
     compute_next_cron_utc_fallback(trimmed, after_sec)
 }
 
-async fn resolve_worker_base_url(
+pub(crate) async fn resolve_worker_base_url(
     state: &Arc<AppState>,
     profile_id: &str,
 ) -> Option<String> {
@@ -349,7 +363,7 @@ async fn resolve_worker_base_url(
         .map(|u| u.trim().trim_end_matches('/').to_string())
 }
 
-async fn signed_worker_request(
+pub(crate) async fn signed_worker_request(
     worker_base_url: &str,
     path_and_query: &str,
     method: reqwest::Method,
@@ -363,6 +377,13 @@ async fn signed_worker_request(
         None => String::new(),
     };
 
+    let parsed_path_and_query = reqwest::Url::parse(&url)
+        .map(|u| match u.query() {
+            Some(q) if !q.is_empty() => format!("{}?{}", u.path(), q),
+            _ => u.path().to_string(),
+        })
+        .unwrap_or_else(|_| path_and_query.to_string());
+
     // §12c: Retry brief 401s right after a deploy while secret_text propagates to edge isolates
     let delays_ms = [0u64, 750, 1500];
     for (idx, delay) in delays_ms.iter().enumerate() {
@@ -370,7 +391,13 @@ async fn signed_worker_request(
             tokio::time::sleep(std::time::Duration::from_millis(*delay)).await;
         }
         let ts = chrono::Utc::now().timestamp();
-        let sig = sign_worker_payload(signing_secret, ts, &raw_body)?;
+        let sig = sign_worker_payload(
+            signing_secret,
+            ts,
+            method.as_str(),
+            &parsed_path_and_query,
+            &raw_body,
+        )?;
 
         let mut req = http
             .request(method.clone(), &url)
@@ -401,6 +428,66 @@ async fn signed_worker_request(
     }
 
     Err("Worker request failed after retries".to_string())
+}
+
+/// Checks `/automation/capabilities` on a deployed Worker URL so older Worker scripts
+/// (lacking cloud bot routines) are refused before setting `is_published = 1`.
+pub(crate) async fn check_worker_bot_capabilities_at_url(
+    worker_base_url: &str,
+    signing_secret: &str,
+) -> Result<(), String> {
+    match signed_worker_request(
+        worker_base_url,
+        "/automation/capabilities",
+        reqwest::Method::GET,
+        signing_secret,
+        None,
+    )
+    .await
+    {
+        Ok(resp) => {
+            let supported = resp
+                .pointer("/capabilities/bot_routines")
+                .and_then(serde_json::Value::as_bool)
+                .or_else(|| resp.get("bot_routines").and_then(serde_json::Value::as_bool))
+                .unwrap_or(false);
+            if supported {
+                Ok(())
+            } else {
+                Err("Redeploy your Worker to enable cloud bots.".into())
+            }
+        }
+        Err(err) => {
+            if err.contains("HTTP 401") {
+                Err("App and Worker versions don't match. Update the app and redeploy.".into())
+            } else if err.contains("HTTP 404")
+                || err.contains("HTTP 405")
+                || err.contains("Invalid Worker JSON response")
+            {
+                Err("Redeploy your Worker to enable cloud bots.".into())
+            } else {
+                Err(format!(
+                    "Cloudflare Worker is unreachable ({err}). Check your deployment and try again."
+                ))
+            }
+        }
+    }
+}
+
+pub(crate) async fn verify_worker_supports_bot_routines(
+    state: &Arc<AppState>,
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> Result<String, String> {
+    let worker_url = resolve_worker_base_url(state, profile_id)
+        .await
+        .ok_or_else(|| {
+            "No active Cloudflare Worker deployment found. Deploy your Worker first to enable cloud bots."
+                .to_string()
+        })?;
+    let signing_secret = get_or_create_automation_signing_secret(conn, profile_id).await?;
+    check_worker_bot_capabilities_at_url(&worker_url, &signing_secret).await?;
+    Ok(worker_url)
 }
 
 /// Called by `tasks.rs::resolve_agent_approval` when resolving an `automation` /
@@ -695,11 +782,10 @@ pub async fn check_automation_cf_status(
         }
     };
 
-    let (tz, cf_res, ai_rows_res, synced_ai_providers, deps_opt) = tokio::join!(
+    let (tz, cf_res, ai_rows_res, deps_opt) = tokio::join!(
         resolve_profile_timezone(&conn, &profile_id),
         load_cloudflare_connection(&conn, &profile_id),
         conns_fut,
-        get_synced_ai_providers(&conn, &profile_id),
         deps_fut,
     );
 
@@ -797,7 +883,6 @@ pub async fn check_automation_cf_status(
         worker_name,
         profile_timezone: tz,
         connected_ai_providers,
-        synced_ai_providers,
     })
 }
 
@@ -883,7 +968,7 @@ pub async fn create_automation(
         "INSERT INTO agents (id, profile_id, name, description, role, domain, mode, provider, model, \
          system_prompt, user_prompt, allowed_tools, approval_mode, max_steps, handoff_targets, flow_steps, trigger_type, \
          schedule_cron, schedule_tz, trigger_config, is_active, is_archived, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, 'Automation', ?5, 'chat', COALESCE(?6, 'openrouter'), COALESCE(?7, 'google/gemini-2.5-flash'), \
+         VALUES (?1, ?2, ?3, ?4, 'Automation', ?5, 'chat', COALESCE(?6, 'openrouter'), COALESCE(?7, 'google/gemini-3.5-flash-lite'), \
          ?8, ?9, ?10, ?11, 8, '[]', ?12, ?13, ?14, ?15, ?16, 0, 0, unixepoch(), unixepoch())",
         crate::turso_params![
             id.clone(),
@@ -1105,8 +1190,7 @@ pub async fn activate_automation(
             0
         };
         validate_activation_target_supported(is_pub, &trigger_type)?;
-        let runner = if is_pub == 1 { "cloud" } else { "local" };
-        let next_cfg = merge_trigger_config_activation(&trigger_cfg, now, runner);
+        let next_cfg = merge_trigger_config_activation(&trigger_cfg, now);
 
         let next_run_at: Option<i64> = if trigger_type == "cron" {
             let cron_str = schedule_cron
@@ -1502,12 +1586,18 @@ mod tests {
 
     #[test]
     fn test_sign_worker_payload_is_deterministic_hex() {
-        let s1 = sign_worker_payload("my-secret", 1700000000, r#"{"a":1}"#).unwrap();
-        let s2 = sign_worker_payload("my-secret", 1700000000, r#"{"a":1}"#).unwrap();
-        let s3 = sign_worker_payload("my-secret", 1700000001, r#"{"a":1}"#).unwrap();
+        let s1 = sign_worker_payload("my-secret", 1700000000, "POST", "/trigger", r#"{"a":1}"#).unwrap();
+        let s2 = sign_worker_payload("my-secret", 1700000000, "post", "/trigger", r#"{"a":1}"#).unwrap();
+        let s3 = sign_worker_payload("my-secret", 1700000001, "POST", "/trigger", r#"{"a":1}"#).unwrap();
+        let s_diff_path = sign_worker_payload("my-secret", 1700000000, "POST", "/approve", r#"{"a":1}"#).unwrap();
+        let s_diff_method = sign_worker_payload("my-secret", 1700000000, "GET", "/trigger", r#"{"a":1}"#).unwrap();
+        let s_diff_body = sign_worker_payload("my-secret", 1700000000, "POST", "/trigger", r#"{"a":2}"#).unwrap();
         assert_eq!(s1.len(), 64);
         assert_eq!(s1, s2);
         assert_ne!(s1, s3);
+        assert_ne!(s1, s_diff_path);
+        assert_ne!(s1, s_diff_method);
+        assert_ne!(s1, s_diff_body);
     }
 
     #[test]
@@ -1520,10 +1610,13 @@ mod tests {
 
     #[test]
     fn test_merge_trigger_config_activation() {
-        let merged = merge_trigger_config_activation(r#"{"event":"invoice_created"}"#, 123456, "cloud");
+        let merged = merge_trigger_config_activation(
+            r#"{"event":"invoice_created","runner":"local"}"#,
+            123456,
+        );
         let v: serde_json::Value = serde_json::from_str(&merged).unwrap();
         assert_eq!(v["event"], "invoice_created");
-        assert_eq!(v["runner"], "cloud");
+        assert!(v.get("runner").is_none(), "trigger_config.runner must not be used; agents.is_published is the single local/cloud flag");
         assert_eq!(v["activated_at"], 123456);
     }
 

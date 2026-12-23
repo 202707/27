@@ -672,6 +672,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     profile_id  TEXT NOT NULL UNIQUE,
     installed   TEXT NOT NULL DEFAULT '[]',
     pinned      TEXT NOT NULL DEFAULT '[]',
+    hidden      TEXT NOT NULL DEFAULT '[]',
     updated_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_apps_profile ON profile_apps (profile_id)"#,

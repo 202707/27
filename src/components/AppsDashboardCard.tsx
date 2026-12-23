@@ -1,9 +1,11 @@
-import { component$, type QRL } from "@builder.io/qwik";
+import { component$, useStylesScoped$, type QRL } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
 import {
   LuBookOpen,
   LuBriefcase,
   LuDownload,
+  LuEye,
+  LuEyeOff,
   LuFormInput,
   LuLayoutList,
   LuLaptop,
@@ -93,6 +95,10 @@ export interface AppsDashboardCardProps {
   upgradeRequired?: boolean;
   /** If true card appears dimmed/faded */
   faded?: boolean;
+  /** Whether this app is currently hidden from list view */
+  isHidden?: boolean;
+  /** Called when the user clicks the eye icon on the top div in grid view */
+  onToggleHide$?: QRL<() => void>;
 }
 
 const DatabaseLinkIcon = (props: { style?: string }) => (
@@ -213,7 +219,56 @@ function hexToRgba(hex: string, alpha: number) {
 
 const { borderRadius, typography } = designSystem;
 
+const CARD_STYLES = `
+  .apps-card-hover-wrap {
+    position: relative;
+    width: 100%;
+  }
+
+  .apps-card-eye-btn {
+    position: absolute;
+    top: 0.75rem;
+    right: 0.75rem;
+    z-index: 2;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    opacity: 0;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+  }
+
+  .apps-card-hover-wrap:hover .apps-card-eye-btn,
+  .apps-card-eye-btn:focus-visible,
+  .apps-card-hover-wrap.is-hidden-app .apps-card-eye-btn {
+    opacity: 1;
+  }
+
+  .apps-card-eye-btn:hover {
+    background: rgba(0, 0, 0, 0.68);
+  }
+
+  .apps-card-hover-wrap.is-hidden-app > :first-child {
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+  }
+
+  .apps-card-hover-wrap.is-hidden-app:hover > :first-child {
+    opacity: 0.85;
+  }
+`;
+
 export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
+  useStylesScoped$(CARD_STYLES);
   const isDisabled = props.disabled ?? false;
   const isList = props.layout === "list";
   const isInstallable = props.installable ?? false;
@@ -221,6 +276,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   const installing = props.installing ?? false;
   const upgradeRequired = props.upgradeRequired ?? false;
   const isFaded = props.faded ?? false;
+  const isHidden = props.isHidden ?? false;
 
   // For installable apps: show Install/Installing/Open based on state
   const cta = upgradeRequired
@@ -237,13 +293,10 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
 
   const shellStyleGrid = `
     width: 100%;
-    max-width: 320px;
-    height: 320px;
     border-radius: ${borderRadius["2xl"]};
     background: var(--surface-2) url('${props.backgroundImageUrl}') center / cover no-repeat;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     overflow: hidden;
     text-decoration: none;
     color: inherit;
@@ -274,11 +327,13 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
       {!isList && (
         <div
           style={`
-            flex: 1;
+            width: 100%;
+            aspect-ratio: 1 / 1;
             padding: 1rem;
             display: flex;
             align-items: flex-end;
             background: ${overlay};
+            box-sizing: border-box;
           `}
         >
           <div style={`display: flex; flex-direction: column; gap: 6px;`}>
@@ -371,30 +426,50 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
     </>
   );
 
-  if (isDisabled) {
-    return (
-      <div aria-disabled="true" class={interactiveClass} style={shellStyle}>
-        {content}
-      </div>
-    );
-  }
-
-  // Installable app that is NOT yet installed → clicking runs install, not navigation
-  if (isInstallable && !isInstalled) {
-    return (
-      <div
-        class={installing ? "cursor-default" : "cursor-pointer"}
-        style={shellStyle}
-        onClick$={props.onInstall$}
-      >
-        {content}
-      </div>
-    );
-  }
-
-  return (
+  const cardElement = isDisabled ? (
+    <div aria-disabled="true" class={interactiveClass} style={shellStyle}>
+      {content}
+    </div>
+  ) : isInstallable && !isInstalled ? (
+    // Installable app that is NOT yet installed → clicking runs install, not navigation
+    <div
+      class={installing ? "cursor-default" : "cursor-pointer"}
+      style={shellStyle}
+      onClick$={props.onInstall$}
+    >
+      {content}
+    </div>
+  ) : (
     <Link href={props.href} onClick$={props.onOpen$} class={interactiveClass} style={shellStyle}>
       {content}
     </Link>
   );
+
+  if (!isList && props.onToggleHide$) {
+    return (
+      <div class={`apps-card-hover-wrap ${isHidden ? "is-hidden-app" : ""}`}>
+        {cardElement}
+        <button
+          type="button"
+          class="apps-card-eye-btn"
+          onClick$={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            props.onToggleHide$?.();
+          }}
+          title={isHidden ? "Show in list view" : "Hide from list view"}
+          aria-label={isHidden ? "Show in list view" : "Hide from list view"}
+          aria-pressed={isHidden}
+        >
+          {isHidden ? (
+            <LuEyeOff style="width: 1rem; height: 1rem;" />
+          ) : (
+            <LuEye style="width: 1rem; height: 1rem;" />
+          )}
+        </button>
+      </div>
+    );
+  }
+
+  return cardElement;
 });

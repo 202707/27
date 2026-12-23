@@ -178,6 +178,7 @@ export interface AppContextState {
   activeAppTabId: Signal<string | null>;
   appTabsRevealNonce: Signal<number>;
   appTabsBarVisible: Signal<boolean>;
+  routeRefreshNonce: Signal<number>;
 }
 
 export const AppContext = createContextId<AppContextState>("bk.app-context");

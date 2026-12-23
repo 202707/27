@@ -5,10 +5,12 @@
 //        Title is shown in the LEFT slot by AppTopbar (from rootBuilder.formTitle).
 //        This component only handles action buttons.
 
-import { component$, useSignal, $ } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useLocation } from "@builder.io/qwik-city";
-import { LuCheck, LuRocket, LuShare2, LuExternalLink, LuSettings } from "@qwikest/icons/lucide";
+import { LuCheck, LuRocket, LuCopy, LuExternalLink, LuSettings } from "@qwikest/icons/lucide";
 import { useFormsBuilderCtx } from "~/lib/forms-builder-context";
+import { useAppContext } from "~/lib/app-context";
+import { getFallbackPublicSiteBase, resolveActiveFormId, resolveFormPublicUrl } from "~/lib/public-site-url";
 import { FormModal } from "~/components/FormModal";
 
 const iconBtn = (extra = "") =>
@@ -16,24 +18,40 @@ const iconBtn = (extra = "") =>
 
 export const FormsBuilderActions = component$(() => {
   const ctx         = useFormsBuilderCtx();
+  const appState    = useAppContext();
   const loc         = useLocation();
   const modalOpen   = useSignal(false);
   const linkCopied  = useSignal(false);
 
   // Extract formId from /dashboard/forms/<id>/...
   const segments = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
-  const formId   = segments[0] ?? "";
+  const formId   = resolveActiveFormId(segments[0] ?? "");
+  const profSlug = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value)?.slug ?? "";
+  const formUrl  = useSignal<string>(
+    `${getFallbackPublicSiteBase(profSlug)}/form/${encodeURIComponent(formId)}`,
+  );
 
-  // For sharing / viewing the public form URL — placeholder until slug IPC exists
-  const formUrl = typeof window !== "undefined"
-    ? `${window.location.origin}/form/${formId}`
-    : `/form/${formId}`;
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const activeSlug = track(() => {
+      const p = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+      return p?.slug ?? "";
+    });
+    const currentPath = track(() => loc.url.pathname + loc.url.search);
+    void currentPath;
+    const segs = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
+    formUrl.value = await resolveFormPublicUrl(segs[0] ?? "", activeSlug);
+  });
 
   const doCopyLink = $(async () => {
     try {
-      await navigator.clipboard.writeText(formUrl);
+      const segs = loc.url.pathname.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
+      const activeSlug = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value)?.slug ?? "";
+      const freshUrl = await resolveFormPublicUrl(segs[0] ?? "", activeSlug);
+      formUrl.value = freshUrl;
+      await navigator.clipboard.writeText(freshUrl);
       linkCopied.value = true;
-      setTimeout(() => { linkCopied.value = false; }, 2000);
+      setTimeout(() => { linkCopied.value = false; }, 1800);
     } catch { /* ignore */ }
   });
 
@@ -43,19 +61,23 @@ export const FormsBuilderActions = component$(() => {
 
       <div style="display:flex;align-items:center;gap:0.375rem;">
 
-        {/* Share — copy link */}
+        {/* Copy share link */}
         <button
           type="button"
           title={linkCopied.value ? "Link copied!" : "Copy share link"}
           onClick$={doCopyLink}
-          style={iconBtn(linkCopied.value ? "border-color:var(--success);" : "")}
+          style={iconBtn(linkCopied.value ? "border-color:var(--success);color:var(--success);" : "")}
         >
-          <LuShare2 style={`width:1rem;height:1rem;${linkCopied.value ? "color:var(--success);" : "color:var(--text-secondary);"}`} />
+          {linkCopied.value ? (
+            <LuCheck style="width:1rem;height:1rem;color:var(--success);" />
+          ) : (
+            <LuCopy style="width:1rem;height:1rem;color:var(--text-secondary);" />
+          )}
         </button>
 
         {/* View — open public form */}
         <a
-          href={formUrl}
+          href={formUrl.value}
           target="_blank"
           title="View public form"
           style={iconBtn("text-decoration:none;")}

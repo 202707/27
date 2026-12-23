@@ -33,7 +33,12 @@ export interface VendorBasic {
 export interface VendorLookupSlideOverProps {
   open: Signal<boolean>;
   zIndex?: number;
+  title?: string;
+  subtitle?: string;
+  allowAllOption?: boolean;
+  hideAddVendor?: boolean;
   onPicked$: PropFunction<(vendor: VendorBasic) => void>;
+  onPickedAll$?: PropFunction<() => void>;
 }
 
 const inp = {
@@ -60,7 +65,16 @@ const lbl = {
 const TERMS = ["immediate", "net7", "net15", "net30", "net60"];
 
 export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
-  ({ open, zIndex = 100001, onPicked$ }) => {
+  ({
+    open,
+    zIndex = 100001,
+    title = "Pick Vendor",
+    subtitle = "Search or add a new one",
+    allowAllOption = false,
+    hideAddVendor = false,
+    onPicked$,
+    onPickedAll$,
+  }) => {
     const vendors  = useSignal<VendorBasic[]>([]);
     const search   = useSignal("");
     const loading  = useSignal(false);
@@ -181,8 +195,8 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
           {/* Header */}
           <div style={{ padding: "1.25rem 1.25rem 0", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
             <div>
-              <div style={{ fontWeight: "700", fontSize: "1rem", color: "var(--text-primary)" }}>Pick Vendor</div>
-              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "0.2rem" }}>Search or add a new one</div>
+              <div style={{ fontWeight: "700", fontSize: "1rem", color: "var(--text-primary)" }}>{title}</div>
+              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "0.2rem" }}>{subtitle}</div>
             </div>
             <button type="button"
               onClick$={() => { open.value = false; }}
@@ -207,7 +221,35 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
             </div>
           </div>
 
+          {/* Quick "All Vendors" option when used as a filter picker */}
+          {allowAllOption && (
+            <div style={{ padding: "0 1.25rem", marginBottom: "0.5rem" }}>
+              <button
+                type="button"
+                onClick$={$(async () => {
+                  if (onPickedAll$) await onPickedAll$();
+                  open.value = false;
+                })}
+                style={{
+                  width: "100%",
+                  height: "2.25rem",
+                  padding: "0 0.75rem",
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.375rem",
+                  fontSize: "0.8125rem",
+                  fontWeight: "600",
+                  color: "var(--text-primary)",
+                  cursor: "pointer",
+                }}
+              >
+                All Vendors
+              </button>
+            </div>
+          )}
+
           {/* Add new inline form */}
+          {!hideAddVendor && (
           <div style={{ padding: "0 1.25rem", marginBottom: "0.5rem" }}>
             <button
               type="button"
@@ -300,6 +342,7 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
               </div>
             )}
           </div>
+          )}
 
           {/* Vendor list */}
           <div style={{ flex: 1, overflowY: "auto", padding: "0 1.25rem 1.25rem" }}>

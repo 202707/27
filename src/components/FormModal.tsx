@@ -17,11 +17,14 @@ import {
   useContext,
   $,
   type Signal,
+  type PropFunction,
 } from "@builder.io/qwik";
 import { LuSave, LuLoader } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
-import { updateFormIPC } from "~/lib/ipc";
+import { listFormsIPC, updateFormIPC } from "~/lib/ipc";
+import { markSwrStale } from "~/lib/app-swr-cache";
 import { FormsBuilderCtx } from "~/lib/forms-builder-context";
+import type { FormRow } from "~/lib/types";
 
 // ── Shared input styles ───────────────────────────────────────────────────────
 const inp = {
@@ -65,6 +68,10 @@ export interface FormModalProps {
   formId: string;
   /** When provided (from forms list), we don't try to read context */
   initialTitle?: string;
+  /** Optional full form row for instant hydration before IPC refresh */
+  initialForm?: FormRow | null;
+  /** Optional callback after saving changes */
+  onSaved$?: PropFunction<(updated: FormRow) => void>;
 }
 
 interface ModalState {
@@ -94,9 +101,32 @@ const LAYOUTS = [
   { value: "minimal",         label: "Minimal" },
 ];
 
+function resolveTargetFormId(rawId: string): string {
+  if (rawId && rawId !== "default" && rawId !== "new") return rawId;
+  if (typeof window === "undefined") return rawId;
+  return (
+    new URLSearchParams(window.location.search).get("id") ||
+    window.sessionStorage.getItem("__bk_last_edit_form_id") ||
+    rawId
+  );
+}
+
+function applyFormRow(form: ModalState, row: FormRow): void {
+  form.title               = row.title ?? "";
+  form.description         = row.description ?? "";
+  form.slug                = row.slug ?? "";
+  form.image_url           = row.image_url ?? "";
+  form.background          = row.background ?? "";
+  form.layout              = row.layout || "classic";
+  form.published           = Boolean(row.published);
+  form.accepting_responses = row.accepting_responses !== false;
+  form.hidden              = Boolean(row.hidden);
+  form.email_notification  = Boolean(row.email_notification);
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export const FormModal = component$<FormModalProps>(({ open, formId, initialTitle }) => {
+export const FormModal = component$<FormModalProps>((props) => {
   const ctx    = useContext(FormsBuilderCtx);
   const saving = useSignal(false);
   const error  = useSignal<string | null>(null);
@@ -105,29 +135,47 @@ export const FormModal = component$<FormModalProps>(({ open, formId, initialTitl
   // Signals we can safely capture in $ closures
   const ctxFormTitle = ctx.formTitle;
 
-  // Seed form when panel opens
-  useTask$(({ track }) => {
-    const isOpen = track(() => open.value);
+  // Seed form from initialForm / IPC when panel opens
+  useTask$(async ({ track }) => {
+    const isOpen = track(() => props.open.value);
+    const propId = track(() => props.formId);
     if (!isOpen) { error.value = null; return; }
-    form.title              = initialTitle ?? ctxFormTitle.value ?? "";
-    form.description        = "";
-    form.slug               = "";
-    form.image_url          = "";
-    form.background         = "";
-    form.layout             = "classic";
-    form.published          = false;
-    form.accepting_responses = true;
-    form.hidden             = false;
-    form.email_notification = false;
-    error.value             = null;
+
+    error.value = null;
+    if (props.initialForm && (!propId || props.initialForm.id === propId)) {
+      applyFormRow(form, props.initialForm);
+    } else {
+      Object.assign(form, EMPTY);
+      form.title = props.initialTitle ?? ctxFormTitle.value ?? "";
+    }
+
+    if (typeof window === "undefined") return;
+    const targetId = resolveTargetFormId(propId);
+    if (!targetId) return;
+
+    try {
+      const forms = await listFormsIPC();
+      if (!props.open.value) return;
+      const matched = forms.find((f) => f.id === targetId);
+      if (matched) {
+        applyFormRow(form, matched);
+      }
+    } catch (e) {
+      if (!props.initialForm) {
+        error.value = typeof e === "string" ? e : (e instanceof Error ? e.message : String(e));
+      }
+    }
   });
 
   const handleSave$ = $(async () => {
     if (!form.title.trim()) { error.value = "Title is required."; return; }
+    const targetId = resolveTargetFormId(props.formId);
+    if (!targetId) { error.value = "Form ID is missing."; return; }
+
     saving.value = true;
     error.value  = null;
     try {
-      await updateFormIPC(formId, {
+      const updated = await updateFormIPC(targetId, {
         title:               form.title.trim(),
         description:         form.description.trim() || null,
         slug:                form.slug.trim() || null,
@@ -139,8 +187,10 @@ export const FormModal = component$<FormModalProps>(({ open, formId, initialTitl
         hidden:              form.hidden,
         email_notification:  form.email_notification,
       });
-      ctxFormTitle.value = form.title.trim();
-      open.value = false;
+      ctxFormTitle.value = updated.title;
+      markSwrStale(["forms"]);
+      if (props.onSaved$) await props.onSaved$(updated);
+      props.open.value = false;
     } catch (e) {
       error.value = String(e);
     } finally {
@@ -156,7 +206,7 @@ export const FormModal = component$<FormModalProps>(({ open, formId, initialTitl
   };
 
   return (
-    <SlideOver open={open} title="Form Settings" subtitle="Update your form details and settings." width="480px">
+    <SlideOver open={props.open} title="Form Settings" subtitle="Update your form details and settings." width="480px">
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
 
         {/* Error */}

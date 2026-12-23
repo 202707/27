@@ -22,6 +22,7 @@ import {
   useSignal,
   useTask$,
   useComputed$,
+  useVisibleTask$,
   $,
   type Signal,
   type PropFunction,
@@ -70,7 +71,14 @@ export interface CustomerLookupSlideOverProps {
   open:      Signal<boolean>;
   customers: Signal<CustomerBasic[]>;     // pre-loaded by parent — no loading here
   zIndex?:   number;
+  title?: string;
+  subtitle?: string;
+  allowAllOption?: boolean;
+  allowWalkInOption?: boolean;
+  hideAddCustomer?: boolean;
   onPicked$: PropFunction<(customer: CustomerBasic) => void>;
+  onPickedAll$?: PropFunction<() => void>;
+  onPickedWalkIn$?: PropFunction<() => void>;
   onCreated$: PropFunction<(customer: CustomerBasic) => void>; // parent updates its cache
 }
 
@@ -117,9 +125,25 @@ function SectionTitle({ children }: { children: string }) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+const MAX_RENDERED_CUSTOMERS = 60;
+
 export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
-  ({ open, customers, zIndex = 500, onPicked$, onCreated$ }) => {
+  ({
+    open,
+    customers,
+    zIndex = 500,
+    title = "Pick Customer",
+    subtitle = "Search contacts or add a new one.",
+    allowAllOption = false,
+    allowWalkInOption = false,
+    hideAddCustomer = false,
+    onPicked$,
+    onPickedAll$,
+    onPickedWalkIn$,
+    onCreated$,
+  }) => {
     const search   = useSignal("");
+    const remoteMatches = useSignal<CustomerBasic[] | null>(null);
     const showAdd  = useSignal(false);
     const saving   = useSignal(false);
     const error    = useSignal<string | null>(null);
@@ -144,6 +168,7 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
       const isOpen = track(() => open.value);
       if (!isOpen) {
         search.value        = "";
+        remoteMatches.value = null;
         showAdd.value       = false;
         fname.value         = "";
         fphone.value        = "";
@@ -161,10 +186,30 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
       }
     });
 
+    // Backend search fallback for very large customer directories (1,000+ rows)
+    // eslint-disable-next-line qwik/no-use-visible-task
+    useVisibleTask$(({ track, cleanup }) => {
+      const isOpen = track(() => open.value);
+      const q = track(() => search.value.trim());
+      if (!isOpen || q.length < 2) {
+        remoteMatches.value = null;
+        return;
+      }
+      const timer = window.setTimeout(async () => {
+        try {
+          const hits = await invoke<CustomerBasic[]>("shop_search_customers", { query: q });
+          remoteMatches.value = Array.isArray(hits) ? hits : null;
+        } catch {
+          remoteMatches.value = null;
+        }
+      }, 180);
+      cleanup(() => window.clearTimeout(timer));
+    });
+
     const filtered = useComputed$(() => {
       const q = search.value.toLowerCase().trim();
       if (!q) return customers.value;
-      return customers.value.filter(c =>
+      const localMatches = customers.value.filter(c =>
         c.name.toLowerCase().includes(q) ||
         (c.phone ?? "").includes(q) ||
         (c.email ?? "").toLowerCase().includes(q) ||
@@ -173,7 +218,15 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
         (c.pincode ?? "").includes(q) ||
         (c.city ?? "").toLowerCase().includes(q)
       );
+      if (remoteMatches.value && remoteMatches.value.length > 0) {
+        const seen = new Set(localMatches.map(c => c.id));
+        const extra = remoteMatches.value.filter(c => !seen.has(c.id));
+        return extra.length > 0 ? [...localMatches, ...extra] : localMatches;
+      }
+      return localMatches;
     });
+
+    const visibleCustomers = useComputed$(() => filtered.value.slice(0, MAX_RENDERED_CUSTOMERS));
 
     const pick = $((c: CustomerBasic) => {
       onPicked$(c);
@@ -215,7 +268,7 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
 
     return (
       <>
-        <SlideOver open={open} title="Pick Customer" subtitle="Search contacts or add a new one." width="420px" zIndex={zIndex}>
+        <SlideOver open={open} title={title} subtitle={subtitle} width="420px" zIndex={zIndex}>
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
 
           {/* ── Error banner ─────────────────────────────────────────────── */}
@@ -241,6 +294,58 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
             </div>
           </div>
 
+          {/* ── Quick Filter Options (when used as filter picker) ───────────── */}
+          {(allowAllOption || allowWalkInOption) && (
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              {allowAllOption && (
+                <button
+                  type="button"
+                  onClick$={$(async () => {
+                    if (onPickedAll$) await onPickedAll$();
+                    open.value = false;
+                  })}
+                  style={{
+                    flex: 1,
+                    height: "2.25rem",
+                    padding: "0 0.75rem",
+                    background: "var(--surface-3)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    fontSize: "0.8125rem",
+                    fontWeight: "600",
+                    color: "var(--text-primary)",
+                    cursor: "pointer",
+                  }}
+                >
+                  All Customers
+                </button>
+              )}
+              {allowWalkInOption && (
+                <button
+                  type="button"
+                  onClick$={$(async () => {
+                    if (onPickedWalkIn$) await onPickedWalkIn$();
+                    open.value = false;
+                  })}
+                  style={{
+                    flex: 1,
+                    height: "2.25rem",
+                    padding: "0 0.75rem",
+                    background: "var(--surface-3)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    fontSize: "0.8125rem",
+                    fontWeight: "600",
+                    color: "var(--text-secondary)",
+                    cursor: "pointer",
+                  }}
+                >
+                  Walk-in Only
+                </button>
+              )}
+            </div>
+          )}
+
           {/* ── Customer list ────────────────────────────────────────────── */}
           <div>
             <SectionTitle>
@@ -249,11 +354,11 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
 
             {filtered.value.length === 0 ? (
               <div style={{ textAlign: "center", padding: "1.5rem 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
-                {search.value ? "No customers match your search." : "No customers yet — add one below."}
+                {search.value ? "No customers match your search." : hideAddCustomer ? "No customers found." : "No customers yet — add one below."}
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", maxHeight: "300px", overflowY: "auto" }}>
-                {filtered.value.map(c => (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", maxHeight: "340px", overflowY: "auto" }}>
+                {visibleCustomers.value.map(c => (
                   <button key={c.id} type="button" onClick$={$(() => pick(c))}
                     style={{
                       display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -290,11 +395,17 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
                     </svg>
                   </button>
                 ))}
+                {filtered.value.length > MAX_RENDERED_CUSTOMERS && (
+                  <div style={{ textAlign: "center", padding: "0.5rem 0.25rem", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Showing first {MAX_RENDERED_CUSTOMERS} of {filtered.value.length} — type to narrow results
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           {/* ── Add new customer ─────────────────────────────────────────── */}
+          {!hideAddCustomer && (
           <div>
             <SectionTitle>Add New Customer</SectionTitle>
 
@@ -423,6 +534,7 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
               </div>
             )}
           </div>
+          )}
 
         </div>
 

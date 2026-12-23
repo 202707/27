@@ -10,7 +10,7 @@ Reviewed Dec 2026 against Claude Code scheduled tasks, Antigravity `/automation`
 Trigger → steps → (optional) human approval → done. Runs in the user's own Cloudflare account, so it keeps running when the laptop is closed. Data stays in the user's Turso UserDB.
 
 | Borrowed from | Take | Skip |
-|---|---|---|
+| --- | --- | --- |
 | type.com | Describe a task, the system builds the automation. Schedule / webhook / event triggers. Every run logged with what it did and what it cost. Approval before sensitive actions. | 900+ integrations, team Spaces, hosted cloud machines |
 | n8n | Trigger + ordered steps, run history, retry per step, templates | Node canvas, arbitrary credential nodes, generic HTTP node in v1 |
 | Nod | "No nod, no action": nothing outbound without approval unless explicitly allowed. Cost shown per run. | Browser/computer-use errands. Nod needs the machine awake; we don't. |
@@ -18,6 +18,7 @@ Trigger → steps → (optional) human approval → done. Runs in the user's own
 Positioning: the triggers and actions are BusinessKit's own domains (stock, bills, CRM, Inbox, forms, content). We win on "already knows your business", not on integration count.
 
 Rules:
+
 - No new tables. `agents` (definition) + `agent_tasks` (run, approval, notification) already cover it.
 - An **automation** is an `agents` row with `flow_steps` set. An **agent** is the same row with `flow_steps = NULL` (autonomous LLM loop). One table, two UIs.
 - Pure-rule automations (no `ai` step) cost zero tokens. Default templates should be like this.
@@ -36,12 +37,12 @@ Desktop (Tauri)                         User's Cloudflare account
 
 - **Decided (Dec 2026): one Worker.** The automation runner lives in `businesskit-web`, the same Worker that already serves website, store and email. It adds `scheduled()` (dispatcher), the `/trigger`, `/webhook/:id`, `/approve` and `/mcp` routes, and the `AgentRunnerWorkflow` class + `workflows` binding to the existing wrangler config. This is the explicit exception to the "never edit businesskit-web" rule; edit it only for this feature, keep changes in new files (`src/automation/…`) plus the minimal entrypoint wiring, and update README/CODEBASE wording.
 - Consequences to handle (§12 #1): (a) one `scheduled()` handler already exists for the email worker's */5 cron; the dispatcher must be added to it, not replace it. (b) Site CPU limits and the automation CPU limits share one script; keep automation routes off the hot site path. (c) A site redeploy ships new Workflow code while instances are running: step names must stay stable and `flow_steps` interpretation must stay backward compatible, so never rename or reorder runner step ids. (d) Users without a website still get the Worker deployed with automation routes only.
-- Requires a connected Cloudflare account (`connect_cloudflare`). Without it, the Automation app shows a connect gate. No fallback local runner.
+- Requires a connected Cloudflare account. The gate reads the UserDB `connections` row (`service = 'cloudflare'`, `access_token`, `extra = cfAccountId`), the same one `validate_cloudflare_connection` + `create_connection` write. Do not use `connect_cloudflare` in `ipc.ts` (unused). Without a connection the Automation app shows a connect gate. No fallback local runner.
 
 ### Where triggers come from
 
 | Trigger | Fired by | Why |
-|---|---|---|
+| --- | --- | --- |
 | `manual` / "Test run" | Desktop → `POST /trigger` | |
 | `event` (bill created, stock below reorder, form submitted in app, CRM stage changed) | Desktop at write time, in the Rust command that did the write | The write happens in the app anyway. No polling. |
 | `cron` | Worker `scheduled()` dispatcher reading `agents.next_run_at` | Per-agent crons are user data, not wrangler config. Every cron carries an explicit IANA `schedule_tz` (never implicit UTC). Minimum interval = dispatcher tick (5 min). |
@@ -59,7 +60,7 @@ Desktop → Worker calls are signed (HMAC-SHA256 over body + timestamp, secret i
 JSON array, executed in order. Each step has `id`, `type`, `name`, plus type fields.
 
 | type | Does | Workflow primitive |
-|---|---|---|
+| --- | --- | --- |
 | `action` | Calls one named action from a fixed registry (e.g. `crm.add_tag`, `inbox.draft_reply`, `shop.get_low_stock`, `email.send_template`). Never arbitrary user JS. | `step.do` |
 | `ai` | One bounded LLM turn with `allowed_tools`, output optionally JSON-schema'd | `step.do` with retries |
 | `filter` | Stop the run if condition is false (`{{steps.s1.count}} > 0`) | plain code between steps |
@@ -69,9 +70,9 @@ JSON array, executed in order. Each step has `id`, `type`, `name`, plus type fie
 - Schema defaults to respect: `agents.is_active` defaults to **1** and `agents.schedule_tz` defaults to **'UTC'**. Every create path (app, `automation_create`, templates) must set `is_active=0` and the profile timezone explicitly. `approval_mode` defaults to `'ask'`; `allowed_tools` is a JSON array in TEXT.
 - `ai` steps are stateless: each run starts with no memory of earlier runs (same as Antigravity automations). Anything that must carry over (last seen id, running totals, "already reminded") is read from and written to Turso by `action` steps.
 - Templating: `{{trigger.*}}`, `{{steps.<id>.*}}`. Resolved in the runner, never by the model.
-- No branching graph, loops or parallel paths in v1. Add only when a real user needs one.
+- No loops or parallel paths. **Shipped beyond the original v1 (Dec 2026):** a `branch` step, the `http.request` action, `automation.handoff` (child workflow), the autonomous cloud loop (`flow_steps = NULL`) and inbound-email triggers. The code is the reference for `branch` semantics; this spec does not define them. `http.request` is https-only, rejects private/loopback IPs (SSRF), and is in `SEND_CLASS_ACTIONS`, so it is approval-gated under `ask` and `always_ask`, and under `auto` unless explicitly allowlisted. Keep it that way.
 - `action` registry = the TypeScript toolbelt from `businesskit-agent` (`src/tools/`). One TS implementation shared by the MCP server and the cloud runner. Rust tools stay the desktop implementation. Parity rule #8 now covers three call sites; keep tool names identical.
-- Any action that sends, posts, charges or writes a journal entry requires an `approval_gate` before it, unless `agents.approval_mode='auto'` AND the action is on an allowlisted target (same idea as Inbox `send_auto`). Enforce in the runner, not the prompt.
+- Any action that sends, posts, charges or writes a journal entry requires an `approval_gate` before it, unless `agents.approval_mode='auto'` AND the action is on an allowlisted target (same idea as Inbox `send_auto`). `approval_mode` values are `auto | ask | always_ask`: `ask` = gate send-class actions (default); `always_ask` = gate every `action` step; `auto` = only the allowlist skips the gate. Enforce in the runner, not the prompt.
 
 ## 4. Runner rules (Cloudflare "Rules of Workflows")
 
@@ -82,6 +83,7 @@ JSON array, executed in order. Each step has `id`, `type`, `name`, plus type fie
 - Params carry IDs only (`profileId`, `agentId`, `taskId`, trigger payload ≤ a few KB). Load everything else from Turso inside the first step. Step results < 1 MiB.
 - No per-tenant DB client as a module-level singleton.
 - `approval_gate` = `step.waitForEvent(name, { type: 'human-approval', timeout: '7 days' })`. **Set the timeout explicitly** (CF default is 24 h, max 365 d). On timeout the call throws and the instance fails: wrap in `try/catch`, set `status='rejected'`, `error='approval_timeout'`. Verified: the option is `type` (the docs overview example's `event` key is not the API). Event `type` must match `^[a-zA-Z0-9_][a-zA-Z0-9-_]*$`, max 100 chars, **no periods**. An event sent before the instance reaches the wait is buffered, so approve-while-running cannot be lost. Never nest `waitForEvent`/`sleep` inside a `step.do`.
+- **Approval state lives in Turso, not in the Workflow.** Spike-verified: `instance.status()` reports `running` while a run waits on `waitForEvent`. `agent_tasks.status='awaiting_approval'` is the source of truth for the UI, the NotificationBell and the dispatcher. `/approve` does a compare-and-set first (`UPDATE agent_tasks SET status='approved' WHERE id=?1 AND status='awaiting_approval'`, proceed only if 1 row changed), then `sendEvent`. A double click or retried call is then harmless.
 - Code between steps must be deterministic: no `Date.now()` or `Math.random()` outside a `step.do`. Resolve `{{...}}` templates from step results only.
 - Secrets (LLM keys, Turso token) come from Worker `secret_text` bindings, never from params or instance metadata (both are readable via `instance.status()`).
 
@@ -132,6 +134,7 @@ Possible runners: cloud Workflow, desktop app (Inbox scheduled send, CRM jobs), 
 Antigravity / Claude Code (via App, Repo or Worker MCP) is where the user builds and asks. Automation is where it keeps running when the laptop is closed.
 
 New tools in `tools.json` (all surfaces):
+
 - `automation_create` — writes an `agents` row with `flow_steps` + trigger, `is_active = 0`. Risk `write`. The agent can draft; it can never switch it on.
 - `automation_list`, `automation_get`, `automation_runs` — read.
 - `automation_update` — edits a draft or an inactive automation only.
@@ -159,7 +162,7 @@ All templates set `schedule_tz` from the profile's timezone, not UTC.
 ## 9. Cloudflare facts (verify before relying on them)
 
 | | Workers Free | Workers Paid |
-|---|---|---|
+| --- | --- | --- |
 | CPU per step | 10 ms | 30 s default, up to 5 min |
 | Steps per instance | 1,024 | 10,000 (up to 25,000) |
 | Concurrent running instances | 100 | 50,000 |
@@ -178,9 +181,16 @@ All templates set `schedule_tz` from the profile's timezone, not UTC.
 
 ## 10. Phases
 
+P1 build order (each step shippable and testable):
+0. **Spike on a Workers Free account, no UI:** hardcoded `action → approval_gate → action` flow, signed `/trigger`, signed `/approve` → `sendEvent`, one Turso `/v2/pipeline` call per step. Proves the deploy path (crons + `workflows` binding written by `deploy.rs`), the CPU/subrequest limits, and the approval round trip before anything else is built on them.
+
+1. Worker runner in `businesskit-web` (`src/automation/`) + Turso adapter + dispatcher inside `handleScheduled` + `deploy.rs` changes + signing-secret push/rotation + automation-only deploy for users with no site.
+2. Rust backend: automation CRUD (`is_active=0`, profile tz), signed calls, 3 desktop event triggers, `resolve_agent_approval` notifies the Workflow for `automation_approval`.
+3. Frontend: `ALL_APPS` entry, Cloudflare connect gate, list + templates 1–4, SlideOver editor, Activate review, run history.
+
 - **P1:** automation routes + `AgentRunnerWorkflow` added to the `businesskit-web` Worker (workflows binding, dispatcher in the existing `scheduled()`), deploy path, signed `/trigger` + `/approve`, `AgentRunnerWorkflow` with `action` / `filter` / `delay` / `approval_gate`, cron dispatcher, desktop event triggers for 3 events (stock low, invoice created, form submitted), run log, templates 1–4, editor UI.
 - **P2:** `ai` step, autonomous loop (`flow_steps = NULL`) in cloud, "Describe it", webhook trigger, Inbox `run_agent`, handoffs, templates 5–8.
-- **P3:** only on user demand: branching, generic HTTP action, Workflow REST API for approvals (if it avoids the public `/approve` endpoint).
+- **P3:** only on user demand: loops / parallel paths, Workflow REST API for approvals (if it avoids the public `/approve` endpoint). Branching, `http.request`, handoffs, autonomous loop and inbound-email triggers already shipped with P1/P2.
 
 ## 11. Dropped from the old plan
 
@@ -191,7 +201,7 @@ All templates set `schedule_tz` from the profile's timezone, not UTC.
 ## 11b. Checked against (Dec 2026)
 
 | Product | What it does | What we took |
-|---|---|---|
+| --- | --- | --- |
 | Claude Code scheduled tasks (routines) | Cloud runs on schedule / API / GitHub event. Per-task token shown once. Payload text labelled untrusted. A saved prompt "can't act as approval". Run now. Run caps. | Webhook token model, untrusted payload, never-approval rule, run-now cap |
 | Antigravity `/automation` | Local (`~/.gemini/config/sidecars/`), fresh conversation each run, cron + `CRON_TZ`, starts Paused, unattended runs auto-deny approvals. Docs don't say whether it runs with the machine off. | Paused by default, pinned tz, stateless `ai` steps. Our edge: cloud runs with the laptop closed. Say "keeps running when your laptop is closed", never claim Antigravity can't. |
 | Cursor Automations | Schedule/event triggers, template marketplace, mostly dev workflows. | Nothing new; templates already planned |
@@ -216,3 +226,26 @@ Positioning stays: they are general-purpose; ours already knows the user's shop,
 12. `agents.trigger_config` JSON keys to add by convention (no new column): `runner`, `activated_at`, `webhook_token_hash`.
 13. `agent_kb` is gone (Dec 2026). Ignore any mention of it (e.g. the businesskit-agent README); nothing in the runner may read it.
 14. Whether `agents.is_active` plus `trigger_config.activated_at` is enough for the auto-pause count, or an existing column already tracks consecutive failures.
+
+## 12b. Verified in code (Dec 2026, Claude Code pass)
+
+- `businesskit-web` entry exports `{ fetch, queue, email, scheduled }`; `handleScheduled` (email-worker) already promotes scheduled `inbox_messages`. Add the dispatcher there.
+- `deploy.rs` writes `wrangler.json` dynamically in `deploy_frontend` and runs `npx wrangler deploy`. It currently omits `triggers.crons` (`*/5 * * * *`) and `workflows` bindings (also missing in `wrangler.jsonc`). P1 must add both, plus a lightweight automation-only deploy for users without a website.
+- `agent_tasks` has every column the spec needs. Existing `task_type` values: `crm_approval`, Inbox, Social. Use `'automation'` and `'automation_approval'`; no clash.
+- `create_agent` (tasks.rs) hardcodes `is_active = 1` and `schedule_tz = 'UTC'`. Automation create paths must pass `is_active = 0` and the profile tz.
+- No `consecutive_failures` column; the 5-run count in §4c needs no schema change.
+- `businesskit-agent` is Worker-ready after two changes: `db.ts` (`@libsql/client`, `dotenv`, `node:crypto`) gets a `fetch`-based `/v2/pipeline` adapter, and `pages.ts` (`fs` + `path` loading `sections-catalog.json`) static-imports the JSON or gates `fs`. All other tool files only use `query` / `execute` / `generateId` from `../db.js`.
+
+## 12c. Spike results (Workers Free, Dec 2026)
+
+- Passed end to end: unsigned `/trigger` → 401, signed → 202, action → Turso, set `awaiting_approval`, `waitForEvent`, signed `/approve` → resume, final action → `completed`. About 2 s total. Full `businesskit-web` SSR bundle (709.83 KiB gzip) plus the Workflow deployed and ran on Free.
+- Fresh `secret_text` values take a few seconds to reach every edge isolate. Desktop callers retry a `401` briefly after a deploy, and secret rotation must not happen on every deploy.
+- Some older dev UserDBs still have a legacy `agent_tasks` shape (`agent`, `description`, `command`, `params`). P1's Rust backend needs a `schema_version.rs` migration for them before the runner touches `agent_tasks`. Do not run the runner against an unmigrated UserDB.
+
+## 12d. Verified live (Dec 2026)
+
+- Parity: `tools.json` is generated from the TS tools (102 tools). TS test checks it against live schemas and against the 100 Rust `ToolSpec`s; a `cargo test` checks name, domain and `required` fields. Only `profile_list` and `profile_switch` are TS-only (CLI). They must not be exposed on the Worker MCP, which is single-profile.
+- Workers Free: a live `ai` step (8.3 s wall) and a 3-step autonomous loop (10.8 s, one Turso tool call returning 36 items) ran with no CPU or subrequest limit hit.
+- Bundles: automation-only Worker 123 KiB gzip; unified site + email + automation Worker 790 KiB gzip.
+- Autonomous loop: tool results fed back to the model must be truncated with a cursor. The second turn took 2,922 input tokens from 36 items; a big table would hit the 1 MiB step-result cap or the model's context.
+- Not yet verified: running `deploy_automation_worker` / `deploy_to_cloudflare` from the desktop UI on a fresh Cloudflare account (`put_worker_secret` + CentralDB registration), the interactive Tauri UI pass, and live Email Routing.

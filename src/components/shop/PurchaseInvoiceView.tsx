@@ -30,10 +30,13 @@ import {
   LuFileText,
   LuBuilding,
   LuImage,
+  LuCreditCard,
+  LuHistory,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
-import { fmtMoney } from "~/lib/fin-format";
+import { fmtMoney, fmtDateTime, paymentDateInputToUnix, toLocalDateStr } from "~/lib/fin-format";
 import { WhatsAppIcon } from "./InvoicePrintModal";
+import type { DocumentPayment } from "./InvoiceDetailSlideOver";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
 import { OriginalAttachmentViewer } from "./OriginalAttachmentViewer";
 
@@ -100,6 +103,7 @@ export interface PurchaseInvoiceData {
   vehicle_number?: string | null;
   media_id?: string | null;
   lines: PurchaseLineDetail[];
+  payments?: DocumentPayment[];
 }
 
 export interface PurchaseInvoiceViewProps {
@@ -107,6 +111,7 @@ export interface PurchaseInvoiceViewProps {
   receipt?: Signal<PurchaseInvoiceData | null> | PurchaseInvoiceData | null;
   docId?: Signal<string | null> | string | null;
   onClose$?: PropFunction<() => void>;
+  onPaymentRecorded$?: PropFunction<() => void>;
   storeName?: string;
   storeAddress?: string;
   storeCity?: string;
@@ -118,6 +123,91 @@ export interface PurchaseInvoiceViewProps {
   storePan?: string;
   terms?: string;
 }
+
+function formatVendorPayDate(ts: number, fallbackDocDate: number): string {
+  const raw = ts || fallbackDocDate;
+  if (!raw) return "—";
+  const ms = raw > 20000000000 ? raw : raw * 1000;
+  return new Date(ms).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+const PurchasePaymentsPrintBlock = component$<{
+  payments?: DocumentPayment[];
+  docDate: number;
+  variant: "dotmatrix" | "thermal" | "standard";
+}>(({ payments, docDate, variant }) => {
+  if (!payments || payments.length === 0) return null;
+
+  if (variant === "dotmatrix") {
+    return (
+      <div style={{ marginTop: "6px", borderTop: "1px dashed var(--border)", paddingTop: "5px", fontSize: "8.5px", lineHeight: "1.35", color: "var(--text-primary)" }}>
+        <div style={{ fontWeight: "bold", marginBottom: "2px" }}>
+          Payments Made ({payments.length}):
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px" }}>
+          {payments.map((p, idx) => (
+            <span key={p.id || idx}>
+              {formatVendorPayDate(p.payment_date, docDate)} · {(p.payment_mode || "cash").toUpperCase()}: {fmtMoney(p.amount)}
+              {p.reference ? ` (${p.reference})` : ""}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === "thermal") {
+    return (
+      <div style={{ marginTop: "6px", borderTop: "1px dashed var(--border)", paddingTop: "4px", fontSize: "9.5px", color: "var(--text-primary)" }}>
+        <div style={{ fontWeight: "bold", marginBottom: "2px" }}>
+          Payments Made ({payments.length}):
+        </div>
+        {payments.map((p, idx) => (
+          <div key={p.id || idx} style={{ display: "flex", justifyContent: "space-between", gap: "4px", lineHeight: "1.3" }}>
+            <span>
+              {formatVendorPayDate(p.payment_date, docDate)} · {(p.payment_mode || "cash").toUpperCase()}
+            </span>
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>
+              {fmtMoney(p.amount)}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: "12px", border: "1px solid var(--border)", borderRadius: "4px", overflow: "hidden" }}>
+      <div style={{ background: "var(--surface-3)", padding: "5px 10px", fontSize: "10px", fontWeight: "700", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", borderBottom: "1px solid var(--border)" }}>
+        Payments Made ({payments.length})
+      </div>
+      <div style={{ padding: "6px 10px", display: "flex", flexDirection: "column", gap: "4px", fontSize: "10.5px" }}>
+        {payments.map((p, idx) => (
+          <div key={p.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", padding: "2px 0", borderBottom: idx < payments.length - 1 ? "1px dashed var(--border)" : "none" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", color: "var(--text-primary)" }}>
+              <span style={{ fontWeight: "600" }}>{formatVendorPayDate(p.payment_date, docDate)}</span>
+              <span style={{ color: "var(--text-secondary)" }}>·</span>
+              <span style={{ textTransform: "uppercase", fontSize: "9.5px", fontWeight: "600" }}>{p.payment_mode || "cash"}</span>
+              {p.reference && (
+                <span style={{ fontSize: "9.5px", color: "var(--text-secondary)", fontFamily: "monospace" }}>({p.reference})</span>
+              )}
+              {p.notes && (
+                <span style={{ fontSize: "9.5px", color: "var(--text-secondary)" }}>• {p.notes}</span>
+              )}
+            </div>
+            <span style={{ fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+              {fmtMoney(p.amount)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 // ── Number to Words converter (Indian numbering system) ──────────────────────
 function numberToWords(num: number): string {
@@ -563,6 +653,14 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
   const loadingMedia = useSignal(false);
   const imageRotation = useSignal<0 | 90 | 180 | 270>(0);
   const imgDims = useSignal<{ w: number; h: number } | null>(null);
+  const showPayForm = useSignal(false);
+  const payAmount = useSignal("");
+  const payMode = useSignal("cash");
+  const payDate = useSignal(toLocalDateStr());
+  const payRef = useSignal("");
+  const payNotes = useSignal("");
+  const isRecordingPayment = useSignal(false);
+  const payError = useSignal<string | null>(null);
 
   // Dynamic store details initialized with prop fallbacks
   const storeInfo = useSignal({
@@ -647,7 +745,11 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
     const isOpen = track(() => props.open.value);
     const docIdVal = typeof props.docId === "string" ? props.docId : props.docId?.value;
 
-    if (!isOpen) return;
+    if (!isOpen) {
+      showPayForm.value = false;
+      payError.value = null;
+      return;
+    }
 
     if (docIdVal) {
       try {
@@ -1120,6 +1222,199 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
           </div>
         </div>
 
+        {/* ── Interactive Vendor Installment Payment Bar (Not included in Print Canvas) ── */}
+        {receipt.id && (
+          <div
+            style={{
+              padding: "0.625rem 1.25rem",
+              background: "var(--surface-1)",
+              borderBottom: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.625rem",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap", fontSize: "0.8125rem" }}>
+                <span
+                  style={{
+                    padding: "0.15rem 0.5rem",
+                    borderRadius: "999px",
+                    fontSize: "0.72rem",
+                    fontWeight: "700",
+                    background: dueAmt < 0.005 ? "rgba(16,185,129,0.12)" : paidAmt > 0.005 ? "rgba(245,158,11,0.12)" : "rgba(239,68,68,0.12)",
+                    color: dueAmt < 0.005 ? "#10b981" : paidAmt > 0.005 ? "#f59e0b" : "#ef4444",
+                  }}
+                >
+                  {dueAmt < 0.005 ? "Paid" : paidAmt > 0.005 ? "Partially Paid" : "Unpaid"}
+                </span>
+                <span style={{ color: "var(--text-secondary)" }}>
+                  Paid: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(paidAmt)}</strong>
+                </span>
+                {dueAmt > 0.005 && (
+                  <span style={{ color: "#ef4444", fontWeight: "600" }}>
+                    Due: {fmtMoney(dueAmt)}
+                  </span>
+                )}
+                {receipt.payments && receipt.payments.length > 0 && (
+                  <span style={{ color: "var(--text-secondary)", fontSize: "0.75rem" }}>
+                    ({receipt.payments.length} payment{receipt.payments.length > 1 ? "s" : ""})
+                  </span>
+                )}
+              </div>
+
+              {dueAmt > 0.005 && receipt.status !== "cancelled" && (
+                <button
+                  type="button"
+                  onClick$={() => {
+                    payAmount.value = dueAmt.toFixed(2);
+                    payMode.value = receipt.payment_method && receipt.payment_method !== "credit" ? receipt.payment_method : "cash";
+                    payDate.value = toLocalDateStr();
+                    payRef.value = "";
+                    payNotes.value = "";
+                    payError.value = null;
+                    showPayForm.value = !showPayForm.value;
+                  }}
+                  style={{
+                    height: "2rem",
+                    padding: "0 0.875rem",
+                    background: "var(--button-primary-bg)",
+                    color: "var(--button-primary-text)",
+                    border: "none",
+                    borderRadius: "0.375rem",
+                    fontSize: "0.75rem",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                  }}
+                >
+                  <LuCreditCard style={{ width: "0.875rem", height: "0.875rem" }} />
+                  Record Vendor Payment ({fmtMoney(dueAmt)})
+                </button>
+              )}
+            </div>
+
+            {showPayForm.value && (
+              <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.75rem", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+                {payError.value && (
+                  <div style={{ padding: "0.35rem 0.55rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", color: "#ef4444", fontSize: "0.75rem" }}>
+                    {payError.value}
+                  </div>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.5rem" }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Amount (₹) *</label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={payAmount.value}
+                      onInput$={(e) => { payAmount.value = (e.target as HTMLInputElement).value; }}
+                      style={{ width: "100%", height: "2.125rem", padding: "0 0.625rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.8125rem", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Payment Mode</label>
+                    <select
+                      value={payMode.value}
+                      onChange$={(e) => { payMode.value = (e.target as HTMLSelectElement).value; }}
+                      style={{ width: "100%", height: "2.125rem", padding: "0 0.5rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.8125rem", cursor: "pointer", boxSizing: "border-box" }}
+                    >
+                      <option value="cash">Cash</option>
+                      <option value="upi">UPI</option>
+                      <option value="bank_transfer">Bank Transfer</option>
+                      <option value="card">Card</option>
+                      <option value="cheque">Cheque</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Payment Date</label>
+                    <input
+                      type="date"
+                      value={payDate.value}
+                      onInput$={(e) => { payDate.value = (e.target as HTMLInputElement).value; }}
+                      style={{ width: "100%", height: "2.125rem", padding: "0 0.625rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.8125rem", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Reference / UTR #</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. UTR / Cheque No"
+                      value={payRef.value}
+                      onInput$={(e) => { payRef.value = (e.target as HTMLInputElement).value; }}
+                      style={{ width: "100%", height: "2.125rem", padding: "0 0.625rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.8125rem", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Notes</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Part payment #2"
+                      value={payNotes.value}
+                      onInput$={(e) => { payNotes.value = (e.target as HTMLInputElement).value; }}
+                      style={{ width: "100%", height: "2.125rem", padding: "0 0.625rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.8125rem", boxSizing: "border-box" }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+                  <button
+                    type="button"
+                    onClick$={() => { showPayForm.value = false; }}
+                    style={{ height: "1.875rem", padding: "0 0.75rem", background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", color: "var(--text-secondary)", cursor: "pointer" }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isRecordingPayment.value}
+                    onClick$={async () => {
+                      const amt = parseFloat(payAmount.value);
+                      if (isNaN(amt) || amt <= 0) {
+                        payError.value = "Enter a valid payment amount";
+                        return;
+                      }
+                      isRecordingPayment.value = true;
+                      payError.value = null;
+                      try {
+                        await invoke("shop_record_vendor_payment", {
+                          data: {
+                            doc_id: receipt.id,
+                            amount: amt,
+                            payment_mode: payMode.value,
+                            payment_date: paymentDateInputToUnix(payDate.value) ?? null,
+                            reference: payRef.value.trim() || null,
+                            notes: payNotes.value.trim() || null,
+                          },
+                        });
+                        const refreshed = await invoke<PurchaseInvoiceData>("shop_get_goods_receipt", { docId: receipt.id });
+                        fetchedReceipt.value = refreshed;
+                        if (props.receipt && "value" in props.receipt) {
+                          props.receipt.value = refreshed;
+                        }
+                        showPayForm.value = false;
+                        downloadToast.value = "Vendor payment recorded!";
+                        setTimeout(() => { downloadToast.value = null; }, 3000);
+                        if (props.onPaymentRecorded$) await props.onPaymentRecorded$();
+                      } catch (err: any) {
+                        payError.value = String(err?.message || err);
+                      } finally {
+                        isRecordingPayment.value = false;
+                      }
+                    }}
+                    style={{ height: "1.875rem", padding: "0 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: isRecordingPayment.value ? "not-allowed" : "pointer" }}
+                  >
+                    {isRecordingPayment.value ? "Saving…" : `Confirm ${payAmount.value ? fmtMoney(parseFloat(payAmount.value) || 0) : ""} Payment`}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── Preview Canvas Container ── */}
         <div class={["preview-container", activeFormat.value === "original" ? "is-original" : ""]}>
           <div
@@ -1409,6 +1704,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                     </div>
                   </div>
 
+                  <PurchasePaymentsPrintBlock payments={receipt.payments} docDate={dateVal} variant="dotmatrix" />
+
                   {/* Signatory Footer */}
                   <div style={{ borderTop: "1px dashed var(--border)", paddingTop: "6px", marginTop: "10px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: "9px" }}>
                     <div>
@@ -1561,6 +1858,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                     </div>
                   )}
                 </div>
+
+                <PurchasePaymentsPrintBlock payments={receipt.payments} docDate={dateVal} variant="thermal" />
 
                 <div style={{ textAlign: "center", fontSize: "9px", marginTop: "12px", borderTop: "1px dashed var(--border)", paddingTop: "6px", color: "var(--text-secondary)" }}>
                   <div>Verified & Logged Inward Entry</div>
@@ -1765,6 +2064,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   </div>
                 </div>
 
+                <PurchasePaymentsPrintBlock payments={receipt.payments} docDate={dateVal} variant="standard" />
+
                 {/* Bottom Signatures */}
                 <div style={{ borderTop: "1px solid var(--border)", paddingTop: "12px", marginTop: "16px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", fontSize: "10.5px" }}>
                   <div>
@@ -1790,16 +2091,44 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
             {/* FORMAT 4: ORIGINAL ATTACHED INVOICE (SCREENSHOT / DOCUMENT / PDF)    */}
             {/* ══════════════════════════════════════════════════════════════════════ */}
             {activeFormat.value === "original" && (
-              <OriginalAttachmentViewer
-                mediaId={receipt.media_id}
-                attachedMedia={attachedMedia.value}
-                loadingMedia={loadingMedia.value}
-                title="Original Vendor Invoice"
-                emptyMessage={`No vendor invoice screenshot or document was attached to Goods Receipt ${receipt.doc_number}. You can attach original vendor invoices when receiving stock via the Receive Stock panel.`}
-                downloadFileName={`Invoice_${receipt.ref_number || receipt.doc_number || "Attachment"}`}
-                rotation={imageRotation}
-                imgDims={imgDims}
-              />
+              <>
+                <OriginalAttachmentViewer
+                  mediaId={receipt.media_id}
+                  attachedMedia={attachedMedia.value}
+                  loadingMedia={loadingMedia.value}
+                  title="Original Vendor Invoice"
+                  emptyMessage={`No vendor invoice screenshot or document was attached to Goods Receipt ${receipt.doc_number}. You can attach original vendor invoices when receiving stock via the Receive Stock panel.`}
+                  downloadFileName={`Invoice_${receipt.ref_number || receipt.doc_number || "Attachment"}`}
+                  rotation={imageRotation}
+                  imgDims={imgDims}
+                />
+                {receipt.payments && receipt.payments.length > 0 && (
+                  <div style={{ marginTop: "1rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.75rem" }}>
+                    <div style={{ fontSize: "0.75rem", fontWeight: "700", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                      <LuHistory style={{ width: "0.85rem", height: "0.85rem" }} />
+                      Payments Made ({receipt.payments.length})
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                      {receipt.payments.map((p) => (
+                        <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.45rem 0.65rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8rem" }}>
+                          <div>
+                            <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>
+                              {(p.payment_mode || "cash").toUpperCase()}
+                              {p.reference ? <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontFamily: "monospace", marginLeft: "0.3rem" }}>({p.reference})</span> : null}
+                            </div>
+                            <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                              {fmtDateTime(p.payment_date)} {p.notes ? `• ${p.notes}` : ""}
+                            </div>
+                          </div>
+                          <div style={{ fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                            {fmtMoney(p.amount)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

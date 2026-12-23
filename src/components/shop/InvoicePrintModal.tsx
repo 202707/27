@@ -27,7 +27,7 @@ import {
   LuImage,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
-import type { InvoiceDetail, InvoiceLine } from "./InvoiceDetailSlideOver";
+import type { DocumentPayment, InvoiceDetail, InvoiceLine } from "./InvoiceDetailSlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 import { safeInvoke } from "~/lib/ipc";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
@@ -213,7 +213,89 @@ export interface InvoicePrintModalProps {
   storeEmail?: string;
   storePan?: string;
   terms?: string;
+  zIndex?: number;
 }
+
+function formatPrintPaymentDate(ts: number | undefined, fallbackDocDate: number): string {
+  const raw = ts || fallbackDocDate;
+  if (!raw) return "—";
+  const ms = raw > 20000000000 ? raw : raw * 1000;
+  return new Date(ms).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+const PrintPaymentsBlock = component$<{
+  payments: DocumentPayment[];
+  docDate: number;
+  variant: "dotmatrix" | "thermal" | "standard";
+}>(({ payments, docDate, variant }) => {
+  if (!payments || payments.length === 0) return null;
+
+  if (variant === "dotmatrix") {
+    return (
+      <div style={{ marginTop: "6px", borderTop: "1px dashed #777", paddingTop: "4px", fontSize: "8.5px", lineHeight: "1.35" }}>
+        <div style={{ fontWeight: "bold", marginBottom: "2px" }}>
+          Payments Collected ({payments.length}):
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px" }}>
+          {payments.map((p, idx) => (
+            <span key={p.id || idx}>
+              {formatPrintPaymentDate(p.payment_date, docDate)} · {(p.payment_mode || "cash").toUpperCase()}: {p.amount < 0 ? `-${fmtMoney(Math.abs(p.amount))}` : fmtMoney(p.amount)}
+              {p.reference ? ` (${p.reference})` : ""}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === "thermal") {
+    return (
+      <div style={{ marginTop: "4px", borderTop: "1px dashed #000", paddingTop: "4px", fontSize: "9.5px" }}>
+        <div style={{ fontWeight: "bold", marginBottom: "2px" }}>
+          Payments Collected ({payments.length}):
+        </div>
+        {payments.map((p, idx) => (
+          <div key={p.id || idx} style={{ display: "flex", justifyContent: "space-between", gap: "4px", lineHeight: "1.3" }}>
+            <span>
+              {formatPrintPaymentDate(p.payment_date, docDate)} · {(p.payment_mode || "cash").toUpperCase()}
+            </span>
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>
+              {p.amount < 0 ? `-${fmtMoney(Math.abs(p.amount))}` : fmtMoney(p.amount)}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginTop: "14px", border: "1px solid #e5e7eb", borderRadius: "4px", overflow: "hidden" }}>
+      <div style={{ background: "#f9fafb", padding: "6px 10px", fontSize: "10px", fontWeight: "700", color: "#374151", textTransform: "uppercase", letterSpacing: "0.04em", borderBottom: "1px solid #e5e7eb" }}>
+        Payments Collected ({payments.length})
+      </div>
+      <div style={{ padding: "6px 10px", display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+        {payments.map((p, idx) => (
+          <div key={p.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#111827" }}>
+            <span>
+              <strong>{formatPrintPaymentDate(p.payment_date, docDate)}</strong>
+              {" · "}
+              <span style={{ textTransform: "uppercase" }}>{p.payment_mode || "CASH"}</span>
+              {p.reference ? ` (${p.reference})` : ""}
+              {p.notes ? ` — ${p.notes}` : ""}
+            </span>
+            <strong style={{ color: p.amount < 0 ? "#dc2626" : "#059669", fontVariantNumeric: "tabular-nums" }}>
+              {p.amount < 0 ? `−${fmtMoney(Math.abs(p.amount))}` : fmtMoney(p.amount)}
+            </strong>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 // ── Number to Words converter (Indian numbering system) ──────────────────────
 function numberToWords(num: number): string {
@@ -980,7 +1062,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   });
 
   return (
-    <div class="print-overlay" data-modal-overlay="true" onClick$={() => { props.open.value = false; }}>
+    <div class="print-overlay" data-modal-overlay="true" style={props.zIndex ? { zIndex: props.zIndex } : undefined} onClick$={() => { props.open.value = false; }}>
       {downloadToast.value && (
         <div class="toast-banner">
           <span>{downloadToast.value}</span>
@@ -1503,6 +1585,12 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       <div style={{ marginTop: "6px", fontWeight: "bold", fontSize: "10px" }}>
                         Rupees: {wordsAmount} Only
                       </div>
+
+                      <PrintPaymentsBlock
+                        payments={inv.payments || []}
+                        docDate={inv.doc_date}
+                        variant="dotmatrix"
+                      />
                     </div>
 
                     {/* Right Bottom: Totals & Signature */}
@@ -1716,7 +1804,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
                     <span>Paid ({inv.payment_mode?.toUpperCase() || "CASH"}):</span>
-                    <span>{fmtMoney(inv.amount_paid || roundedTotal)}</span>
+                    <span>{fmtMoney(inv.amount_due > 0.005 ? inv.amount_paid : (inv.amount_paid || roundedTotal))}</span>
                   </div>
                   {inv.amount_due > 0 && (
                     <div style={{ display: "flex", justifyContent: "space-between", color: "#dc2626", fontWeight: "bold" }}>
@@ -1724,6 +1812,11 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       <span>{fmtMoney(inv.amount_due)}</span>
                     </div>
                   )}
+                  <PrintPaymentsBlock
+                    payments={inv.payments || []}
+                    docDate={inv.doc_date}
+                    variant="thermal"
+                  />
                 </div>
 
                 {/* Thermal Footer */}
@@ -1842,7 +1935,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     <div style={{ fontSize: "11px", color: "#4b5563", lineHeight: "1.4" }}>
                       <div>Payment Mode: <strong style={{ textTransform: "uppercase", color: "#111827" }}>{inv.payment_mode || "CASH"}</strong></div>
                       <div>Grand Total: <strong style={{ color: "#111827" }}>{fmtMoney(roundedTotal)}</strong></div>
-                      <div>Amount Paid: <strong style={{ color: "#10b981" }}>{fmtMoney(inv.amount_paid || roundedTotal)}</strong></div>
+                      <div>Amount Paid: <strong style={{ color: "#10b981" }}>{fmtMoney(inv.amount_due > 0.005 ? inv.amount_paid : (inv.amount_paid || roundedTotal))}</strong></div>
                       {inv.amount_due > 0 && (
                         <div style={{ color: "#dc2626", fontWeight: "700" }}>Balance Due: {fmtMoney(inv.amount_due)}</div>
                       )}
@@ -1990,7 +2083,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", color: "#6b7280", lineHeight: "1.2" }}>
                       <span>Amount Paid:</span>
-                      <span>{fmtMoney(inv.amount_paid || roundedTotal)}</span>
+                      <span>{fmtMoney(inv.amount_due > 0.005 ? inv.amount_paid : (inv.amount_paid || roundedTotal))}</span>
                     </div>
                     {inv.amount_due > 0 && (
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", fontWeight: "700", color: "#ef4444", lineHeight: "1.2" }}>
@@ -2000,6 +2093,12 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     )}
                   </div>
                 </div>
+
+                <PrintPaymentsBlock
+                  payments={inv.payments || []}
+                  docDate={inv.doc_date}
+                  variant="standard"
+                />
 
                 {/* Signature Block */}
                 <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "28px", textAlign: "right" }}>

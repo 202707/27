@@ -18,6 +18,11 @@
 
 import { CustomerLookupSlideOver, type CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 import { CustomerDetailSlideOver, type CustomerAddress } from "~/components/shop/CustomerDetailSlideOver";
+import {
+  InvoiceQuickDetailHost,
+  OutstandingInvoicesList,
+  type QuickInvoiceTarget,
+} from "~/components/shop/OutstandingInvoicesSection";
 import { useLocation } from "@builder.io/qwik-city";
 import {
   component$,
@@ -975,6 +980,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const pickedCustomer = useSignal<CustomerBasic | null>(null);
   const creditContext = useSignal<CustomerBillingContext | null>(null);
   const showOutstanding = useSignal(false);
+  const selectedOutstandingInvoice = useSignal<QuickInvoiceTarget | null>(null);
   const showCustPicker = useSignal(false);
   const showCustomerDetail = useSignal(false);
   const applyStoreCredit = useSignal(false);
@@ -3722,27 +3728,22 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             </div>
                           )}
 
-                          {creditContext.value.outstanding_invoices.length > 0 && (
-                            <div style={{ marginTop: "0.35rem", borderTop: "1px solid var(--border)", paddingTop: "0.35rem" }}>
-                              <button
-                                type="button"
-                                onClick$={() => { showOutstanding.value = !showOutstanding.value; }}
-                                style={{ background: "transparent", border: "none", color: "var(--text-secondary)", fontSize: "0.72rem", cursor: "pointer", padding: 0, textDecoration: "underline" }}
-                              >
-                                {showOutstanding.value ? "Hide prior unpaid invoices" : `View ${creditContext.value.outstanding_invoices.length} prior unpaid invoice(s)`}
-                              </button>
-                              {showOutstanding.value && (
-                                <div style={{ marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.25rem", maxHeight: "100px", overflowY: "auto" }}>
-                                  {creditContext.value.outstanding_invoices.map((inv) => (
-                                    <div key={inv.document_id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                                      <span>{inv.doc_number}</span>
-                                      <span style={{ color: "var(--error, #ef4444)", fontWeight: "600" }}>Due: {fmt(inv.amount_due)}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
+                          <OutstandingInvoicesList
+                            invoices={creditContext.value.outstanding_invoices}
+                            open={showOutstanding}
+                            maxHeight="100px"
+                            fontSize="0.72rem"
+                            toggleColor="var(--text-secondary)"
+                            marginTop="0.35rem"
+                            paddingTop="0.35rem"
+                            onSelect$={$((inv: QuickInvoiceTarget) => {
+                              selectedOutstandingInvoice.value = {
+                                ...inv,
+                                customer_name: pickedCustomer.value?.name || creditContext.value?.customer_name || null,
+                                customer_phone: pickedCustomer.value?.phone || creditContext.value?.phone || null,
+                              };
+                            })}
+                          />
                         </div>
                       )}
                     </div>
@@ -4993,6 +4994,20 @@ export const NewBillModal = component$<NewBillModalProps>(({
         units={units}
         defaultCategoryId={filterCategoryId || "cat_6"}
         onSaved$={handleProductSaved}
+      />
+
+      <InvoiceQuickDetailHost
+        selected={selectedOutstandingInvoice}
+        zIndex={100022}
+        onPaymentRecorded$={$(async () => {
+          if (!pickedCustomer.value) return;
+          try {
+            const ctx = await invoke<CustomerBillingContext>("shop_get_customer_billing_context", {
+              customerId: pickedCustomer.value.id,
+            });
+            creditContext.value = ctx;
+          } catch { /* ignore */ }
+        })}
       />
     </>
   );

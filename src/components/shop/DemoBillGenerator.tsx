@@ -43,6 +43,7 @@ export interface DemoBillGeneratorProps {
   storeGstin?: string;
   storePan?: string;
   terms?: string;
+  zIndex?: number;
 }
 
 export type CustomBillgeneratorProps = DemoBillGeneratorProps;
@@ -505,6 +506,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
   storeGstin,
   storePan,
   terms,
+  zIndex,
 }) => {
   useStylesScoped$(STYLES);
 
@@ -1116,7 +1118,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
   const dateFormatted = docDate.value ? new Date(docDate.value).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 
   return (
-    <div class="fb-overlay">
+    <div class="fb-overlay" style={zIndex ? { zIndex } : undefined}>
       <div class="fb-modal">
         {/* ── Top Header Toolbar ── */}
         <div class="fb-topbar">

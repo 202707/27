@@ -31,12 +31,13 @@ import {
   LuCode,
   LuWrench,
   LuLayers,
+  LuClipboardList,
 } from "@qwikest/icons/lucide";
 
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  domain: "shop" | "crm" | "content" | "pages" | "domains" | "inbox" | "social" | "agents" | "automation" | "artifacts" | "system" | (string & {});
+  domain: "shop" | "crm" | "content" | "pages" | "forms" | "domains" | "inbox" | "social" | "agents" | "automation" | "artifacts" | "system" | (string & {});
   description: string;
   tokens: number;
   inputSchema?: any;
@@ -362,6 +363,63 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     description: "Inspect JSON schema, data fields, and reference HTML/CSS blueprints for native sections",
     tokens: 380,
   },
+  // Forms tools
+  {
+    name: "form_list",
+    label: "List Forms",
+    domain: "forms",
+    description: "List forms with question counts, submission counts, and view/start stats",
+    tokens: 72,
+  },
+  {
+    name: "form_get",
+    label: "Get Form",
+    domain: "forms",
+    description: "Get full form metadata, ordered questions, analytics, and optional recent submissions",
+    tokens: 76,
+  },
+  {
+    name: "form_create",
+    label: "Create Form",
+    domain: "forms",
+    description: "Create a new form with ordered questions, layout, slug, and thank-you settings",
+    tokens: 185,
+  },
+  {
+    name: "form_update",
+    label: "Update Form",
+    domain: "forms",
+    description: "Update form metadata, publish/archive state, or replace ordered questions",
+    tokens: 165,
+  },
+  {
+    name: "form_list_submissions",
+    label: "List Submissions",
+    domain: "forms",
+    description: "List submissions for a form with question-labeled answers and filters",
+    tokens: 96,
+  },
+  {
+    name: "form_get_submission",
+    label: "Get Submission",
+    domain: "forms",
+    description: "Inspect a single form submission with Q&A pairs, UTM attribution, and timing",
+    tokens: 68,
+  },
+  {
+    name: "form_get_summary",
+    label: "Analyze Form Summary",
+    domain: "forms",
+    description: "Analyze conversion funnel, segments, choice breakdowns, NPS scores, and text samples",
+    tokens: 112,
+  },
+  {
+    name: "form_submission_to_crm",
+    label: "Sync Submission to CRM",
+    domain: "forms",
+    description: "Promote or link a form submission to a CRM contact with tags and timeline note",
+    tokens: 98,
+  },
   // Domains tools
   {
     name: "domain_list_expiring",
@@ -568,6 +626,13 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
   { name: "agent_command_create", label: "Create Command", domain: "agents", description: "Create a custom /slash command with prompt template, domain tags, and tools", tokens: 125 },
   { name: "agent_command_update", label: "Update Command", domain: "agents", description: "Update a user-created custom /slash command (built-ins are read-only)", tokens: 105 },
   { name: "agent_analytics_get", label: "Agent Cost Analytics", domain: "agents", description: "Read AI spend, token usage, period series, model/provider/tool breakdowns, and per-bot costs", tokens: 105 },
+  { name: "bot_context_get", label: "Read Peer Bot Context", domain: "agents", description: "Read another bot's memory and recent session summaries (within handoff_targets)", tokens: 75 },
+  { name: "session_history_lookup", label: "Lookup Session History", domain: "agents", description: "Search past session summaries and excerpts scoped to owned/group/delegated sessions", tokens: 85 },
+  { name: "bot_activity_list", label: "Bot Activity & Tasks", domain: "agents", description: "Inspect recent bot routines, delegations, failures, and awaiting_approval tasks", tokens: 85 },
+  { name: "bot_send_message", label: "Message / Delegate Bot", domain: "agents", description: "Delegate a task to another active @bot and receive its structured reply", tokens: 95 },
+  { name: "agent_bot_group_list", label: "List Bot Groups", domain: "agents", description: "List multi-bot group chats with member rosters, lead bot, and routing mode", tokens: 75 },
+  { name: "agent_bot_group_create", label: "Create Bot Group", domain: "agents", description: "Create a group chat of 2–6 active bots with optional lead and @mention routing", tokens: 120 },
+  { name: "agent_bot_group_update", label: "Update Bot Group", domain: "agents", description: "Update a bot group's members, lead bot, routing mode, or max auto-turns", tokens: 110 },
   // Automation tools
   { name: "automation_list", label: "List Automations", domain: "automation", description: "List cloud automations, trigger types, active states, and run counts", tokens: 65 },
   { name: "automation_get", label: "Get Automation", domain: "automation", description: "Inspect an automation's full step graph, trigger config, and prompt", tokens: 65 },
@@ -630,6 +695,7 @@ export const TOOL_DOMAIN_INFO: Record<
   crm:     { label: "CRM & Leads",         shortLabel: "CRM",     color: "#10B981", bg: "rgba(16,185,129,0.1)",  icon: LuUsers },
   content: { label: "Blog, Docs & Guides", shortLabel: "Content", color: "#8B5CF6", bg: "rgba(139,92,246,0.1)",  icon: LuFileText },
   pages:   { label: "Website & Pages",     shortLabel: "Pages",   color: "#0EA5E9", bg: "rgba(14,165,233,0.1)",  icon: LuLaptop },
+  forms:   { label: "Forms & Analytics",   shortLabel: "Forms",   color: "#14B8A6", bg: "rgba(20,184,166,0.1)",  icon: LuClipboardList },
   domains: { label: "Domains & Renewal",   shortLabel: "Domains", color: "#F59E0B", bg: "rgba(245,158,11,0.1)",  icon: LuGlobe },
   inbox:      { label: "Inbox & Triage",      shortLabel: "Inbox",      color: "#EC4899", bg: "rgba(236,72,153,0.1)",  icon: LuMail },
   social:     { label: "Social Media",        shortLabel: "Social",     color: "#6366F1", bg: "rgba(99,102,241,0.1)",  icon: LuShare2 },

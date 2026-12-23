@@ -31,13 +31,27 @@ import {
   $,
 } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
-import { LuPlus, LuEye, LuBell, LuRefreshCw } from "@qwikest/icons/lucide";
+import {
+  LuPlus,
+  LuEye,
+  LuBell,
+  LuRefreshCw,
+  LuSearch,
+  LuChevronDown,
+  LuCreditCard,
+  LuBuilding2,
+  LuPackage,
+  LuWarehouse,
+  LuActivity,
+  LuX,
+} from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { ReceiveStockSlideOver } from "~/components/shop/ReceiveStockSlideOver";
 import { AdjustStockSlideOver } from "~/components/shop/AdjustStockSlideOver";
 import { PurchaseInvoiceView } from "~/components/shop/PurchaseInvoiceView";
 import { SetReorderAlertSlideOver } from "~/components/shop/SetReorderAlertSlideOver";
-import { ProductsCtx, type StockPosition, type LedgerEntry } from "../layout";
+import { VendorLookupSlideOver, type VendorBasic } from "~/components/shop/VendorLookupSlideOver";
+import { ProductsCtx, type StockPosition, type LedgerEntry, type Warehouse } from "../layout";
 
 // ── Scoped styles — pill toggle matching ProductTabs ──────────────────────────
 
@@ -128,12 +142,6 @@ const STYLES = `
     gap: 0.625rem;
     margin-bottom: 1rem;
     flex-wrap: wrap;
-  }
-  .inv-search-wrap {
-    position: relative;
-    flex: 1;
-    min-width: 12rem;
-    max-width: 22rem;
   }
   .inv-actions {
     display: flex;
@@ -235,11 +243,6 @@ const STYLES = `
       align-items: stretch;
       gap: 0.5rem;
     }
-    .inv-search-wrap {
-      width: 100%;
-      min-width: 0;
-      max-width: 100%;
-    }
     .inv-toggle {
       width: 100%;
       display: flex;
@@ -308,6 +311,109 @@ const STYLES = `
   .pb-refresh-spinning {
     animation: pb-spin 0.75s linear infinite;
   }
+  .pb-toolbar-filters {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .pb-filter-search {
+    position: relative;
+    width: 12.5rem;
+    min-width: 9.5rem;
+    flex-shrink: 1;
+  }
+  .pb-filter-input {
+    width: 100%;
+    height: 2rem;
+    padding: 0 0.6rem 0 1.85rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    outline: none;
+    box-sizing: border-box;
+  }
+  .pb-filter-input:focus {
+    border-color: var(--accent, #3b82f6);
+  }
+  .pb-filter-btn {
+    position: relative;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    height: 2rem;
+    padding: 0 0.55rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    box-sizing: border-box;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    gap: 0.3rem;
+    min-width: 0;
+    width: auto;
+    overflow: hidden;
+  }
+  .pb-filter-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--border-hover, var(--border));
+  }
+  .pb-filter-btn.active {
+    border-color: var(--accent, #3b82f6);
+    color: var(--text-primary);
+  }
+  .pb-filter-btn-label {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: var(--text-primary);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .pb-filter-chevron {
+    margin-left: 0.1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    line-height: 1;
+  }
+  .pb-filter-overlay-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
+  @media (max-width: 768px) {
+    .inv-wh-single-mobile {
+      display: none !important;
+    }
+    .pb-toolbar-filters {
+      width: 100%;
+    }
+    .pb-filter-search {
+      flex: 1 1 140px;
+      width: auto;
+    }
+  }
 `;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -375,6 +481,17 @@ export interface GoodsReceiptSummary {
   modified_by?: string | null;
 }
 
+function matchesSelectedWarehouse(
+  rowWhId?: string | null,
+  rowWhName?: string | null,
+  whId?: string,
+  whName?: string,
+): boolean {
+  if (!whId) return true;
+  if (rowWhId) return rowWhId === whId;
+  return Boolean(whName && rowWhName === whName);
+}
+
 export default component$(() => {
   useStylesScoped$(STYLES);
 
@@ -382,6 +499,7 @@ export default component$(() => {
   const store      = useContext(ProductsCtx);
   const positions  = useSignal<StockPosition[]>(store.positions);
   const ledger     = useSignal<LedgerEntry[]>(store.ledger);
+  const warehouses = useSignal<Warehouse[]>(store.warehouses);
   const receipts   = useSignal<GoodsReceiptSummary[]>([]);
   const loadingPos = useSignal(store.loading && store.positions.length === 0);
   const loadingLed = useSignal(store.loading && store.ledger.length === 0);
@@ -394,6 +512,13 @@ export default component$(() => {
   const offset     = useSignal(0);
   const tab        = useSignal<"purchases" | "position" | "movements">("purchases");
   const search     = useSignal("");
+  const warehouseFilter = useSignal("");
+  const vendorFilter = useSignal("");
+  const selectedFilterVendorName = useSignal<string | null>(null);
+  const showVendorFilterLookup = useSignal(false);
+  const payFilter = useSignal("all");
+  const stockStatusFilter = useSignal("all");
+  const movementTypeFilter = useSignal("all");
   const showReceive  = useSignal(false);
   const showAdjust   = useSignal(false);
   const showPurchaseInvoice = useSignal(false);
@@ -422,6 +547,7 @@ export default component$(() => {
   useVisibleTask$(({ track }) => {
     const sPos = track(() => store.positions);
     const sLed = track(() => store.ledger);
+    const sWhs = track(() => store.warehouses);
     const sLoad = track(() => store.loading);
 
     if (sPos.length > 0) {
@@ -431,6 +557,9 @@ export default component$(() => {
     if (sLed.length > 0) {
       ledger.value = sLed;
       loadingLed.value = false;
+    }
+    if (sWhs.length > 0) {
+      warehouses.value = sWhs;
     }
     if (!sLoad) {
       loadingPos.value = false;
@@ -540,43 +669,116 @@ export default component$(() => {
   useVisibleTask$(async () => {
     if (positions.value.length === 0) loadPosition();
     if (ledger.value.length === 0) loadLedgerPage(true);
+    if (warehouses.value.length === 0) {
+      invoke<Warehouse[]>("shop_list_warehouses", {})
+        .then((res) => {
+          if (Array.isArray(res) && res.length > 0) {
+            warehouses.value = res;
+            store.warehouses = res;
+          }
+        })
+        .catch(() => {});
+    }
     loadReceipts();
     loadHoldStats();
   });
 
   // ── Computed ───────────────────────────────────────────────────────────
 
+  const warehouseOptions = useComputed$(() => {
+    return [...warehouses.value].sort((a, b) => {
+      if (a.is_default !== b.is_default) return b.is_default - a.is_default;
+      return a.name.localeCompare(b.name);
+    });
+  });
+
+  const selectedWarehouseName = useComputed$(() => {
+    if (!warehouseFilter.value) return "";
+    return warehouses.value.find(w => w.id === warehouseFilter.value)?.name ?? "";
+  });
+
   const filteredPos = useComputed$(() => {
     const q = search.value.toLowerCase().trim();
-    if (!q) return positions.value;
-    return positions.value.filter(p =>
-      p.item_name.toLowerCase().includes(q) ||
-      (p.sku ?? "").toLowerCase().includes(q) ||
-      p.warehouse_name.toLowerCase().includes(q)
-    );
+    const whId = warehouseFilter.value;
+    const whName = selectedWarehouseName.value;
+    const st = stockStatusFilter.value;
+    return positions.value.filter(p => {
+      if (!matchesSelectedWarehouse(p.warehouse_id, p.warehouse_name, whId, whName)) return false;
+      if (st === "ok" && !(p.qty_on_hand > 0 && !p.is_low)) return false;
+      if (st === "low" && !(p.qty_on_hand > 0 && p.is_low)) return false;
+      if (st === "zero" && !(p.qty_on_hand <= 0)) return false;
+      if (!q) return true;
+      return (
+        p.item_name.toLowerCase().includes(q) ||
+        (p.sku ?? "").toLowerCase().includes(q) ||
+        p.warehouse_name.toLowerCase().includes(q)
+      );
+    });
   });
 
   const filteredLed = useComputed$(() => {
     const q = search.value.toLowerCase().trim();
-    if (!q) return ledger.value;
-    return ledger.value.filter(e =>
-      e.item_name.toLowerCase().includes(q) ||
-      (e.sku ?? "").toLowerCase().includes(q) ||
-      e.warehouse_name.toLowerCase().includes(q) ||
-      e.movement_type.toLowerCase().includes(q)
-    );
+    const whId = warehouseFilter.value;
+    const whName = selectedWarehouseName.value;
+    const mt = movementTypeFilter.value;
+    return ledger.value.filter(e => {
+      if (!matchesSelectedWarehouse(e.warehouse_id, e.warehouse_name, whId, whName)) return false;
+      if (mt !== "all") {
+        if (mt === "adjustment") {
+          if (!["adjustment", "adjustment_in", "adjustment_out"].includes(e.movement_type)) return false;
+        } else if (mt === "transfer") {
+          if (!["transfer_in", "transfer_out"].includes(e.movement_type)) return false;
+        } else if (e.movement_type !== mt) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        e.item_name.toLowerCase().includes(q) ||
+        (e.sku ?? "").toLowerCase().includes(q) ||
+        e.warehouse_name.toLowerCase().includes(q) ||
+        e.movement_type.toLowerCase().includes(q)
+      );
+    });
   });
 
   const filteredReceipts = useComputed$(() => {
     const q = search.value.toLowerCase().trim();
-    if (!q) return receipts.value;
-    return receipts.value.filter(r =>
-      r.doc_number.toLowerCase().includes(q) ||
-      (r.ref_number ?? "").toLowerCase().includes(q) ||
-      (r.vendor_name ?? "").toLowerCase().includes(q) ||
-      (r.warehouse_name ?? "").toLowerCase().includes(q) ||
-      r.status.toLowerCase().includes(q)
-    );
+    const whId = warehouseFilter.value;
+    const whName = selectedWarehouseName.value;
+    const vId = vendorFilter.value;
+    const vName = (selectedFilterVendorName.value || "").toLowerCase();
+    const pf = payFilter.value;
+    return receipts.value.filter(r => {
+      if (!matchesSelectedWarehouse(r.warehouse_id, r.warehouse_name, whId, whName)) return false;
+      if (vId) {
+        const matchesId = r.vendor_id === vId;
+        const matchesName = !r.vendor_id && vName && (r.vendor_name ?? "").toLowerCase() === vName;
+        if (!matchesId && !matchesName) return false;
+      }
+      if (pf !== "all") {
+        const isMod = r.status !== "draft" && r.status !== "cancelled" && Boolean(r.is_modified ?? (r.updated_at && r.created_at && r.updated_at > r.created_at + 10));
+        if (pf === "paid" && !(r.status === "paid" || (r.grand_total > 0 && r.amount_due <= 0.005))) return false;
+        if (pf === "partial" && !(r.status === "partial" || (r.amount_paid > 0.005 && r.amount_due > 0.005))) return false;
+        if (pf === "unpaid" && !(r.status !== "cancelled" && r.status !== "paid" && r.amount_paid <= 0.005)) return false;
+        if (pf === "modified" && !isMod) return false;
+      }
+      if (!q) return true;
+      return (
+        r.doc_number.toLowerCase().includes(q) ||
+        (r.ref_number ?? "").toLowerCase().includes(q) ||
+        (r.vendor_name ?? "").toLowerCase().includes(q) ||
+        (r.warehouse_name ?? "").toLowerCase().includes(q) ||
+        r.status.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  const hasActiveFilter = useComputed$(() => {
+    if (search.value.trim() || warehouseFilter.value) return true;
+    if (tab.value === "purchases") return Boolean(vendorFilter.value || payFilter.value !== "all");
+    if (tab.value === "position") return stockStatusFilter.value !== "all";
+    return movementTypeFilter.value !== "all";
   });
 
   const totalSkus  = useComputed$(() => new Set(positions.value.map(p => p.item_id)).size);
@@ -651,12 +853,28 @@ export default component$(() => {
     <>
       <ReceiveStockSlideOver open={showReceive} editingDocument={editingReceipt} onSaved$={reloadAll} />
       <AdjustStockSlideOver  open={showAdjust}  prefillItemId={adjustItemId} prefillItemName={adjustItemName} onSaved$={reloadAll} />
-      <PurchaseInvoiceView   open={showPurchaseInvoice} docId={viewReceiptDocId} />
+      <PurchaseInvoiceView   open={showPurchaseInvoice} docId={viewReceiptDocId} onPaymentRecorded$={reloadAll} />
       <SetReorderAlertSlideOver
         open={showAlert}
         prefillItemId={alertItemId}
         prefillWarehouseId={alertWarehouseId}
         onSaved$={reloadAll}
+      />
+      <VendorLookupSlideOver
+        open={showVendorFilterLookup}
+        zIndex={100001}
+        title="Filter by Vendor"
+        subtitle="Select a vendor to show their purchase bills."
+        allowAllOption
+        hideAddVendor
+        onPicked$={$((v: VendorBasic) => {
+          vendorFilter.value = v.id;
+          selectedFilterVendorName.value = v.name;
+        })}
+        onPickedAll$={$(() => {
+          vendorFilter.value = "";
+          selectedFilterVendorName.value = null;
+        })}
       />
 
       {/* ── 1. Stats cards ─────────────────────────────────────────────────── */}
@@ -743,22 +961,213 @@ export default component$(() => {
         </div>
       </div>
 
-      {/* ── 2. Toolbar: [Search] ----------- [toggle | Receive | Adjust | Refresh] ─── */}
+      {/* ── 2. Toolbar: [Search + Dropdown Filters] -- [toggle] -- [Receive | Adjust | Refresh] ─── */}
       <div class="inv-toolbar">
 
-        {/* Search — left */}
-        <div class="inv-search-wrap">
-          <span style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", pointerEvents: "none", display: "flex" }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          </span>
-          <input type="search" placeholder="Search items or warehouse…" value={search.value}
-            onInput$={(e) => { search.value = (e.target as HTMLInputElement).value; }}
-            style={{ width: "100%", height: "2.25rem", paddingLeft: "2rem", paddingRight: "0.75rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", outline: "none", boxSizing: "border-box" as const }}
-          />
-        </div>
+        {/* Search & Billing-style Dropdown Filters */}
+        <div class="pb-toolbar-filters">
+          <div class="pb-filter-search">
+            <LuSearch
+              style={{
+                position: "absolute",
+                left: "0.55rem",
+                top: "50%",
+                transform: "translateY(-50%)",
+                width: "0.8rem",
+                height: "0.8rem",
+                color: "var(--text-secondary)",
+                pointerEvents: "none",
+              }}
+            />
+            <input
+              type="search"
+              class="pb-filter-input"
+              placeholder={tab.value === "purchases" ? "Bill #, vendor or warehouse…" : "Item, SKU or warehouse…"}
+              value={search.value}
+              onInput$={(e) => { search.value = (e.target as HTMLInputElement).value; }}
+            />
+          </div>
 
-        {/* Spacer — push buttons to right on desktop */}
-        <div style={{ flex: 1 }} class="hidden sm:block" />
+          {/* Purchases tab: Vendor Lookup button + Pay Status Dropdown (exact match to Billing page) */}
+          {tab.value === "purchases" && (
+            <>
+              <button
+                type="button"
+                class={["pb-filter-btn", vendorFilter.value ? "active" : ""].join(" ")}
+                style={{ maxWidth: "130px" }}
+                onClick$={() => { showVendorFilterLookup.value = true; }}
+                title={selectedFilterVendorName.value ? `Vendor: ${selectedFilterVendorName.value}` : "Filter by vendor"}
+                aria-label="Filter by vendor"
+              >
+                <LuBuilding2 style={{ width: "0.8125rem", height: "0.8125rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+                <span class="pb-filter-btn-label">
+                  {selectedFilterVendorName.value || "Vendor"}
+                </span>
+                <span class="pb-filter-chevron">
+                  <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+                </span>
+              </button>
+
+              <div
+                class={["pb-filter-btn", payFilter.value !== "all" ? "active" : ""].join(" ")}
+                style={{ maxWidth: "108px" }}
+                title="Filter by payment status"
+              >
+                <LuCreditCard style={{ width: "0.8125rem", height: "0.8125rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+                <span class="pb-filter-btn-label">
+                  {({
+                    all: "All",
+                    paid: "Paid",
+                    partial: "Partial",
+                    unpaid: "Unpaid",
+                    modified: "Modified",
+                  } as Record<string, string>)[payFilter.value] || "All"}
+                </span>
+                <span class="pb-filter-chevron">
+                  <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+                </span>
+                <select
+                  aria-label="Filter purchases by payment status"
+                  value={payFilter.value}
+                  class="pb-filter-overlay-select"
+                  onChange$={(e) => { payFilter.value = (e.target as HTMLSelectElement).value; }}
+                >
+                  <option value="all" selected={payFilter.value === "all"}>All</option>
+                  <option value="paid" selected={payFilter.value === "paid"}>Paid</option>
+                  <option value="partial" selected={payFilter.value === "partial"}>Partial</option>
+                  <option value="unpaid" selected={payFilter.value === "unpaid"}>Unpaid / Credit</option>
+                  <option value="modified" selected={payFilter.value === "modified"}>Modified</option>
+                </select>
+              </div>
+            </>
+          )}
+
+          {/* Position tab: Stock Status Dropdown */}
+          {tab.value === "position" && (
+            <div
+              class={["pb-filter-btn", stockStatusFilter.value !== "all" ? "active" : ""].join(" ")}
+              style={{ maxWidth: "118px" }}
+              title="Filter by stock status"
+            >
+              <LuPackage style={{ width: "0.8125rem", height: "0.8125rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+              <span class="pb-filter-btn-label">
+                {({
+                  all: "All",
+                  ok: "In Stock",
+                  low: "Low Stock",
+                  zero: "Out of Stock",
+                } as Record<string, string>)[stockStatusFilter.value] || "All"}
+              </span>
+              <span class="pb-filter-chevron">
+                <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+              </span>
+              <select
+                aria-label="Filter position by stock status"
+                value={stockStatusFilter.value}
+                class="pb-filter-overlay-select"
+                onChange$={(e) => { stockStatusFilter.value = (e.target as HTMLSelectElement).value; }}
+              >
+                <option value="all" selected={stockStatusFilter.value === "all"}>All</option>
+                <option value="ok" selected={stockStatusFilter.value === "ok"}>In Stock (OK)</option>
+                <option value="low" selected={stockStatusFilter.value === "low"}>Low Stock</option>
+                <option value="zero" selected={stockStatusFilter.value === "zero"}>Out of Stock</option>
+              </select>
+            </div>
+          )}
+
+          {/* Movements tab: Movement Type Dropdown */}
+          {tab.value === "movements" && (
+            <div
+              class={["pb-filter-btn", movementTypeFilter.value !== "all" ? "active" : ""].join(" ")}
+              style={{ maxWidth: "118px" }}
+              title="Filter by movement type"
+            >
+              <LuActivity style={{ width: "0.8125rem", height: "0.8125rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+              <span class="pb-filter-btn-label">
+                {({
+                  all: "All",
+                  purchase: "Purchase",
+                  sale: "Sale",
+                  adjustment: "Adjustment",
+                  opening: "Opening",
+                  transfer: "Transfer",
+                  return: "Return",
+                } as Record<string, string>)[movementTypeFilter.value] || "All"}
+              </span>
+              <span class="pb-filter-chevron">
+                <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+              </span>
+              <select
+                aria-label="Filter movements by type"
+                value={movementTypeFilter.value}
+                class="pb-filter-overlay-select"
+                onChange$={(e) => { movementTypeFilter.value = (e.target as HTMLSelectElement).value; }}
+              >
+                <option value="all" selected={movementTypeFilter.value === "all"}>All</option>
+                <option value="purchase" selected={movementTypeFilter.value === "purchase"}>Purchase</option>
+                <option value="sale" selected={movementTypeFilter.value === "sale"}>Sale</option>
+                <option value="adjustment" selected={movementTypeFilter.value === "adjustment"}>Adjustment</option>
+                <option value="opening" selected={movementTypeFilter.value === "opening"}>Opening</option>
+                <option value="transfer" selected={movementTypeFilter.value === "transfer"}>Transfer</option>
+                <option value="return" selected={movementTypeFilter.value === "return"}>Return</option>
+              </select>
+            </div>
+          )}
+
+          {/* Warehouse Dropdown (from shop_warehouses; hidden on mobile when <= 1 warehouse exists) */}
+          {warehouseOptions.value.length > 0 && (
+            <div
+              class={[
+                "pb-filter-btn",
+                warehouseFilter.value ? "active" : "",
+                warehouseOptions.value.length <= 1 && !warehouseFilter.value ? "inv-wh-single-mobile" : "",
+              ].filter(Boolean).join(" ")}
+              style={{ maxWidth: "130px" }}
+              title={selectedWarehouseName.value ? `Warehouse: ${selectedWarehouseName.value}` : "Filter by warehouse"}
+            >
+              <LuWarehouse style={{ width: "0.8125rem", height: "0.8125rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+              <span class="pb-filter-btn-label">
+                {selectedWarehouseName.value || "Warehouse"}
+              </span>
+              <span class="pb-filter-chevron">
+                <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+              </span>
+              <select
+                aria-label="Filter by warehouse"
+                value={warehouseFilter.value}
+                class="pb-filter-overlay-select"
+                onChange$={(e) => { warehouseFilter.value = (e.target as HTMLSelectElement).value; }}
+              >
+                <option value="" selected={!warehouseFilter.value}>All Warehouses</option>
+                {warehouseOptions.value.map(w => (
+                  <option key={w.id} value={w.id} selected={warehouseFilter.value === w.id}>{w.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Clear active filters */}
+          {hasActiveFilter.value && (
+            <button
+              type="button"
+              onClick$={() => {
+                search.value = "";
+                warehouseFilter.value = "";
+                vendorFilter.value = "";
+                selectedFilterVendorName.value = null;
+                payFilter.value = "all";
+                stockStatusFilter.value = "all";
+                movementTypeFilter.value = "all";
+              }}
+              class="pb-refresh-btn"
+              style={{ width: "2rem", height: "2rem" }}
+              title="Clear all filters"
+              aria-label="Clear inventory filters"
+            >
+              <LuX style={{ width: "0.875rem", height: "0.875rem" }} />
+            </button>
+          )}
+        </div>
 
         {/* 3 Toggle buttons — full width on mobile */}
         <div class="inv-toggle">
@@ -831,17 +1240,27 @@ export default component$(() => {
         ) : filteredPos.value.length === 0 ? (
           <div style={{ textAlign: "center", padding: "4rem 0", color: "var(--text-secondary)" }}>
             <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>📦</div>
-            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>No stock position yet</div>
-            <div style={{ fontSize: "0.8125rem", maxWidth: "28rem", margin: "0 auto 0.75rem", lineHeight: 1.65 }}>
-              This tab shows data when:<br/>
-              • You click <strong>Receive Stock</strong> and add units → item appears with On Hand qty<br/>
-              • A product has <strong>Track Stock = ON</strong> and was received before<br/>
-              • A product with Track Stock = ON has zero movements → shows as <em>0 on hand</em>
+            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>
+              {hasActiveFilter.value ? "No matching stock items" : "No stock position yet"}
             </div>
-            <button type="button" onClick$={() => { showReceive.value = true; }}
-              style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1.25rem", height: "2.5rem", fontSize: "0.9375rem", fontWeight: "600", cursor: "pointer" }}>
-              Receive Stock Now
-            </button>
+            <div style={{ fontSize: "0.8125rem", maxWidth: "28rem", margin: "0 auto 0.75rem", lineHeight: 1.65 }}>
+              {hasActiveFilter.value ? (
+                "Try changing your search, stock status, or warehouse filter."
+              ) : (
+                <>
+                  This tab shows data when:<br/>
+                  • You click <strong>Receive Stock</strong> and add units → item appears with On Hand qty<br/>
+                  • A product has <strong>Track Stock = ON</strong> and was received before<br/>
+                  • A product with Track Stock = ON has zero movements → shows as <em>0 on hand</em>
+                </>
+              )}
+            </div>
+            {!hasActiveFilter.value && (
+              <button type="button" onClick$={() => { showReceive.value = true; }}
+                style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1.25rem", height: "2.5rem", fontSize: "0.9375rem", fontWeight: "600", cursor: "pointer" }}>
+                Receive Stock Now
+              </button>
+            )}
           </div>
         ) : (
           <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
@@ -950,8 +1369,12 @@ export default component$(() => {
         ) : filteredLed.value.length === 0 ? (
           <div style={{ textAlign: "center", padding: "4rem 0", color: "var(--text-secondary)" }}>
             <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>📋</div>
-            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>No movements yet</div>
-            <div style={{ fontSize: "0.8125rem" }}>Receive, adjust, or sell stock to see entries here.</div>
+            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>
+              {hasActiveFilter.value ? "No matching movements" : "No movements yet"}
+            </div>
+            <div style={{ fontSize: "0.8125rem" }}>
+              {hasActiveFilter.value ? "Try changing your search, type, or warehouse filter." : "Receive, adjust, or sell stock to see entries here."}
+            </div>
           </div>
         ) : (
           <>
@@ -1044,7 +1467,7 @@ export default component$(() => {
               {/* Footer: count + load more */}
               <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
                 <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  {filteredLed.value.length} movement{filteredLed.value.length !== 1 ? "s" : ""}{search.value ? " (filtered)" : ""} · newest first
+                  {filteredLed.value.length} movement{filteredLed.value.length !== 1 ? "s" : ""}{hasActiveFilter.value ? " (filtered)" : ""} · newest first
                 </span>
                 {hasMore.value && !search.value && (
                   <button type="button"
@@ -1074,20 +1497,26 @@ export default component$(() => {
         ) : filteredReceipts.value.length === 0 ? (
           <div style={{ textAlign: "center", padding: "4rem 0", color: "var(--text-secondary)" }}>
             <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>🧾</div>
-            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>No purchase receipts yet</div>
-            <div style={{ fontSize: "0.8125rem", maxWidth: "26rem", margin: "0 auto 0.75rem", lineHeight: 1.65 }}>
-              Click <strong>Receive Stock</strong> to log a vendor bill / purchase entry with rates, trade discounts, and tax slabs.
+            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>
+              {hasActiveFilter.value ? "No matching purchase receipts" : "No purchase receipts yet"}
             </div>
-            <button
-              type="button"
-              onClick$={() => {
-                editingReceipt.value = null;
-                showReceive.value = true;
-              }}
-              style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1.25rem", height: "2.5rem", fontSize: "0.9375rem", fontWeight: "600", cursor: "pointer" }}
-            >
-              Receive Stock
-            </button>
+            <div style={{ fontSize: "0.8125rem", maxWidth: "26rem", margin: "0 auto 0.75rem", lineHeight: 1.65 }}>
+              {hasActiveFilter.value
+                ? "Try changing your search, vendor, warehouse, or payment filter."
+                : <>Click <strong>Receive Stock</strong> to log a vendor bill / purchase entry with rates, trade discounts, and tax slabs.</>}
+            </div>
+            {!hasActiveFilter.value && (
+              <button
+                type="button"
+                onClick$={() => {
+                  editingReceipt.value = null;
+                  showReceive.value = true;
+                }}
+                style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1.25rem", height: "2.5rem", fontSize: "0.9375rem", fontWeight: "600", cursor: "pointer" }}
+              >
+                Receive Stock
+              </button>
+            )}
           </div>
         ) : (
           <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
@@ -1222,7 +1651,7 @@ export default component$(() => {
             {/* Footer: count */}
             <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
               <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                {filteredReceipts.value.length} purchase receipt{filteredReceipts.value.length !== 1 ? "s" : ""}{search.value ? " (filtered)" : ""} · newest first
+                {filteredReceipts.value.length} purchase receipt{filteredReceipts.value.length !== 1 ? "s" : ""}{hasActiveFilter.value ? " (filtered)" : ""} · newest first
               </span>
             </div>
           </div>

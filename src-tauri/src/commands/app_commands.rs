@@ -52,33 +52,122 @@ use crate::db::schema::tax::TAX_SCHEMA;
 pub struct ProfileAppsRow {
     pub installed: Vec<String>,
     pub pinned: Vec<String>,
+    pub hidden: Vec<String>,
 }
 
-/// Return both installed and pinned app slugs for the active profile from `profile_apps`.
+async fn ensure_profile_apps_hidden_column(conn: &crate::db::turso::TursoConn) {
+    let _ = conn
+        .execute(
+            "ALTER TABLE profile_apps ADD COLUMN hidden TEXT NOT NULL DEFAULT '[]'",
+            crate::turso_params![],
+        )
+        .await;
+}
+
+/// Return installed, pinned, and hidden app slugs for the active profile from `profile_apps`.
 #[tauri::command]
 pub async fn get_profile_apps(state: State<'_, Arc<AppState>>) -> Result<ProfileAppsRow, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn
+    let mut rows = match conn
         .query(
-            "SELECT installed, pinned FROM profile_apps WHERE profile_id = ?",
+            "SELECT installed, pinned, COALESCE(hidden, '[]') FROM profile_apps WHERE profile_id = ?",
             crate::turso_params![profile_id.clone()],
         )
         .await
-        .map_err(|e| e.to_string())?;
+    {
+        Ok(r) => r,
+        Err(e) if e.to_string().to_lowercase().contains("no such column") => {
+            ensure_profile_apps_hidden_column(&conn).await;
+            conn.query(
+                "SELECT installed, pinned, COALESCE(hidden, '[]') FROM profile_apps WHERE profile_id = ?",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        Err(e) => return Err(e.to_string()),
+    };
 
     if let Ok(Some(row)) = rows.next().await {
         let installed_json: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
         let pinned_json: String = row.get(1).unwrap_or_else(|_| "[]".to_string());
+        let hidden_json: String = row.get(2).unwrap_or_else(|_| "[]".to_string());
         let installed: Vec<String> = serde_json::from_str(&installed_json).unwrap_or_default();
         let pinned: Vec<String> = serde_json::from_str(&pinned_json).unwrap_or_default();
+        let hidden: Vec<String> = serde_json::from_str(&hidden_json).unwrap_or_default();
 
-        Ok(ProfileAppsRow { installed, pinned })
+        Ok(ProfileAppsRow { installed, pinned, hidden })
     } else {
         Ok(ProfileAppsRow::default())
     }
+}
+
+/// Toggle an app slug in `profile_apps.hidden` and return the updated hidden list.
+#[tauri::command]
+pub async fn toggle_hidden_app(
+    app_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<String>, String> {
+    let canonical = app_id.trim().to_string();
+    if canonical.is_empty() {
+        return Err("app_id cannot be empty".to_string());
+    }
+
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = match conn
+        .query(
+            "SELECT COALESCE(hidden, '[]') FROM profile_apps WHERE profile_id = ?",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await
+    {
+        Ok(r) => r,
+        Err(e) if e.to_string().to_lowercase().contains("no such column") => {
+            ensure_profile_apps_hidden_column(&conn).await;
+            conn.query(
+                "SELECT COALESCE(hidden, '[]') FROM profile_apps WHERE profile_id = ?",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+
+    let mut hidden: Vec<String> = if let Ok(Some(row)) = rows.next().await {
+        let json: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
+        serde_json::from_str(&json).unwrap_or_default()
+    } else {
+        vec![]
+    };
+
+    if hidden.iter().any(|s| s.eq_ignore_ascii_case(&canonical)) {
+        hidden.retain(|s| !s.eq_ignore_ascii_case(&canonical));
+    } else {
+        hidden.push(canonical);
+    }
+
+    let hidden_json = serde_json::to_string(&hidden).map_err(|e| e.to_string())?;
+    let row_id = format!("apps-{}", profile_id);
+
+    conn.execute(
+        "INSERT INTO profile_apps (id, profile_id, hidden, updated_at)
+         VALUES (?, ?, ?, strftime('%s','now'))
+         ON CONFLICT(profile_id) DO UPDATE SET
+           hidden     = excluded.hidden,
+           updated_at = excluded.updated_at",
+        crate::turso_params![row_id, profile_id, hidden_json],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(hidden)
 }
 
 /// Return the list of installed app slugs for the active profile.

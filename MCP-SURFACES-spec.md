@@ -9,7 +9,7 @@ Verify every "check in code" / "verify" item before building on it.
 One BusinessKit toolbelt, three ways for an agent to reach it. Same tool names, same input schemas, same approval rules everywhere. Only the transport and the credential differ.
 
 | Surface | Runs where | Transport | Credential | For |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **App MCP** | User's computer, desktop binary | stdio (`./businesskit --mcp --profile <id>`) | None pasted. Uses the app's vault + active session. | Users who have the desktop app and use Antigravity / Claude Code / Cursor on the same machine |
 | **Repo MCP** | User's computer, `businesskit-agent` | stdio (`.mcp.json`, Claude plugin, `npx tsx cli.ts`) | `TURSO_URL` + `TURSO_TOKEN` from Settings → Credentials | Users without the desktop app, CI, servers, any terminal |
 | **Worker MCP** | User's Cloudflare account, `businesskit-web` Worker `/mcp` | Remote HTTP (MCP Streamable HTTP) | Scoped, revocable connector token. Turso token never leaves the Worker. | Cloud agents: type.com, Claude.ai / Cowork connectors, ChatGPT, phone, any remote MCP client |
@@ -34,7 +34,7 @@ Three implementations drift unless one file defines them.
 - **Automation tools** (defined in AUTOMATION-spec §7b) are part of the same contract on all three surfaces:
 
 | Tool | Risk | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `automation_list`, `automation_get`, `automation_runs` | read | |
 | `automation_create` | write | Always `is_active=0`. Description tells the agent to use it for recurring work instead of scheduling itself. |
 | `automation_update` | write | Draft/inactive only. Editing an active one flips it to inactive. |
@@ -78,9 +78,11 @@ Three implementations drift unless one file defines them.
 Lives in the `businesskit-web` Worker, the same single Worker that runs automation (AUTOMATION-spec §2). Add `/mcp` as new routes in new files; don't disturb site routes. One Worker per profile (check in code that deploy is per profile; if one Worker serves several profiles, the connector token must pin a profile).
 
 ### Transport
+
 - Route `POST /mcp` (+ `GET` if the transport needs it), MCP Streamable HTTP. Stateless: no Durable Objects, no session affinity. Verify the current MCP spec revision and whether Cloudflare's `createMcpHandler` (Agents SDK) works stateless without a DO; if it needs a DO, write the handler directly.
 
 ### Auth — two modes
+
 1. **Bearer token** (type.com, Antigravity remote, scripts, any client with custom headers):
    - Generated in the desktop app ("Connect a cloud agent" → name it → choose scopes → copy token once).
    - Stored hashed (SHA-256) in Workers KV in the user's account: `{ client_name, scopes, created_at, last_used_at, revoked }`.
@@ -90,24 +92,27 @@ Lives in the `businesskit-web` Worker, the same single Worker that runs automati
    - Tokens stored in the same KV namespace. Refresh tokens rotate.
    - **Claude connectors:** support Client ID Metadata Documents (CIMD) so the user can pick "Use Claude's published identity" and enter nothing but the URL. Also support S256 PKCE, `/.well-known/oauth-protected-resource`, and return HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=...` (not a tool error) when unauthenticated. Allowlist Claude's callback URLs (`claude.ai` and `claude.com` `/api/mcp/auth_callback`). Read claude.com/docs/connectors/building/authentication before building.
    - Claude's request-header option only accepts approved header names; don't rely on it as the main Claude path. Free Claude plan allows one custom connector.
+
 - Desktop lists connected clients and revokes them via signed calls to `/mcp/clients` (same HMAC scheme as AUTOMATION-spec §2). No new Turso table.
 
 ### Scopes
+
 - `read`, `draft`, `write`, `send_request` (may create approval requests; never sends).
 - Optional per-domain allowlist (`crm`, `inbox`, `shop`, `content`, `pages`, `domains`). Default for a new client: `read` + `draft`, all domains.
 - `automation_create`, `automation_update` and `automation_run_now` need the `write` scope. A default `read` + `draft` client can list and read automations but not create them; the connect screen should say so.
 - No scope ever lets a remote client execute a `send` tool directly.
 
 ### Limits & safety
+
 - Per-token rate limit (Workers rate limiting binding or KV counter). Verify binding availability on Free.
 - Max request/response size; truncate large result sets with a cursor.
 - Workers Free: 10 ms CPU per invocation and 50 external subrequests. Test the heaviest read tools (CRM search, stock position) on a free account.
-- Turso token, LLM keys and the HMAC secret are `secret_text` bindings. Never returned by any tool, never in KV.
+- The Turso token and the HMAC secret are `secret_text` bindings; LLM keys live only in the `connections` table. Never returned by any tool, never in KV.
 
 ## 7. Which surface to recommend
 
 | User | Recommend |
-|---|---|
+| --- | --- |
 | Has desktop app, uses Antigravity / Claude Code locally | App MCP (no token to paste) |
 | No desktop app, or on Linux server / CI | Repo MCP |
 | Wants a cloud agent (type.com, Claude.ai, ChatGPT, phone) | Worker MCP |

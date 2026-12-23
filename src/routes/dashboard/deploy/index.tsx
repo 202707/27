@@ -232,6 +232,8 @@ const STYLES = `
   .btn-save:disabled { opacity:0.4; cursor:not-allowed; }
   
   .btn-danger { background:var(--error); color:white; }
+  .btn-save.btn-redeploy { background:var(--surface-1); color:var(--text-primary); border:1px solid var(--border); }
+  .btn-new-badge { display:inline-flex; align-items:center; padding:0.125rem 0.45rem; border-radius:0.25rem; font-size:0.65rem; font-weight:700; line-height:1.1; background:color-mix(in srgb, currentColor 20%, transparent); color:inherit; }
 
   /* Modes grid */
   .mode-grid {
@@ -695,16 +697,26 @@ export default component$(() => {
                         <span>Upgrade to Deploy</span>
                       </button>
                     ) : (
-                      <button onClick$={handleDeploy} class="btn-save" disabled={isDeploying.value}>
-                        {isDeploying.value
-                          ? "Working..."
-                          : selectedDeploymentId.value !== "new"
-                            ? "Sync Attachment"
-                            : isBehind && targetVer
-                              ? `Redeploy ${targetVer}`
-                              : isDeployed
-                                ? "Redeploy"
-                                : "Deploy"}
+                      <button
+                        onClick$={handleDeploy}
+                        class={`btn-save${isDeployed && !isBehind && selectedDeploymentId.value === "new" ? " btn-redeploy" : ""}`}
+                        style="text-transform: none; display: inline-flex; align-items: center; gap: 0.45rem;"
+                        disabled={isDeploying.value}
+                      >
+                        {isDeploying.value ? (
+                          "Working..."
+                        ) : selectedDeploymentId.value !== "new" ? (
+                          "Sync Attachment"
+                        ) : isBehind && targetVer ? (
+                          <>
+                            <span>{`Deploy v${targetVer}`}</span>
+                            <span class="btn-new-badge">New</span>
+                          </>
+                        ) : isDeployed ? (
+                          "Redeploy"
+                        ) : (
+                          "Deploy"
+                        )}
                       </button>
                     )}
                     {selectedDeploymentId.value !== "new" && (

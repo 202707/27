@@ -156,6 +156,7 @@ export default component$(() => {
   const activeAppTabId = useSignal<string | null>(null);
   const appTabsRevealNonce = useSignal(0);
   const appTabsBarVisible = useSignal(false);
+  const routeRefreshNonce = useSignal(0);
   const bootStep = useSignal("Initializing...");
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -221,7 +222,7 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, colorTheme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics, openAppTabs, activeAppTabId, appTabsRevealNonce, appTabsBarVisible,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, colorTheme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics, openAppTabs, activeAppTabId, appTabsRevealNonce, appTabsBarVisible, routeRefreshNonce,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -1027,7 +1028,7 @@ export default component$(() => {
         style={`padding-left: ${catWidth}; margin-right: ${agentPanelWidthVal}; transition: padding-left 0.2s ease, margin-left 0.2s ease, margin-right 0.2s ease;`}
       >
         <AppTopbar title={pageTitle} showDesktopAppTabs />
-        <main class="app-content">
+        <main class="app-content" key={`route-${routeRefreshNonce.value}`}>
           <Slot />
         </main>
       </div>

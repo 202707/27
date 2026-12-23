@@ -14,11 +14,13 @@
 //   toggle → toggleFormPublishedIPC() → store.refresh()
 //   delete → deleteFormIPC() → store.refresh()
 
-import { component$, useSignal, $, useContext } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, $, useContext } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
-import { LuFileText, LuInbox, LuSettings, LuLink } from "@qwikest/icons/lucide";
+import { LuFileText, LuInbox, LuSettings, LuCopy, LuCheck } from "@qwikest/icons/lucide";
 import "~/routes/dashboard/c/[category]/category.css";
 import { createFormIPC, deleteFormIPC, toggleFormPublishedIPC } from "~/lib/ipc";
+import { useAppContext } from "~/lib/app-context";
+import { getFallbackPublicSiteBase, resolvePublicSiteBase } from "~/lib/public-site-url";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
 import { FormModal } from "~/components/FormModal";
 import { FormsContext } from "./layout";
@@ -34,7 +36,23 @@ function slugify(s: string): string {
 
 export default component$(() => {
   const store = useContext(FormsContext);
+  const appState = useAppContext();
   const nav = useNavigate();
+
+  const activeProfile = appState.profiles.value.find(
+    (p) => p.id === appState.activeProfileId.value,
+  );
+  const profileSlug = activeProfile?.slug ?? "";
+  const siteBase = useSignal<string>(getFallbackPublicSiteBase(profileSlug));
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const slug = track(() => {
+      const p = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+      return p?.slug ?? "";
+    });
+    siteBase.value = await resolvePublicSiteBase(slug);
+  });
 
   // ── Create modal state
   const showCreate = useSignal(false);
@@ -101,12 +119,27 @@ export default component$(() => {
 
   return (
     <div class="jobs-main" style="flex:1; display:flex; flex-direction:column; gap:1.5rem; background:var(--surface-1);">
+      <style>{`
+        @keyframes bkCopyPop {
+          0% { transform: scale(0.75); opacity: 0.5; }
+          60% { transform: scale(1.18); opacity: 1; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        .bk-copy-pop {
+          animation: bkCopyPop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+      `}</style>
 
       {/* Form settings slideover */}
       <FormModal
         open={settingsModalOpen}
         formId={settingsFormId.value}
         initialTitle={settingsFormTitle.value}
+        initialForm={store.forms.find((f) => f.id === settingsFormId.value) ?? null}
+        onSaved$={$(async () => { await store.refresh(); })}
       />
 
       {/* ── Create Form Modal ── */}
@@ -306,14 +339,26 @@ export default component$(() => {
                 title={copiedId.value === form.id ? "Copied!" : "Copy form link"}
                 onClick$={$(async () => {
                   try {
-                    await navigator.clipboard.writeText(`${window.location.origin}/form/${form.id}`);
+                    const formSlug = (form.slug || form.id || "").trim();
+                    const publicUrl = `${siteBase.value}/form/${encodeURIComponent(formSlug)}`;
+                    await navigator.clipboard.writeText(publicUrl);
                     copiedId.value = form.id;
-                    setTimeout(() => { copiedId.value = null; }, 2000);
+                    setTimeout(() => {
+                      if (copiedId.value === form.id) copiedId.value = null;
+                    }, 1800);
                   } catch { /* ignore */ }
                 })}
-                style={`padding:0.375rem;background:var(--surface-3);border:1px solid var(--border);border-radius:0.5rem;cursor:pointer;display:flex;${copiedId.value === form.id ? "color:var(--success);border-color:var(--success);" : "color:var(--text-secondary);"}`}
+                style={`padding:0.375rem;background:var(--surface-3);border:1px solid var(--border);border-radius:0.5rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:color 150ms ease,border-color 150ms ease,transform 150ms ease;${copiedId.value === form.id ? "color:var(--success);border-color:var(--success);transform:scale(1.06);" : "color:var(--text-secondary);"}`}
               >
-                <LuLink style="width:1rem;height:1rem;" />
+                {copiedId.value === form.id ? (
+                  <span key="ok" class="bk-copy-pop">
+                    <LuCheck style="width:1rem;height:1rem;" />
+                  </span>
+                ) : (
+                  <span key="copy" style="display:inline-flex;align-items:center;justify-content:center;">
+                    <LuCopy style="width:1rem;height:1rem;" />
+                  </span>
+                )}
               </button>
 
               {/* Settings */}

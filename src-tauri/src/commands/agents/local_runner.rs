@@ -805,6 +805,7 @@ async fn apply_local_auto_pause_if_needed(
         .query(
             "SELECT status FROM agent_tasks \
              WHERE profile_id = ?1 AND agent_id = ?2 \
+               AND COALESCE(task_type, '') != 'idempotency_fence' \
                AND status IN ('completed', 'failed') \
                AND created_at >= ?3 \
              ORDER BY created_at DESC, rowid DESC \
@@ -1890,7 +1891,7 @@ pub async fn expire_stale_local_running_tasks_with_cutoff(
             "SELECT id FROM agent_tasks \
              WHERE profile_id = ?1 AND status = 'running' \
                AND COALESCE(updated_at, started_at, created_at) <= ?2 \
-               AND (workflow_instance_id LIKE 'local%' OR workflow_instance_id LIKE 'cron:%' OR input LIKE '%local_flow%') \
+               AND (workflow_instance_id LIKE 'local%' OR workflow_instance_id LIKE 'cron-%' OR workflow_instance_id LIKE 'cron:%' OR input LIKE '%local_flow%') \
              LIMIT 10",
             crate::turso_params![profile_id.to_string(), stale_before_ts],
         )
@@ -2745,10 +2746,10 @@ mod tests {
         .unwrap();
         assert_eq!(expire_stale_local_running_tasks(&conn, &pid).await, 1);
 
-        // G. Cloud Worker parity: canonical `cron:{agentId}:{slotTs}` + shared `crm_config` snooze lease + `rule-%` triage exclusion
+        // G. Cloud Worker parity: canonical `cron-{agentId}-{slotTs}` + shared `crm_config` snooze lease + `rule-%` triage exclusion
         let worker_slot = now + 300;
         let worker_inst = format!("cron-auto_conc-{worker_slot}");
-        let worker_idem = format!("cron:auto_conc:{worker_slot}");
+        let worker_idem = format!("cron-auto_conc-{worker_slot}");
         conn.execute(
             "INSERT INTO agent_tasks (id, agent_id, profile_id, workflow_instance_id, title, input, status, task_type, idempotency_key, completed_at, created_at, updated_at) \
              VALUES (?1, 'auto_conc', ?2, ?1, 'Worker Slot Claim', '{}', 'completed', 'automation', ?3, ?4, ?4, ?4)",

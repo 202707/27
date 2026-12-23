@@ -59,6 +59,18 @@ export function toLocalDateStr(val: Date | number = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Convert a `<input type="date">` YYYY-MM-DD value into Unix seconds.
+ * Returns `undefined` when empty or equal to today's local date so the backend
+ * records the exact current timestamp instead of noon UTC/local skew.
+ */
+export function paymentDateInputToUnix(dateStr: string): number | undefined {
+  const trimmed = dateStr.trim();
+  if (!trimmed || trimmed === toLocalDateStr()) return undefined;
+  const parsed = Date.parse(`${trimmed}T12:00:00`);
+  return Number.isNaN(parsed) ? undefined : Math.floor(parsed / 1000);
+}
+
 /** Short date: "27 Jul 2026" */
 export function fmtDate(ts: number): string {
   if (!ts) return "—";

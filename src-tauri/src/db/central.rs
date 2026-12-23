@@ -463,12 +463,13 @@ impl CentralDb {
             if let Some(exp) = norm_current_period_end {
                 if exp < now {
                     // Trial expired -> Fallback to FREE across subscriptions, organizations, and profiles
+                    // Preserve current_period_end / subscription_expires_at so the Plans tab can display when the trial ended.
                     let _ = conn.execute(
-                        "UPDATE subscriptions SET plan_id = 'free', status = 'active', current_period_end = NULL WHERE id = ?1",
+                        "UPDATE subscriptions SET plan_id = 'free', status = 'expired' WHERE id = ?1",
                         crate::turso_params![sub_id],
                     ).await;
                     let _ = conn.execute(
-                        "UPDATE organizations SET plan = 'free', subscription_status = 'active', subscription_expires_at = NULL WHERE owner_user_id = ?1",
+                        "UPDATE organizations SET plan = 'free', subscription_status = 'expired' WHERE owner_user_id = ?1",
                         crate::turso_params![user_id],
                     ).await;
                     let _ = conn.execute(
@@ -476,8 +477,7 @@ impl CentralDb {
                         crate::turso_params![user_id],
                     ).await;
                     plan_name = "FREE".to_string();
-                    sub_status = "active".to_string();
-                    norm_current_period_end = None;
+                    sub_status = "expired".to_string();
                 }
             }
         }
@@ -528,6 +528,50 @@ impl CentralDb {
                 None
             },
         })
+    }
+
+    /// Returns the Unix timestamp (seconds) when the user's current/latest subscription or trial started.
+    pub async fn get_subscription_started_at(&self, user_id: &str) -> Option<i64> {
+        let conn = self.conn().ok()?;
+        let order_clause = "ORDER BY
+            CASE
+              WHEN LOWER(COALESCE(s.status, '')) IN ('active', 'trial', 'grace') THEN 0
+              ELSE 1
+            END,
+            COALESCE(s.updated_at, 0) DESC,
+            COALESCE(s.created_at, 0) DESC
+            LIMIT 1";
+
+        let query_with_period_start = format!(
+            "SELECT s.current_period_start, s.created_at
+             FROM subscriptions s
+             WHERE s.user_id = ?1 OR s.profile_id IN (SELECT id FROM profiles WHERE user_id = ?1)
+             {}",
+            order_clause
+        );
+
+        if let Ok(mut rows) = conn.query(&query_with_period_start, crate::turso_params![user_id]).await {
+            if let Ok(Some(row)) = rows.next().await {
+                let period_start = normalize_unix_secs(row.get::<Option<i64>>(0).ok().flatten());
+                let created_at = normalize_unix_secs(row.get::<Option<i64>>(1).ok().flatten());
+                return period_start.or(created_at);
+            }
+            return None;
+        }
+
+        let fallback_query = format!(
+            "SELECT s.created_at
+             FROM subscriptions s
+             WHERE s.user_id = ?1 OR s.profile_id IN (SELECT id FROM profiles WHERE user_id = ?1)
+             {}",
+            order_clause
+        );
+        if let Ok(mut rows) = conn.query(&fallback_query, crate::turso_params![user_id]).await {
+            if let Ok(Some(row)) = rows.next().await {
+                return normalize_unix_secs(row.get::<Option<i64>>(0).ok().flatten());
+            }
+        }
+        None
     }
 
     // ── Deployments ───────────────────────────────────────────────────────────

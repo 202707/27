@@ -29,6 +29,8 @@ import {
   LuTruck,
   LuChevronDown,
   LuChevronUp,
+  LuCreditCard,
+  LuHistory,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
@@ -38,7 +40,8 @@ import { MediaPickerModal } from "~/components/media/MediaPickerModal";
 import { MediaModal } from "~/components/media/MediaModal";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import type { ShopStaffMember } from "~/components/shop/AddStaffSlideOver";
-import { toLocalDateStr } from "~/lib/fin-format";
+import type { DocumentPayment } from "~/components/shop/InvoiceDetailSlideOver";
+import { fmtDateTime, fmtMoney, paymentDateInputToUnix, toLocalDateStr } from "~/lib/fin-format";
 
 interface Warehouse { id: string; name: string; is_default: number; }
 
@@ -181,8 +184,19 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   const vehicleNumber = useSignal("");
   const transactionId = useSignal("");
   const paymentMethod = useSignal("cash");
+  const paymentDate = useSignal(toLocalDateStr());
   const amountPaid = useSignal("");
   const userCustomizedPaid = useSignal(false);
+  const recordedPayments = useSignal<DocumentPayment[]>([]);
+  const docAmountDue = useSignal(0);
+  const showVendorPayForm = useSignal(false);
+  const vpAmount = useSignal("");
+  const vpMode = useSignal("cash");
+  const vpDate = useSignal(toLocalDateStr());
+  const vpRef = useSignal("");
+  const vpNotes = useSignal("");
+  const vpSaving = useSignal(false);
+  const vpError = useSignal<string | null>(null);
   const mediaId = useSignal("");
   const notes = useSignal("");
   const saving = useSignal(false);
@@ -295,6 +309,16 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         amountPaid.value = String(amtPaid);
         userCustomizedPaid.value = true;
       }
+      const pmts: DocumentPayment[] = Array.isArray(doc.payments) ? doc.payments : [];
+      recordedPayments.value = pmts;
+      docAmountDue.value = Number(doc.amount_due ?? summary.amount_due ?? 0);
+      if (pmts.length > 0 && pmts[0]?.payment_date) {
+        paymentDate.value = toLocalDateStr(pmts[0].payment_date);
+      } else {
+        paymentDate.value = toLocalDateStr();
+      }
+      showVendorPayForm.value = false;
+      vpError.value = null;
       mediaId.value = doc.media_id || summary.media_id || "";
       notes.value = doc.notes || summary.notes || "";
 
@@ -376,8 +400,18 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     vehicleNumber.value = "";
     transactionId.value = "";
     paymentMethod.value = "cash";
+    paymentDate.value = toLocalDateStr();
     amountPaid.value = "";
     userCustomizedPaid.value = false;
+    recordedPayments.value = [];
+    docAmountDue.value = 0;
+    showVendorPayForm.value = false;
+    vpAmount.value = "";
+    vpMode.value = "cash";
+    vpDate.value = toLocalDateStr();
+    vpRef.value = "";
+    vpNotes.value = "";
+    vpError.value = null;
     mediaId.value = "";
     notes.value = "";
     showLogistics.value = false;
@@ -446,6 +480,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         vehicle_number: vehicleNumber.value.trim() || null,
         transaction_id: transactionId.value.trim() || null,
         payment_method: paymentMethod.value || null,
+        payment_date: paymentDateInputToUnix(paymentDate.value) ?? null,
         amount_paid: amountPaid.value ? parseFloat(amountPaid.value) : undefined,
         media_id: mediaId.value.trim() || null,
         notes: notes.value.trim() || null,
@@ -628,8 +663,8 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
               </div>
             </div>
 
-            {/* Row 2: Payment Method, Txn ID, Amount Paid */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "0.75rem" }}>
+            {/* Row 2: Payment Method, Payment Date, Txn ID, Amount Paid */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "0.75rem" }}>
               <div>
                 <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
                   Payment Method
@@ -650,6 +685,18 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
 
               <div>
                 <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
+                  Payment Date
+                </label>
+                <input
+                  type="date"
+                  value={paymentDate.value}
+                  onInput$={(e) => { paymentDate.value = (e.target as HTMLInputElement).value; }}
+                  style={inputStyle}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
                   Payment Txn / Ref ID
                 </label>
                 <input
@@ -664,53 +711,269 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
               <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.25rem" }}>
                   <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500" }}>
-                    Amount Paid
+                    {recordedPayments.value.length > 0 ? `Paid (${recordedPayments.value.length})` : "Amount Paid"}
                   </label>
-                  <div style={{ display: "flex", gap: "0.25rem", alignItems: "center" }}>
-                    <button
-                      type="button"
-                      onClick$={() => {
-                        const sub = lines.value.reduce((acc: number, row: ReceiveLine) => acc + ((row.qty || 0) * (row.cost || 0)), 0);
-                        const cdAmt = (sub * (parseFloat(cashDiscountPct.value) || 0)) / 100;
-                        const freight = parseFloat(inwardExpense.value) || 0;
-                        const gt = Math.max(0, sub - cdAmt + freight);
-                        amountPaid.value = gt.toFixed(2);
-                        userCustomizedPaid.value = true;
-                      }}
-                      style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.6875rem", fontWeight: "600", cursor: "pointer", padding: "0 0.15rem" }}
-                      title="Set full invoice amount as paid"
-                    >
-                      Full
-                    </button>
-                    <span style={{ color: "var(--border)", fontSize: "0.6875rem" }}>|</span>
-                    <button
-                      type="button"
-                      onClick$={() => {
-                        amountPaid.value = "0";
-                        paymentMethod.value = "credit";
-                        userCustomizedPaid.value = true;
-                      }}
-                      style={{ background: "transparent", border: "none", color: "var(--text-secondary)", fontSize: "0.6875rem", fontWeight: "500", cursor: "pointer", padding: "0 0.15rem" }}
-                      title="Set unpaid (Supplier Credit)"
-                    >
-                      Credit
-                    </button>
-                  </div>
+                  {recordedPayments.value.length === 0 && (
+                    <div style={{ display: "flex", gap: "0.25rem", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick$={() => {
+                          const sub = lines.value.reduce((acc: number, row: ReceiveLine) => acc + ((row.qty || 0) * (row.cost || 0)), 0);
+                          const cdAmt = (sub * (parseFloat(cashDiscountPct.value) || 0)) / 100;
+                          const freight = parseFloat(inwardExpense.value) || 0;
+                          const gt = Math.max(0, sub - cdAmt + freight);
+                          amountPaid.value = gt.toFixed(2);
+                          userCustomizedPaid.value = true;
+                        }}
+                        style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.6875rem", fontWeight: "600", cursor: "pointer", padding: "0 0.15rem" }}
+                        title="Set full invoice amount as paid"
+                      >
+                        Full
+                      </button>
+                      <span style={{ color: "var(--border)", fontSize: "0.6875rem" }}>|</span>
+                      <button
+                        type="button"
+                        onClick$={() => {
+                          amountPaid.value = "0";
+                          paymentMethod.value = "credit";
+                          userCustomizedPaid.value = true;
+                        }}
+                        style={{ background: "transparent", border: "none", color: "var(--text-secondary)", fontSize: "0.6875rem", fontWeight: "500", cursor: "pointer", padding: "0 0.15rem" }}
+                        title="Set unpaid (Supplier Credit)"
+                      >
+                        Credit
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <input
                   type="number"
                   min="0"
                   step="0.01"
                   placeholder="0.00"
+                  readOnly={recordedPayments.value.length > 0}
                   value={amountPaid.value}
                   onInput$={(e) => {
+                    if (recordedPayments.value.length > 0) return;
                     amountPaid.value = (e.target as HTMLInputElement).value;
                     userCustomizedPaid.value = true;
                   }}
-                  style={inputStyle}
+                  style={{
+                    ...inputStyle,
+                    opacity: recordedPayments.value.length > 0 ? 0.8 : 1,
+                    cursor: recordedPayments.value.length > 0 ? "default" : undefined,
+                  }}
+                  title={recordedPayments.value.length > 0 ? "Managed via vendor payment installments below" : undefined}
                 />
               </div>
             </div>
+
+            {/* Part-by-Part Vendor Payments & History when editing an existing Purchase Invoice */}
+            {Boolean(editingDocument?.value?.id || editingDocument?.value?.summary?.id) && (() => {
+              const editDocId = editingDocument?.value?.id || editingDocument?.value?.summary?.id;
+              const sub = lines.value.reduce((acc: number, row: ReceiveLine) => acc + ((row.qty || 0) * (row.cost || 0)), 0);
+              const cdAmt = (sub * (parseFloat(cashDiscountPct.value) || 0)) / 100;
+              const freight = parseFloat(inwardExpense.value) || 0;
+              const liveTotal = Math.max(0, sub - cdAmt + freight);
+              const paidNum = parseFloat(amountPaid.value || "0") || 0;
+              const liveDue = Math.max(0, liveTotal - paidNum, docAmountDue.value > 0 ? docAmountDue.value : 0);
+
+              return (
+                <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.75rem", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <LuHistory style="width:0.875rem;height:0.875rem;color:var(--accent);" />
+                      <span style={{ fontSize: "0.75rem", fontWeight: "700", color: "var(--text-primary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                        Vendor Payments ({recordedPayments.value.length})
+                      </span>
+                      <span style={{ fontSize: "0.75rem", color: "#10b981", fontWeight: "600" }}>
+                        Paid: {fmtMoney(paidNum)}
+                      </span>
+                      {liveDue > 0.005 && (
+                        <span style={{ fontSize: "0.75rem", color: "#ef4444", fontWeight: "600" }}>
+                          Due: {fmtMoney(liveDue)}
+                        </span>
+                      )}
+                    </div>
+
+                    {liveDue > 0.005 && (
+                      <button
+                        type="button"
+                        onClick$={() => {
+                          vpAmount.value = liveDue.toFixed(2);
+                          vpMode.value = paymentMethod.value === "credit" ? "cash" : (paymentMethod.value || "cash");
+                          vpDate.value = toLocalDateStr();
+                          vpRef.value = "";
+                          vpNotes.value = "";
+                          vpError.value = null;
+                          showVendorPayForm.value = !showVendorPayForm.value;
+                        }}
+                        style={{
+                          height: "1.875rem",
+                          padding: "0 0.75rem",
+                          background: "var(--button-primary-bg)",
+                          color: "var(--button-primary-text)",
+                          border: "none",
+                          borderRadius: "0.375rem",
+                          fontSize: "0.75rem",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                        }}
+                      >
+                        <LuCreditCard style="width:0.85rem;height:0.85rem;" />
+                        Record Payment
+                      </button>
+                    )}
+                  </div>
+
+                  {showVendorPayForm.value && (
+                    <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.625rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                      {vpError.value && (
+                        <div style={{ padding: "0.35rem 0.5rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", color: "#ef4444", fontSize: "0.75rem" }}>
+                          {vpError.value}
+                        </div>
+                      )}
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "0.5rem" }}>
+                        <div>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)", display: "block", marginBottom: "0.2rem" }}>Amount (₹) *</label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={vpAmount.value}
+                            onInput$={(e) => { vpAmount.value = (e.target as HTMLInputElement).value; }}
+                            style={inputStyle}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)", display: "block", marginBottom: "0.2rem" }}>Mode</label>
+                          <select
+                            value={vpMode.value}
+                            onChange$={(e) => { vpMode.value = (e.target as HTMLSelectElement).value; }}
+                            style={{ ...inputStyle, cursor: "pointer" }}
+                          >
+                            <option value="cash">Cash</option>
+                            <option value="upi">UPI</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                            <option value="card">Card</option>
+                            <option value="cheque">Cheque</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)", display: "block", marginBottom: "0.2rem" }}>Payment Date</label>
+                          <input
+                            type="date"
+                            value={vpDate.value}
+                            onInput$={(e) => { vpDate.value = (e.target as HTMLInputElement).value; }}
+                            style={inputStyle}
+                          />
+                        </div>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                        <div>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)", display: "block", marginBottom: "0.2rem" }}>Reference / UTR #</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. UTR / Cheque No"
+                            value={vpRef.value}
+                            onInput$={(e) => { vpRef.value = (e.target as HTMLInputElement).value; }}
+                            style={inputStyle}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "0.7rem", color: "var(--text-secondary)", display: "block", marginBottom: "0.2rem" }}>Notes</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Part payment #2"
+                            value={vpNotes.value}
+                            onInput$={(e) => { vpNotes.value = (e.target as HTMLInputElement).value; }}
+                            style={inputStyle}
+                          />
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+                        <button
+                          type="button"
+                          onClick$={() => { showVendorPayForm.value = false; }}
+                          style={{ height: "1.875rem", padding: "0 0.75rem", background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", color: "var(--text-secondary)", cursor: "pointer" }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={vpSaving.value}
+                          onClick$={async () => {
+                            const amt = parseFloat(vpAmount.value);
+                            if (isNaN(amt) || amt <= 0) {
+                              vpError.value = "Enter a valid payment amount";
+                              return;
+                            }
+                            vpSaving.value = true;
+                            vpError.value = null;
+                            try {
+                              await invoke("shop_record_vendor_payment", {
+                                data: {
+                                  doc_id: editDocId,
+                                  amount: amt,
+                                  payment_mode: vpMode.value,
+                                  payment_date: paymentDateInputToUnix(vpDate.value) ?? null,
+                                  reference: vpRef.value.trim() || null,
+                                  notes: vpNotes.value.trim() || null,
+                                },
+                              });
+                              const refreshed = await invoke<any>("shop_get_goods_receipt", { docId: editDocId });
+                              const s = refreshed?.summary ?? refreshed ?? {};
+                              recordedPayments.value = Array.isArray(refreshed?.payments) ? refreshed.payments : [];
+                              amountPaid.value = String(s.amount_paid ?? amt);
+                              docAmountDue.value = Number(s.amount_due ?? 0);
+                              if (editingDocument?.value) {
+                                editingDocument.value = refreshed;
+                              }
+                              showVendorPayForm.value = false;
+                              await onSaved$();
+                            } catch (err: any) {
+                              vpError.value = String(err?.message || err);
+                            } finally {
+                              vpSaving.value = false;
+                            }
+                          }}
+                          style={{ height: "1.875rem", padding: "0 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: vpSaving.value ? "not-allowed" : "pointer" }}
+                        >
+                          {vpSaving.value ? "Saving…" : `Confirm ${vpAmount.value ? fmtMoney(parseFloat(vpAmount.value) || 0) : ""} Payment`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {recordedPayments.value.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                      {recordedPayments.value.map((p) => (
+                        <div
+                          key={p.id}
+                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.4rem 0.6rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.78rem" }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>
+                              {(p.payment_mode || "cash").toUpperCase()}
+                              {p.reference ? <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontFamily: "monospace", marginLeft: "0.3rem" }}>({p.reference})</span> : null}
+                            </div>
+                            <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
+                              {fmtDateTime(p.payment_date)} {p.notes ? `• ${p.notes}` : ""}
+                            </div>
+                          </div>
+                          <div style={{ fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                            {fmtMoney(p.amount)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Row 3: Cash Discount %, Inward Expenses, Screenshot */}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem" }}>

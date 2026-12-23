@@ -667,6 +667,13 @@ async fn resolve_or_create_collection(
 /// Create or publish rich HTML content into any BusinessKit CMS hub (`blog`, `docs`, `guides`,
 /// `notes`, `n`, `compare`, `alternative`, `prompt`, `skills`, `tools`, `podcast`, `videos`, etc.).
 pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    super::helpers::run_idempotent_write(ctx, "blog_post_create", &args, || {
+        blog_post_create_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn blog_post_create_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let title = args
         .get("title")
         .and_then(Value::as_str)
@@ -676,6 +683,7 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
 
     let raw_body = args
         .get("body_html")
+        .or_else(|| args.get("html"))
         .or_else(|| args.get("content"))
         .or_else(|| args.get("body_or_brief"))
         .or_else(|| args.get("body"))

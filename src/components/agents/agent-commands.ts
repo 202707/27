@@ -14,6 +14,7 @@ import {
   LuMessageSquare,
   LuZap,
   LuBot,
+  LuClipboardList,
 } from "@qwikest/icons/lucide";
 import type { AgentCommand, CmsRow } from "~/lib/types";
 
@@ -39,6 +40,7 @@ export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "artifacts", name: "Artifacts Studio", shortName: "Artifacts" },
   { id: "automation", name: "Automations & Flows", shortName: "Automations" },
   // On-demand installable app domains
+  { id: "forms", name: "Forms & Analytics", shortName: "Forms" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "domains", name: "Domains & SSL", shortName: "Domains" },
   { id: "tax", name: "Tax & Filing", shortName: "Tax" },
@@ -58,6 +60,7 @@ export function isDomainAvailable(domainId: string, installedApps?: string[] | n
   if (DEFAULT_AGENT_DOMAINS.includes(domainId)) return true;
   const list = installedApps || [];
   if (list.includes(domainId)) return true;
+  if (domainId === "forms" && (list.includes("forms") || list.includes("form"))) return true;
   if (domainId === "chat" && (list.includes("chat") || list.includes("chat-agent") || list.includes("chat_agent"))) return true;
   return false;
 }
@@ -66,6 +69,8 @@ export const getDomainIcon = (id: string) => {
   switch (id) {
     case "pages":
       return LuLaptop;
+    case "forms":
+      return LuClipboardList;
     case "domains":
       return LuGlobe;
     case "system":
@@ -188,6 +193,12 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_automation_test", cmd: "/test-automation", name: "Test Run Automation", desc: "Queue an immediate test run and inspect logs", iconType: "sparkles", requiredTools: ["automation_list", "automation_run_now", "automation_runs"] },
     { id: "cmd_automation_runs", cmd: "/automation-runs", name: "Automation Run Logs", desc: "Inspect recent runs, approvals, and token cost", iconType: "sparkles", requiredTools: ["automation_list", "automation_get", "automation_runs"] },
   ],
+  forms: [
+    { id: "cmd_forms_list", cmd: "/forms", name: "List Forms", desc: "List all forms with response counts, views, starts, and status", iconType: "package", requiredTools: ["form_list"] },
+    { id: "cmd_forms_create", cmd: "/create-form", name: "Create Form", desc: "Design and create a form with structured questions and settings", iconType: "post", requiredTools: ["form_create", "form_list"] },
+    { id: "cmd_forms_submissions", cmd: "/form-submissions", name: "Review Form Submissions", desc: "Inspect submissions and promote qualified respondents to CRM", iconType: "contact", requiredTools: ["form_list", "form_list_submissions", "form_get_submission", "form_submission_to_crm"] },
+    { id: "cmd_forms_analytics", cmd: "/form-analytics", name: "Analyze Form Summary", desc: "Analyze funnel conversion, NPS/choices, segments & takeaways", iconType: "sparkles", requiredTools: ["form_list", "form_get_summary"] },
+  ],
   agents: [
     { id: "cmd_agent_create_bot", cmd: "/create-bot", name: "Create Bot", desc: "Create a custom AI bot with role, system prompt, model, and scoped tools", iconType: "sparkles", requiredTools: ["agent_bot_create", "agent_bot_list", "system_get_capabilities"] },
     { id: "cmd_agent_list_bots", cmd: "/bots", name: "List Bots", desc: "List custom bots, models, active state, runs, and token costs", iconType: "package", requiredTools: ["agent_bot_list"] },
@@ -213,6 +224,7 @@ export const SLASH_CATEGORIES: { id: string; name: string }[] = [
   { id: "crm", name: "CRM" },
   { id: "content", name: "Content" },
   { id: "pages", name: "Pages" },
+  { id: "forms", name: "Forms" },
   { id: "artifacts", name: "Artifacts" },
   { id: "agents", name: "Agents" },
   { id: "automation", name: "Automations" },
@@ -712,6 +724,39 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     category: "agents",
     requiredTools: ["agent_analytics_get", "agent_bot_list"],
   },
+  // ── Forms Domain (On Demand / If Installed) ──
+  {
+    id: "cmd_forms_list",
+    slash: "/forms",
+    name: "List Forms",
+    desc: "List all forms with response counts, views, starts, and published status",
+    category: "forms",
+    requiredTools: ["form_list"],
+  },
+  {
+    id: "cmd_forms_create",
+    slash: "/create-form",
+    name: "Create Form",
+    desc: "Design and create a form with structured questions and settings",
+    category: "forms",
+    requiredTools: ["form_create", "form_list"],
+  },
+  {
+    id: "cmd_forms_submissions",
+    slash: "/form-submissions",
+    name: "Review Form Submissions",
+    desc: "Inspect form submissions and promote qualified respondents to CRM contacts",
+    category: "forms",
+    requiredTools: ["form_list", "form_list_submissions", "form_get_submission", "form_submission_to_crm"],
+  },
+  {
+    id: "cmd_forms_analytics",
+    slash: "/form-analytics",
+    name: "Analyze Form Summary & Funnel",
+    desc: "Analyze conversion funnel, segments, NPS/choices, and open-ended takeaways",
+    category: "forms",
+    requiredTools: ["form_list", "form_get_summary"],
+  },
 ];
 
 export interface FollowupChip {
@@ -763,6 +808,9 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_agent_create_bot", label: "Create bot", text: "/create-bot ", requiredTools: ["agent_bot_create", "agent_bot_list", "system_get_capabilities"] },
   { id: "cmd_agent_create_command", label: "Create command", text: "/create-command ", requiredTools: ["agent_command_create", "agent_command_list", "system_get_capabilities"] },
   { id: "cmd_agent_analytics", label: "Agent cost analytics", text: "/agent-analytics ", requiredTools: ["agent_analytics_get", "agent_bot_list"] },
+  { id: "cmd_forms_list", label: "List forms", text: "/forms ", requiredTools: ["form_list"] },
+  { id: "cmd_forms_create", label: "Create form", text: "/create-form ", requiredTools: ["form_create", "form_list"] },
+  { id: "cmd_forms_analytics", label: "Form analytics", text: "/form-analytics ", requiredTools: ["form_list", "form_get_summary"] },
 ];
 
 export function resolveCommandIdFromText(

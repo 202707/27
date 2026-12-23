@@ -98,6 +98,13 @@ pub fn parse_faq_json(raw_val: Option<&Value>) -> String {
 
 /// Draft or create a new website page with rich visual sections.
 pub async fn page_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    super::helpers::run_idempotent_write(ctx, "page_create", &args, || {
+        page_create_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn page_create_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let title = args
         .get("title")
         .and_then(Value::as_str)
@@ -751,6 +758,11 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         .as_secs() as i64;
 
     let schema_json = extract_or_normalize_schema(&args, html);
+    let backing_form = super::forms::ensure_backing_form_for_component(ctx, name, html, &args).await?;
+    let html_to_save = backing_form
+        .as_ref()
+        .map(|b| b.wired_html.as_str())
+        .unwrap_or(html);
 
     let insert_res = ctx.user_db
         .execute(
@@ -761,7 +773,7 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
                 id.clone(),
                 ctx.profile_id.clone(),
                 name.to_string(),
-                html.to_string(),
+                html_to_save.to_string(),
                 css.to_string(),
                 js.to_string(),
                 ts.to_string(),
@@ -791,7 +803,7 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
                         id.clone(),
                         ctx.profile_id.clone(),
                         name.to_string(),
-                        html.to_string(),
+                        html_to_save.to_string(),
                         css.to_string(),
                         js.to_string(),
                         ts.to_string(),
@@ -820,7 +832,7 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
                         id.clone(),
                         ctx.profile_id.clone(),
                         name.to_string(),
-                        html.to_string(),
+                        html_to_save.to_string(),
                         css.to_string(),
                         js.to_string(),
                         schema_json.clone(),
@@ -836,7 +848,7 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         }
     }
 
-    Ok(json!({
+    let mut resp = json!({
         "success": true,
         "component": {
             "id": id.clone(),
@@ -852,7 +864,18 @@ pub async fn component_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             "Custom component '{}' created successfully with ID '{}'. Add to a page with {{'type': 'custom', 'component_id': '{}'}}.",
             name, id, id
         )
-    }))
+    });
+    if let Some(bf) = backing_form {
+        resp["form"] = json!({
+            "id": bf.form_id,
+            "slug": bf.slug,
+            "published": bf.published,
+            "question_count": bf.question_count,
+            "auto_created": bf.auto_created,
+            "submit_endpoint": format!("/api/forms/{}/submit", bf.slug),
+        });
+    }
+    Ok(resp)
 }
 
 /// List custom components stored in user_components for the active profile.

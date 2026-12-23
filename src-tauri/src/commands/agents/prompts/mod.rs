@@ -11,6 +11,7 @@ pub mod artifacts;
 pub mod automation;
 pub mod content;
 pub mod crm;
+pub mod forms;
 pub mod inbox;
 pub mod pages;
 pub mod shop;
@@ -92,6 +93,9 @@ pub async fn build_system_prompt_with_command(
     let is_shop = has_shop && (d == "shop" || is_all);
     let is_crm = d == "crm" || (is_all && installed_apps.contains("crm"));
     let trimmed_msg = message.map(str::trim);
+    let is_forms = d == "forms"
+        || (is_all && installed_apps.contains("forms"))
+        || trimmed_msg.map_or(false, |t| forms::forms_command_directive(t).is_some());
     let is_inbox = d == "inbox" || is_all || trimmed_msg.map_or(false, |t| inbox::inbox_command_directive(t).is_some());
     let is_social = d == "social" || is_all || trimmed_msg.map_or(false, |t| social::social_command_directive(t).is_some());
     let is_agents = d == "agents" || is_all || trimmed_msg.map_or(false, |t| agents::agents_command_directive(t).is_some());
@@ -358,6 +362,9 @@ pub async fn build_system_prompt_with_command(
     if is_pages {
         prompt.push_str(pages::pages_domain_prompt());
     }
+    if is_forms {
+        prompt.push_str(forms::forms_domain_prompt());
+    }
     if is_shop {
         prompt.push_str(&shop::shop_domain_prompt(tax_desc_opt.as_deref()));
     }
@@ -427,6 +434,9 @@ pub async fn build_system_prompt_with_command(
     if is_pages {
         prompt.push_str(pages::pages_commands_directory());
     }
+    if is_forms {
+        prompt.push_str(forms::forms_commands_directory());
+    }
     if is_shop {
         prompt.push_str(shop::shop_commands_directory());
     }
@@ -461,6 +471,8 @@ pub async fn build_system_prompt_with_command(
         if let Some(dir) = system::system_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = pages::pages_command_directive(trimmed) {
+            prompt.push_str(dir);
+        } else if let Some(dir) = forms::forms_command_directive(trimmed) {
             prompt.push_str(dir);
         } else if let Some(dir) = inbox::inbox_command_directive(trimmed) {
             prompt.push_str(dir);
@@ -628,5 +640,25 @@ mod tests {
         assert!(custom_cmd.contains("case-studies"));
         assert!(custom_cmd.contains("Case Studies"));
         assert!(custom_cmd.contains("Include Quote and Metrics"));
+    }
+
+    #[test]
+    fn test_forms_domain_prompt_and_directives() {
+        let prompt = forms::forms_domain_prompt();
+        assert!(prompt.contains("form_create"));
+        assert!(prompt.contains("form_get_summary"));
+        assert!(prompt.contains("form_submission_to_crm"));
+
+        let dir = forms::forms_commands_directory();
+        assert!(dir.contains("/forms"));
+        assert!(dir.contains("/create-form"));
+        assert!(dir.contains("/form-submissions"));
+        assert!(dir.contains("/form-analytics"));
+
+        assert!(forms::forms_command_directive("/forms").is_some());
+        assert!(forms::forms_command_directive("/create-form waitlist").is_some());
+        assert!(forms::forms_command_directive("/form-submissions oss").is_some());
+        assert!(forms::forms_command_directive("/form-analytics oss").is_some());
+        assert!(forms::forms_command_directive("/unknown").is_none());
     }
 }

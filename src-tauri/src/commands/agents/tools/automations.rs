@@ -270,7 +270,7 @@ pub async fn automation_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, 
              (id, profile_id, name, description, role, domain, mode, provider, model, allowed_tools, \
               approval_mode, max_steps, handoff_targets, flow_steps, trigger_type, schedule_cron, \
               schedule_tz, trigger_config, is_active, is_archived, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, 'Automation', ?5, 'chat', 'openrouter', 'google/gemini-2.5-flash', '[]', \
+             VALUES (?1, ?2, ?3, ?4, 'Automation', ?5, 'chat', 'openrouter', 'google/gemini-3.5-flash-lite', '[]', \
                      ?6, 8, '[]', ?7, ?8, ?9, ?10, ?11, 0, 0, ?12, ?12)",
             crate::turso_params![
                 id.clone(),

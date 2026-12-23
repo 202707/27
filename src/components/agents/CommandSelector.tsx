@@ -30,6 +30,7 @@ import {
   LuMail,
   LuZap,
   LuBot,
+  LuClipboardList,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { listAgentCommands, listCms } from "~/lib/ipc";
@@ -344,6 +345,8 @@ export const CommandSelector = component$<CommandSelectorProps>((props) => {
                 <LuPenTool style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "pages" ? (
                 <LuLaptop style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+              ) : c.id === "forms" ? (
+                <LuClipboardList style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "social" ? (
                 <LuShare2 style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
               ) : c.id === "inbox" ? (

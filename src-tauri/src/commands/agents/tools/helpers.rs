@@ -433,6 +433,121 @@ pub fn parse_date_to_timestamp(date_str: Option<&str>) -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+/// Atomic write-tool deduplication fence backed by `agent_tasks.idempotency_key`.
+/// If `args.idempotency_key` is absent/empty, executes `op` directly.
+/// If present, claims `idem:{profile_id}:{tool_name}:{key}` before executing; repeated calls
+/// return the cached JSON result with `"deduplicated": true` instead of double-writing.
+pub async fn run_idempotent_write<F, Fut>(
+    ctx: &super::ToolCtx<'_>,
+    tool_name: &str,
+    args: &serde_json::Value,
+    op: F,
+) -> Result<serde_json::Value, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<serde_json::Value, String>>,
+{
+    let raw_key = match args
+        .get("idempotency_key")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(k) => k.to_string(),
+        None => return op().await,
+    };
+
+    let canonical_key = format!("idem:{}:{}:{}", ctx.profile_id, tool_name, raw_key);
+    let fence_id = format!("idem_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
+
+    let claim_res = ctx
+        .user_db
+        .query(
+            "INSERT INTO agent_tasks \
+             (id, agent_id, profile_id, title, status, task_type, idempotency_key, is_read, started_at, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, 'running', 'idempotency_fence', ?5, 1, unixepoch(), unixepoch(), unixepoch()) \
+             ON CONFLICT DO NOTHING \
+             RETURNING id",
+            turso_params![
+                fence_id.clone(),
+                ctx.agent_user_id.clone(),
+                ctx.profile_id.clone(),
+                format!("Idempotency: {tool_name}"),
+                canonical_key.clone()
+            ],
+        )
+        .await;
+
+    let mut rows = match claim_res {
+        Ok(r) => r,
+        Err(e) => {
+            let msg = e.to_string().to_ascii_lowercase();
+            // Minimal test DBs without `agent_tasks` fall back safely instead of failing.
+            if msg.contains("no such table") {
+                return op().await;
+            }
+            return Err(e.to_string());
+        }
+    };
+
+    if rows.next().await.map_err(|e| e.to_string())?.is_none() {
+        let mut existing = ctx
+            .user_db
+            .query(
+                "SELECT status, output FROM agent_tasks WHERE idempotency_key = ?1 LIMIT 1",
+                turso_params![canonical_key],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(row) = existing.next().await.map_err(|e| e.to_string())? {
+            let status: String = row.get(0).unwrap_or_default();
+            let output_opt: Option<String> = row.get(1).unwrap_or(None);
+            if status == "completed" {
+                let mut parsed = output_opt
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .unwrap_or_else(|| serde_json::json!({ "ok": true }));
+                if let Some(obj) = parsed.as_object_mut() {
+                    obj.insert("deduplicated".into(), serde_json::json!(true));
+                }
+                return Ok(parsed);
+            }
+            if status == "running" {
+                return Err(format!(
+                    "Duplicate write '{tool_name}' already in progress for idempotency_key '{raw_key}'"
+                ));
+            }
+        }
+        return Err(format!(
+            "Write '{tool_name}' conflicted on idempotency_key '{raw_key}'"
+        ));
+    }
+
+    match op().await {
+        Ok(val) => {
+            let _ = ctx
+                .user_db
+                .execute(
+                    "UPDATE agent_tasks SET status = 'completed', output = ?1, completed_at = unixepoch(), updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3",
+                    turso_params![val.to_string(), fence_id, ctx.profile_id.clone()],
+                )
+                .await;
+            Ok(val)
+        }
+        Err(err) => {
+            let _ = ctx
+                .user_db
+                .execute(
+                    "DELETE FROM agent_tasks WHERE id = ?1 AND profile_id = ?2 AND status = 'running'",
+                    turso_params![fence_id, ctx.profile_id.clone()],
+                )
+                .await;
+            Err(err)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

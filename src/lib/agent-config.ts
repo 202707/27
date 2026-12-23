@@ -716,6 +716,10 @@ let cachedBotsByProfile: Record<string, any[]> = {};
 let cachedActiveBotIdByProfile: Record<string, string> = {};
 let cachedBotSessionsByBotId: Record<string, any[]> = {};
 let cachedBotActiveSessionByBotId: Record<string, any> = {};
+let cachedBotGroupsByProfile: Record<string, any[]> = {};
+let cachedActiveGroupIdByProfile: Record<string, string> = {};
+let cachedGroupSessionsByGroupId: Record<string, any[]> = {};
+let cachedGroupActiveSessionByGroupId: Record<string, any> = {};
 let cachedBotPtyByProfile: Record<
   string,
   { tabs: any[]; activeTabId: string; sessionId: string }
@@ -775,6 +779,60 @@ export function setCachedBotActiveSession(botId: string, sess: any | null): void
   }
 }
 
+export function getCachedBotGroupsList(profileId = "default"): any[] | null {
+  return cachedBotGroupsByProfile[profileId || "default"] || null;
+}
+
+export function setCachedBotGroupsList(profileId: string, list: any[] | null): void {
+  const pid = profileId || "default";
+  if (list) {
+    cachedBotGroupsByProfile[pid] = list;
+  } else {
+    delete cachedBotGroupsByProfile[pid];
+  }
+}
+
+export function getCachedActiveGroupId(profileId = "default"): string {
+  return cachedActiveGroupIdByProfile[profileId || "default"] || "";
+}
+
+export function setCachedActiveGroupId(profileId: string, id: string | null): void {
+  const pid = profileId || "default";
+  if (id) {
+    cachedActiveGroupIdByProfile[pid] = id;
+  } else {
+    delete cachedActiveGroupIdByProfile[pid];
+  }
+}
+
+export function getCachedGroupSessions(groupId: string): any[] | null {
+  if (!groupId) return null;
+  return cachedGroupSessionsByGroupId[groupId] || null;
+}
+
+export function setCachedGroupSessions(groupId: string, list: any[] | null): void {
+  if (!groupId) return;
+  if (list) {
+    cachedGroupSessionsByGroupId[groupId] = list;
+  } else {
+    delete cachedGroupSessionsByGroupId[groupId];
+  }
+}
+
+export function getCachedGroupActiveSession(groupId: string): any | null {
+  if (!groupId) return null;
+  return cachedGroupActiveSessionByGroupId[groupId] || null;
+}
+
+export function setCachedGroupActiveSession(groupId: string, sess: any | null): void {
+  if (!groupId) return;
+  if (sess) {
+    cachedGroupActiveSessionByGroupId[groupId] = sess;
+  } else {
+    delete cachedGroupActiveSessionByGroupId[groupId];
+  }
+}
+
 export function getCachedBotPtyState(
   profileId = "default",
 ): { tabs: any[]; activeTabId: string; sessionId: string } | null {
@@ -812,11 +870,23 @@ export function mapBotHistoryMessages(hist: any[]): any[] {
         /* ignore */
       }
     }
+    let metadata: any = null;
+    if (m.metadata_json) {
+      try {
+        metadata = JSON.parse(m.metadata_json);
+      } catch {
+        metadata = null;
+      }
+    }
     return {
       id: m.id,
       role: m.role === "user" || m.role === "system" ? m.role : "assistant",
       content: m.content,
       toolActions,
+      sender_agent_id: m.sender_agent_id || null,
+      sender_name: m.sender_name || null,
+      metadata_json: m.metadata_json || null,
+      metadata,
       created_at: m.created_at,
     };
   });

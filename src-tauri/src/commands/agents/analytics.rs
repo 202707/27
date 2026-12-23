@@ -298,6 +298,7 @@ pub async fn aggregate_agent_analytics(
                     COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
              FROM agent_tasks \
              WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') \
                AND status IN ('completed', 'failed') \
                AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0)",
             crate::turso_params![profile_id],
@@ -401,6 +402,7 @@ pub async fn aggregate_agent_analytics(
                     COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
              FROM agent_tasks \
              WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') \
                AND status IN ('completed', 'failed') \
                AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
              GROUP BY model_used, provider_used",
@@ -463,6 +465,7 @@ pub async fn aggregate_agent_analytics(
                     COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
              FROM agent_tasks \
              WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') \
                AND status IN ('completed', 'failed') \
                AND COALESCE(completed_at, created_at) >= ?2 \
                AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
@@ -549,6 +552,7 @@ pub async fn aggregate_agent_analytics(
                     COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
              FROM agent_tasks \
              WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') \
                AND status IN ('completed', 'failed') \
                AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
              GROUP BY strftime('%Y-%m', datetime(COALESCE(completed_at, created_at), 'unixepoch'))",
@@ -616,6 +620,7 @@ pub async fn aggregate_agent_analytics(
                     COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) \
              FROM agent_tasks \
              WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') \
                AND status IN ('completed', 'failed') \
                AND (COALESCE(tokens_in, 0) > 0 OR COALESCE(tokens_out, 0) > 0 OR COALESCE(cost, 0.0) > 0.0) \
              GROUP BY strftime('%Y', datetime(COALESCE(completed_at, created_at), 'unixepoch'))",

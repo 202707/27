@@ -502,92 +502,68 @@ pub async fn get_or_create_automation_signing_secret(
     Ok(fresh)
 }
 
-pub async fn get_synced_ai_providers(
-    conn: &crate::db::turso::TursoConn,
-    profile_id: &str,
-) -> Vec<String> {
-    if let Ok(mut rows) = conn
-        .query(
-            "SELECT extra FROM connections
-             WHERE profile_id = ?1 AND service = 'automation_ai_sync'
-             ORDER BY updated_at DESC LIMIT 1",
-            crate::turso_params![profile_id.to_string()],
-        )
-        .await
-    {
-        if let Ok(Some(row)) = rows.next().await {
-            if let Ok(Some(extra)) = row.get::<Option<String>>(0) {
-                if let Ok(v) = serde_json::from_str::<Vec<String>>(&extra) {
-                    return v;
-                }
-            }
-        }
-    }
-    Vec::new()
-}
-
-pub async fn save_synced_ai_providers(
-    conn: &crate::db::turso::TursoConn,
-    profile_id: &str,
-    providers: &[String],
-) -> Result<(), String> {
-    conn.execute(
-        "DELETE FROM connections WHERE profile_id = ?1 AND service = 'automation_ai_sync'",
-        crate::turso_params![profile_id.to_string()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let extra_json = serde_json::to_string(providers).unwrap_or_else(|_| "[]".to_string());
-    conn.execute(
-        "INSERT INTO connections (id, profile_id, name, service, provider, extra, is_active, is_verified, created_at, updated_at)
-         VALUES (?1, ?2, 'Automation AI Sync', 'automation_ai_sync', 'cloudflare', ?3, 1, 1, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
-        crate::turso_params![
-            uuid::Uuid::new_v4().to_string(),
-            profile_id.to_string(),
-            extra_json
-        ],
-    )
-    .await
-    .map_err(|e| format!("Failed to save AI provider sync preferences: {}", e))?;
-    Ok(())
-}
-
-pub fn provider_secret_env_name(provider: &str) -> Option<(&'static str, &'static [&'static str])> {
-    match provider.trim().to_lowercase().as_str() {
-        "openrouter" => Some(("OPENROUTER_API_KEY", &["openrouter"])),
-        "anthropic" | "claude" => Some(("ANTHROPIC_API_KEY", &["anthropic", "claude"])),
-        "openai" | "gpt" => Some(("OPENAI_API_KEY", &["openai"])),
-        "gemini" | "google" => Some(("GEMINI_API_KEY", &["gemini", "google", "google_ai", "googleai"])),
-        _ => None,
-    }
-}
-
-pub async fn push_synced_ai_secrets_to_worker(
+/// Deletes ONLY the exact legacy LLM secret names BusinessKit previously pushed
+/// (`LEGACY_LLM_WORKER_SECRET_NAMES`: `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`,
+/// `OPENAI_API_KEY`, `GEMINI_API_KEY`) — never by prefix, so user secrets like
+/// `GOOGLE_API_KEY` survive — and clears only `service = 'automation_ai_sync'`
+/// marker rows from `connections`. All errors are non-fatal and logged.
+pub async fn cleanup_legacy_llm_worker_secrets(
     cf: &crate::deploy::cloudflare::CloudflareClient,
     worker_name: &str,
-    conn: &crate::db::turso::TursoConn,
-    profile_id: &str,
-    providers: &[String],
-) -> Result<Vec<String>, String> {
-    let mut synced = Vec::new();
-    for prov in providers {
-        let norm = prov.trim().to_lowercase();
-        let Some((env_name, aliases)) = provider_secret_env_name(&norm) else {
-            continue;
-        };
-        if let Some(key) =
-            crate::commands::agents::chat::get_connection_secret(conn, profile_id, aliases).await
-        {
-            cf.put_worker_secret(worker_name, env_name, &key)
-                .await
-                .map_err(|e| format!("Failed to sync {} to Worker: {}", env_name, e))?;
-            if !synced.contains(&norm) {
-                synced.push(norm);
+    db_and_profile: Option<(&crate::db::turso::TursoConn, &str)>,
+) -> Vec<String> {
+    use crate::deploy::cloudflare::CloudflareClient;
+
+    let candidates: Vec<String> = match cf.list_worker_secrets(worker_name).await {
+        Ok(existing) => existing
+            .into_iter()
+            .filter(|name| CloudflareClient::LEGACY_LLM_WORKER_SECRET_NAMES.contains(&name.as_str()))
+            .collect(),
+        Err(e) => {
+            log::warn!(
+                "[deploy] non-fatal list_worker_secrets failed for {}: {}; falling back to exact legacy secret list",
+                worker_name,
+                e
+            );
+            CloudflareClient::LEGACY_LLM_WORKER_SECRET_NAMES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect()
+        }
+    };
+
+    let mut deleted = Vec::new();
+    for secret_name in candidates {
+        match cf.delete_worker_secret(worker_name, &secret_name).await {
+            Ok(()) => deleted.push(secret_name),
+            Err(e) => {
+                log::warn!(
+                    "[deploy] non-fatal delete_worker_secret failed for {}/{}: {}",
+                    worker_name,
+                    secret_name,
+                    e
+                );
             }
         }
     }
-    Ok(synced)
+
+    if let Some((conn, profile_id)) = db_and_profile {
+        if let Err(e) = conn
+            .execute(
+                "DELETE FROM connections WHERE profile_id = ?1 AND service = 'automation_ai_sync'",
+                crate::turso_params![profile_id.to_string()],
+            )
+            .await
+        {
+            log::warn!(
+                "[deploy] non-fatal cleanup of automation_ai_sync row failed for profile {}: {}",
+                profile_id,
+                e
+            );
+        }
+    }
+
+    deleted
 }
 
 pub async fn rotate_automation_signing_secret_in_db(
@@ -920,6 +896,11 @@ pub async fn deploy_frontend_with_state(
         }
     };
 
+    if let Err(err) = validate_and_normalize_release_layout(&temp_dir) {
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        return Err(err);
+    }
+
     emit_progress(
         &app,
         "configuring",
@@ -1004,11 +985,10 @@ pub async fn deploy_frontend_with_state(
                     .await
                     .map_err(|e| format!("Failed to set AUTOMATION_SIGNING_SECRET secret: {}", e))?;
             }
-            let synced_ai = get_synced_ai_providers(&uconn, &profile_id).await;
-            if !synced_ai.is_empty() {
-                let _ = push_synced_ai_secrets_to_worker(&cf, &worker_name, &uconn, &profile_id, &synced_ai).await;
-            }
+            let _ = cleanup_legacy_llm_worker_secrets(&cf, &worker_name, Some((&uconn, &profile_id))).await;
         }
+    } else {
+        let _ = cleanup_legacy_llm_worker_secrets(&cf, &worker_name, None).await;
     }
 
     // URL and Host are already determined above before generating wrangler.json
@@ -1244,248 +1224,60 @@ pub async fn execute_agent_deploy_tool(
     }))
 }
 
-/// Automation-only Worker deploy for users without a website (§2d).
-/// Reads Cloudflare credentials from args or the active profile's `connections` row
-/// (`service = 'cloudflare'`), deploys `automation-worker/index.js` (or `server/`
-/// without static site assets in release builds), pushes `AUTOMATION_SIGNING_SECRET`,
-/// and registers the deployment in Central DB.
-#[tauri::command]
-pub async fn deploy_automation_worker(
-    cf_account_id: Option<String>,
-    cf_api_token: Option<String>,
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-) -> Result<DeploymentStatus, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let user_db = state.require_user_db().await?;
-    let user_conn = user_db.conn().map_err(|e| e.to_string())?;
+/// Validates that an extracted release bundle exposes `dist/` and
+/// `server/entry.cloudflare-pages.js` at root. If the zip wrapped everything inside a single
+/// top-level folder (for example `release/dist` + `release/server`), hoists it to root; otherwise
+/// fails loudly so a broken archive never leaves an older Worker running silently.
+fn validate_and_normalize_release_layout(root: &std::path::Path) -> Result<(), String> {
+    let has_layout = |base: &std::path::Path| -> bool {
+        base.join("dist").is_dir() && base.join("server").join("entry.cloudflare-pages.js").is_file()
+    };
 
-    let (resolved_acc, resolved_tok) = match (cf_account_id, cf_api_token) {
-        (Some(a), Some(t)) if !a.trim().is_empty() && !t.trim().is_empty() => {
-            (a.trim().to_string(), t.trim().to_string())
+    if has_layout(root) {
+        return Ok(());
+    }
+
+    let entries = std::fs::read_dir(root)
+        .map_err(|e| format!("Failed to inspect extracted release bundle: {e}"))?;
+    let mut top_dirs = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str == "__MACOSX" || name_str.starts_with('.') {
+            continue;
         }
-        _ => load_cloudflare_connection(&user_conn, &profile_id).await?,
-    };
-
-    let org = {
-        let org_guard = state.organization.read().await;
-        org_guard
-            .clone()
-            .ok_or_else(|| "No organization loaded".to_string())?
-    };
-
-    let (turso_url, turso_token) = match crate::commands::organization::load_from_file_cache(&profile_id) {
-        Ok((url, token)) => (url, token),
-        _ => {
-            let (url, encrypted_token, _, _) = state
-                .cdb()
-                .await?
-                .get_userdb_creds_full(&profile_id)
-                .await
-                .map_err(|e| format!("Failed to get DB creds from Central DB: {}", e))?;
-            let secret = crate::commands::settings::get_secret();
-            let plaintext_token = crate::vault::decrypt(&encrypted_token, &secret, &profile_id)
-                .map_err(|e| format!("Decrypt failed for profile {}: {}", profile_id, e))?;
-            let _ = crate::commands::organization::store_in_file_cache(&profile_id, &url, &plaintext_token);
-            (url, plaintext_token)
-        }
-    };
-
-    let profile = state
-        .cdb()
-        .await?
-        .get_profile_by_id(&profile_id)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let http = reqwest::Client::builder()
-        .user_agent("BusinessKit-Desktop/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let existing_deps = state
-        .cdb()
-        .await?
-        .get_deployments(&org.id)
-        .await
-        .unwrap_or_default();
-    let existing_dep = existing_deps.into_iter().find(|d| d.profile_id == profile_id);
-    let worker_name = existing_dep
-        .as_ref()
-        .and_then(|d| d.cf_worker_name.clone())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("businesskit-{}", profile.slug));
-    let encryption_secret = existing_dep
-        .as_ref()
-        .map(|d| d.encryption_secret.clone())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(generate_256bit_hex_secret);
-
-    let temp_dir =
-        std::env::temp_dir().join(format!("businesskit-auto-deploy-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
-
-    let mut main_entry = "./server/entry.cloudflare-pages.js".to_string();
-    #[allow(unused_mut)]
-    let mut version_tag: Option<String> = None;
-
-    #[cfg(debug_assertions)]
-    {
-        if let Some(web_dir) = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .map(|p| p.join("businesskit-web"))
-        {
-            let auto_worker = web_dir.join("automation-worker").join("index.js");
-            if auto_worker.exists() {
-                emit_progress(&app, "extracting", 35, "Packaging standalone automation Worker…");
-                std::fs::create_dir_all(temp_dir.join("automation-worker"))
-                    .map_err(|e| format!("Failed to create automation-worker dir: {e}"))?;
-                std::fs::copy(&auto_worker, temp_dir.join("automation-worker").join("index.js"))
-                    .map_err(|e| format!("Failed to copy automation-worker/index.js: {e}"))?;
-                main_entry = "./automation-worker/index.js".to_string();
-                version_tag = Some("dev-automation".to_string());
-            } else {
-                let server_dir = web_dir.join("server");
-                if server_dir.join("entry.cloudflare-pages.js").exists() {
-                    emit_progress(&app, "extracting", 35, "Packaging Worker server bundle…");
-                    copy_dir_all(&server_dir, &temp_dir.join("server"))?;
-                    version_tag = Some("dev-automation".to_string());
-                }
-            }
+        if entry.path().is_dir() {
+            top_dirs.push(entry.path());
+        } else {
+            return Err(
+                "Invalid release bundle layout: expected dist/ and server/entry.cloudflare-pages.js at archive root."
+                    .to_string(),
+            );
         }
     }
 
-    let version_tag = match version_tag {
-        Some(t) => t,
-        None => {
-            emit_progress(&app, "checking_update", 15, "Checking latest Worker bundle…");
-            let (tag, download_url, _) = get_latest_release(&http).await.map_err(|e| e.to_string())?;
-            emit_progress(&app, "downloading", 30, &format!("Downloading bundle {}…", tag));
-            let bundle_bytes = download_asset(&http, &download_url).await.map_err(|e| e.to_string())?;
-            emit_progress(&app, "extracting", 45, "Extracting Worker bundle…");
-            let cursor = std::io::Cursor::new(bundle_bytes);
-            #[allow(deprecated)]
-            zip_extract::extract(cursor, &temp_dir, false)
-                .map_err(|e| format!("Failed to extract zip: {}", e))?;
-            if temp_dir.join("automation-worker").join("index.js").exists() {
-                main_entry = "./automation-worker/index.js".to_string();
-            }
-            tag
+    if top_dirs.len() == 1 && has_layout(&top_dirs[0]) {
+        let wrapper = &top_dirs[0];
+        let dest_dist = root.join("dist");
+        let dest_server = root.join("server");
+        if dest_dist.exists() {
+            let _ = std::fs::remove_dir_all(&dest_dist);
         }
-    };
+        if dest_server.exists() {
+            let _ = std::fs::remove_dir_all(&dest_server);
+        }
+        std::fs::rename(wrapper.join("dist"), &dest_dist)
+            .map_err(|e| format!("Failed to normalize release bundle dist/: {e}"))?;
+        std::fs::rename(wrapper.join("server"), &dest_server)
+            .map_err(|e| format!("Failed to normalize release bundle server/: {e}"))?;
+        let _ = std::fs::remove_dir_all(wrapper);
+        return Ok(());
+    }
 
-    emit_progress(&app, "configuring", 55, "Configuring Cloudflare Workflows…");
-    let cf = crate::deploy::cloudflare::CloudflareClient::new(
-        resolved_acc.clone(),
-        resolved_tok.clone(),
-    );
-    let cf_subdomain = cf.get_worker_subdomain().await.unwrap_or_default();
-    let cf_worker_host = if cf_subdomain.is_empty() {
-        format!("{}.workers.dev", worker_name)
-    } else {
-        format!("{}.{}.workers.dev", worker_name, cf_subdomain)
-    };
-    let deploy_url = format!("https://{}", cf_worker_host);
-
-    let wrangler_config = build_wrangler_config(
-        &worker_name,
-        &main_entry,
-        &turso_url,
-        &profile_id,
-        "project",
-        &cf_worker_host,
-        &version_tag,
-        false,
-        false,
-    );
-    std::fs::write(
-        temp_dir.join("wrangler.json"),
-        serde_json::to_string_pretty(&wrangler_config).unwrap(),
+    Err(
+        "Invalid release bundle layout: expected dist/ and server/entry.cloudflare-pages.js at archive root (or inside one top-level folder)."
+            .to_string(),
     )
-    .map_err(|e| format!("Failed to write wrangler.json: {}", e))?;
-
-    emit_progress(&app, "uploading", 65, "Deploying automation Worker…");
-    let output = std::process::Command::new("npx")
-        .arg("wrangler")
-        .arg("deploy")
-        .current_dir(&temp_dir)
-        .env("CLOUDFLARE_API_TOKEN", &resolved_tok)
-        .env("CLOUDFLARE_ACCOUNT_ID", &resolved_acc)
-        .output()
-        .map_err(|e| format!("Failed to execute npx wrangler deploy: {}", e))?;
-    let _ = std::fs::remove_dir_all(&temp_dir);
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        return Err(format!("Wrangler deploy failed: {}\n{}", stderr, stdout));
-    }
-
-    emit_progress(&app, "secrets", 80, "Uploading Worker secrets…");
-    cf.put_worker_secret(&worker_name, "TURSO_AUTH_TOKEN", &turso_token)
-        .await
-        .map_err(|e| format!("Failed to set TURSO_AUTH_TOKEN secret: {}", e))?;
-    cf.put_worker_secret(&worker_name, "ENCRYPTION_SECRET", &encryption_secret)
-        .await
-        .map_err(|e| format!("Failed to set ENCRYPTION_SECRET secret: {}", e))?;
-
-    let signing_secret = get_or_create_automation_signing_secret(&user_conn, &profile_id).await?;
-    cf.put_worker_secret(&worker_name, "AUTOMATION_SIGNING_SECRET", &signing_secret)
-        .await
-        .map_err(|e| format!("Failed to set AUTOMATION_SIGNING_SECRET secret: {}", e))?;
-
-    let synced_ai = get_synced_ai_providers(&user_conn, &profile_id).await;
-    if !synced_ai.is_empty() {
-        let _ = push_synced_ai_secrets_to_worker(&cf, &worker_name, &user_conn, &profile_id, &synced_ai).await;
-    }
-
-    emit_progress(&app, "registering", 90, "Registering deployment…");
-    if let Some(ref dep) = existing_dep {
-        state
-            .cdb()
-            .await?
-            .update_deployment_version(&dep.id, &version_tag, &deploy_url, "active")
-            .await
-            .map_err(|e| e.to_string())?;
-    } else {
-        let dep = crate::Deployment {
-            id: uuid::Uuid::new_v4().to_string(),
-            organization_id: org.id.clone(),
-            profile_id: profile_id.clone(),
-            deployment_id: None,
-            deploy_mode: "project".to_string(),
-            custom_domain: None,
-            cf_deployment_url: Some(deploy_url.clone()),
-            cf_worker_name: Some(worker_name.clone()),
-            encryption_secret: encryption_secret.clone(),
-            current_version: Some(version_tag.clone()),
-            latest_version: Some(version_tag.clone()),
-            status: "active".to_string(),
-            deployed_at: Some(chrono::Utc::now().timestamp()),
-            created_at: 0,
-            updated_at: 0,
-        };
-        state
-            .cdb()
-            .await?
-            .register_deployment(&dep)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-
-    emit_progress(&app, "done", 100, "Automation Worker ready!");
-    Ok(DeploymentStatus {
-        worker_name,
-        current_version: Some(version_tag.clone()),
-        latest_version: Some(version_tag),
-        status: "active".to_string(),
-        deploy_url: Some(deploy_url),
-        custom_domain: existing_dep.as_ref().and_then(|d| d.custom_domain.clone()),
-        deployed_at: Some(chrono::Utc::now().timestamp()),
-        update_available: false,
-        deployment_id: existing_dep.as_ref().and_then(|d| d.deployment_id.clone()),
-    })
 }
 
 /// Explicitly rotates `AUTOMATION_SIGNING_SECRET` in `connections` (`service='automation_signing'`)
@@ -1539,52 +1331,6 @@ pub async fn rotate_automation_signing_secret(
     Ok(serde_json::json!({
         "ok": true,
         "worker_name": worker_name
-    }))
-}
-
-/// Opt-in sync of hosted AI provider API keys (`openrouter`, `anthropic`, `openai`, `gemini`)
-/// from the active profile's `connections` table to the deployed Cloudflare Worker (§6).
-#[tauri::command]
-pub async fn sync_automation_ai_secrets(
-    providers: Vec<String>,
-    state: State<'_, Arc<AppState>>,
-) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let org_id = {
-        let org = state.organization.read().await;
-        org.as_ref()
-            .map(|o| o.id.clone())
-            .ok_or_else(|| "No organization loaded".to_string())?
-    };
-
-    let user_db = state.require_user_db().await?;
-    let user_conn = user_db.conn().map_err(|e| e.to_string())?;
-    let (resolved_acc, resolved_tok) = load_cloudflare_connection(&user_conn, &profile_id).await?;
-
-    let existing_dep = state
-        .cdb()
-        .await?
-        .get_deployments(&org_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|d| d.profile_id == profile_id && d.status == "active")
-        .ok_or_else(|| "No deployed Worker found. Deploy your Automation Worker first.".to_string())?;
-
-    let worker_name = existing_dep
-        .cf_worker_name
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "Deployment missing cf_worker_name".to_string())?;
-
-    let cf = crate::deploy::cloudflare::CloudflareClient::new(resolved_acc, resolved_tok);
-    let synced = push_synced_ai_secrets_to_worker(&cf, &worker_name, &user_conn, &profile_id, &providers).await?;
-    save_synced_ai_providers(&user_conn, &profile_id, &synced).await?;
-
-    Ok(serde_json::json!({
-        "ok": true,
-        "worker_name": worker_name,
-        "synced_providers": synced,
     }))
 }
 
@@ -2334,22 +2080,50 @@ mod tests {
         assert_eq!(cfg["workflows"][0]["class_name"], "AgentRunnerWorkflow");
         assert_eq!(cfg["r2_buckets"][0]["binding"], "INBOX_BUCKET");
         assert_eq!(cfg["assets"]["binding"], "ASSET");
+    }
 
-        let cfg_auto_only = build_wrangler_config(
-            "businesskit-acme-auto",
-            "./automation-worker/index.js",
-            "libsql://acme.turso.io",
-            "prof_1",
-            "project",
-            "businesskit-acme-auto.acct.workers.dev",
-            "dev-automation",
-            false,
-            false,
-        );
-        assert!(cfg_auto_only.get("r2_buckets").is_none());
-        assert!(cfg_auto_only.get("assets").is_none());
-        assert_eq!(cfg_auto_only["main"], "./automation-worker/index.js");
-        assert_eq!(cfg_auto_only["workflows"][0]["class_name"], "AgentRunnerWorkflow");
+    #[test]
+    fn test_validate_and_normalize_release_layout_handles_root_single_wrapper_and_invalid() {
+        let base = std::env::temp_dir().join(format!("bk-layout-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+
+        // 1. Valid root layout passes unchanged
+        let root_ok = base.join("root_ok");
+        std::fs::create_dir_all(root_ok.join("dist")).unwrap();
+        std::fs::create_dir_all(root_ok.join("server")).unwrap();
+        std::fs::write(root_ok.join("server").join("entry.cloudflare-pages.js"), "export default {}").unwrap();
+        validate_and_normalize_release_layout(&root_ok).expect("root layout must validate");
+
+        // 2. Old wrapped `release/` layout (with __MACOSX + .DS_Store) strips wrapper cleanly
+        let wrapped = base.join("wrapped");
+        std::fs::create_dir_all(wrapped.join("release").join("dist")).unwrap();
+        std::fs::create_dir_all(wrapped.join("release").join("server")).unwrap();
+        std::fs::create_dir_all(wrapped.join("__MACOSX").join("release")).unwrap();
+        std::fs::write(wrapped.join(".DS_Store"), "x").unwrap();
+        std::fs::write(wrapped.join("release").join("dist").join("q-manifest.json"), "{}").unwrap();
+        std::fs::write(
+            wrapped.join("release").join("server").join("entry.cloudflare-pages.js"),
+            "export default {}",
+        )
+        .unwrap();
+        validate_and_normalize_release_layout(&wrapped).expect("single wrapper must strip to root");
+        assert!(wrapped.join("dist").join("q-manifest.json").is_file());
+        assert!(wrapped.join("server").join("entry.cloudflare-pages.js").is_file());
+        assert!(!wrapped.join("release").exists());
+
+        // 3. Invalid layout (missing server/entry.cloudflare-pages.js or multiple top dirs) fails loudly
+        let bad_missing = base.join("bad_missing");
+        std::fs::create_dir_all(bad_missing.join("dist")).unwrap();
+        let err = validate_and_normalize_release_layout(&bad_missing).unwrap_err();
+        assert!(err.contains("Invalid release bundle layout"), "got: {err}");
+
+        let bad_multi = base.join("bad_multi");
+        std::fs::create_dir_all(bad_multi.join("a").join("dist")).unwrap();
+        std::fs::create_dir_all(bad_multi.join("b").join("server")).unwrap();
+        let err2 = validate_and_normalize_release_layout(&bad_multi).unwrap_err();
+        assert!(err2.contains("Invalid release bundle layout"), "got: {err2}");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -2370,5 +2144,169 @@ mod tests {
         assert_eq!(e1.len(), 64);
         assert_eq!(hex::decode(&e1).unwrap().len(), 32);
         assert_ne!(e1, e2);
+    }
+
+    #[tokio::test]
+    async fn test_no_llm_secrets_can_be_pushed_to_worker() {
+        use crate::deploy::cloudflare::CloudflareClient;
+
+        for bad in [
+            "OPENROUTER_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "GROQ_API_KEY",
+            "OPENROUTER_CUSTOM",
+            "GEMINI_BETA_KEY",
+        ] {
+            assert!(
+                CloudflareClient::is_llm_worker_secret_name(bad),
+                "{bad} must be classified as forbidden LLM Worker secret"
+            );
+            let cf = CloudflareClient::new("acc_test".into(), "tok_test".into());
+            let err = cf
+                .put_worker_secret("w-test", bad, "secret-val")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("Refusing to push LLM API key"),
+                "put_worker_secret must reject {bad}, got: {err}"
+            );
+        }
+
+        for allowed in ["TURSO_AUTH_TOKEN", "TURSO_TOKEN", "ENCRYPTION_SECRET", "AUTOMATION_SIGNING_SECRET"] {
+            assert!(
+                !CloudflareClient::is_llm_worker_secret_name(allowed),
+                "{allowed} is a non-LLM Worker secret and must remain permitted"
+            );
+        }
+
+        // Source-level guard: deploy.rs and cloudflare.rs production code must never reintroduce LLM secret pushing
+        let deploy_src = include_str!("deploy.rs");
+        let deploy_prod = deploy_src.split("#[cfg(test)]").next().unwrap_or(deploy_src);
+        assert!(!deploy_prod.contains("push_synced_ai_secrets_to_worker"));
+        assert!(!deploy_prod.contains("sync_automation_ai_secrets"));
+        let push_area = deploy_prod
+            .lines()
+            .filter(|l| l.contains("put_worker_secret("))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for forbidden in ["OPENROUTER_", "GEMINI_", "ANTHROPIC_", "OPENAI_", "GROQ_"] {
+            assert!(
+                !push_area.contains(forbidden),
+                "deploy.rs put_worker_secret calls must never reference {forbidden}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_cleanup_legacy_secrets_exact_names_nonfatal_and_preserves_user_connections() {
+        use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+        use crate::deploy::cloudflare::CloudflareClient;
+        use crate::db::provision::get_core_schema_sql;
+        use crate::db::user::UserDb;
+        use std::sync::{Arc, Mutex};
+
+        // 1. Seed SQLite connections with real AI/Cloudflare rows + 1 legacy automation_ai_sync row
+        let srv_db = start_sqlite_pipeline_server();
+        let db_url = format!("http://127.0.0.1:{}", srv_db.port);
+        let user_db = UserDb::connect(&db_url, "test").await.unwrap();
+        let conn = user_db.conn().unwrap();
+        for stmt in get_core_schema_sql() {
+            conn.execute(stmt, crate::turso_params![]).await.expect(stmt);
+        }
+        let pid = "prof_cleanup_1".to_string();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, name, service, provider, client_secret, is_active, is_verified) \
+             VALUES \
+             ('c_sync', ?1, 'Automation AI Sync', 'automation_ai_sync', 'cloudflare', NULL, 1, 1), \
+             ('c_gem', ?1, 'Gemini', 'gemini', 'gemini', 'real-gemini-key', 1, 1), \
+             ('c_or', ?1, 'OpenRouter', 'openrouter', 'openrouter', 'real-or-key', 1, 1), \
+             ('c_cf', ?1, 'Cloudflare', 'cloudflare', 'cloudflare', 'cf-tok', 1, 1)",
+            crate::turso_params![pid.clone()],
+        ).await.unwrap();
+
+        // 2. Mock Cloudflare Secrets API: lists user GOOGLE_API_KEY + GEMINI_MAPS_CUSTOM + exact legacy keys;
+        //    returns 500 on OPENROUTER_API_KEY DELETE to prove failures are non-fatal.
+        let cf_srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let cf_port = cf_srv.server_addr().to_ip().unwrap().port();
+        let deleted_reqs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let deleted_reqs_bg = Arc::clone(&deleted_reqs);
+
+        let handle = std::thread::spawn(move || {
+            for req in cf_srv.incoming_requests() {
+                let url = req.url().to_string();
+                let method = req.method().as_str().to_string();
+                if method == "GET" && url.ends_with("/secrets") {
+                    let body = serde_json::json!({
+                        "success": true,
+                        "result": [
+                            { "name": "TURSO_AUTH_TOKEN", "type": "secret_text" },
+                            { "name": "AUTOMATION_SIGNING_SECRET", "type": "secret_text" },
+                            { "name": "GOOGLE_API_KEY", "type": "secret_text" },
+                            { "name": "GEMINI_MAPS_CUSTOM", "type": "secret_text" },
+                            { "name": "GEMINI_API_KEY", "type": "secret_text" },
+                            { "name": "OPENROUTER_API_KEY", "type": "secret_text" }
+                        ]
+                    })
+                    .to_string();
+                    let _ = req.respond(
+                        tiny_http::Response::from_string(body).with_header(
+                            tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap(),
+                        ),
+                    );
+                } else if method == "DELETE" {
+                    let secret = url.rsplit('/').next().unwrap_or("").to_string();
+                    deleted_reqs_bg.lock().unwrap().push(secret.clone());
+                    if secret == "OPENROUTER_API_KEY" {
+                        let _ = req.respond(
+                            tiny_http::Response::from_string("simulated 500").with_status_code(500),
+                        );
+                    } else {
+                        let _ = req.respond(tiny_http::Response::from_string("{\"success\":true}"));
+                    }
+                } else {
+                    let _ = req.respond(tiny_http::Response::from_string("{}").with_status_code(404));
+                }
+            }
+        });
+
+        let cf = CloudflareClient::with_base_url_for_test(
+            "acc_1".into(),
+            "tok_1".into(),
+            format!("http://127.0.0.1:{cf_port}"),
+        );
+        let deleted = cleanup_legacy_llm_worker_secrets(&cf, "w-test", Some((&conn, &pid))).await;
+        drop(handle);
+
+        // User's GOOGLE_API_KEY & GEMINI_MAPS_CUSTOM & infra secrets must NEVER be requested for deletion
+        let attempted = deleted_reqs.lock().unwrap().clone();
+        assert!(attempted.contains(&"GEMINI_API_KEY".to_string()));
+        assert!(attempted.contains(&"OPENROUTER_API_KEY".to_string()));
+        assert!(!attempted.contains(&"GOOGLE_API_KEY".to_string()), "GOOGLE_API_KEY must survive");
+        assert!(!attempted.contains(&"GEMINI_MAPS_CUSTOM".to_string()), "prefix match must not delete custom keys");
+        assert!(!attempted.contains(&"TURSO_AUTH_TOKEN".to_string()));
+        assert!(!attempted.contains(&"AUTOMATION_SIGNING_SECRET".to_string()));
+        // OPENROUTER_API_KEY 500 was non-fatal; GEMINI_API_KEY succeeded cleanly
+        assert_eq!(deleted, vec!["GEMINI_API_KEY".to_string()]);
+
+        // Connections table: ONLY automation_ai_sync deleted; real provider rows survive
+        let mut rows = conn
+            .query(
+                "SELECT service FROM connections WHERE profile_id = ?1 ORDER BY service",
+                crate::turso_params![pid],
+            )
+            .await
+            .unwrap();
+        let mut remaining = Vec::new();
+        while let Some(r) = rows.next().await.unwrap() {
+            remaining.push(r.get::<String>(0).unwrap());
+        }
+        assert_eq!(
+            remaining,
+            vec!["cloudflare".to_string(), "gemini".to_string(), "openrouter".to_string()]
+        );
     }
 }

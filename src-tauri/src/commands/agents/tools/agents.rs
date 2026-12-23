@@ -37,7 +37,7 @@ fn validate_tool_names(raw: &[String]) -> Result<Vec<String>, String> {
         if t.is_empty() {
             continue;
         }
-        if !valid_names.contains(t) {
+        if !valid_names.contains(t) && t != "bot_send_message" {
             return Err(format!(
                 "Unknown tool '{t}'. Call system_get_capabilities to list valid tool names."
             ));
@@ -203,9 +203,81 @@ pub async fn agent_bot_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
     }))
 }
 
+fn approval_strictness_rank(mode: &str) -> u8 {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "always_ask" => 2,
+        "ask" => 1,
+        _ => 0,
+    }
+}
+
+fn effective_caller_bot_id(ctx: &ToolCtx<'_>, explicit_caller: Option<&str>) -> Option<String> {
+    explicit_caller
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| {
+            std::env::var("BIZKIT_BOT_ID")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .or_else(|| {
+            let uid = ctx.agent_user_id.trim();
+            if uid.starts_with("bot_") {
+                Some(uid.to_string())
+            } else {
+                None
+            }
+        })
+}
+
 /// Create a custom AI bot (`is_bot = 1`) for the user in UserDB.
 pub async fn agent_bot_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    agent_bot_create_with_caller(args, ctx, None).await
+}
+
+/// Computes a bot's effective allowed tool names under least-privilege rules:
+/// non-empty `allowed_tools` stays explicit (excluding `profile_switch`); empty `[]` scopes strictly
+/// to `domain` (non-system) plus read-only `system` tools only.
+fn effective_bot_allowed_tool_set(domain: &str, allowed_tools: &[String]) -> HashSet<String> {
+    if !allowed_tools.is_empty() {
+        return allowed_tools
+            .iter()
+            .filter(|t| t.as_str() != "profile_switch")
+            .cloned()
+            .collect();
+    }
+    super::registry()
+        .into_iter()
+        .filter(|t| {
+            crate::commands::agents::bots::is_tool_allowed_by_bot_empty_list(
+                t.name, t.domain, domain,
+            )
+        })
+        .map(|t| t.name.to_string())
+        .collect()
+}
+
+fn is_forbidden_bot_grant_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name.trim(),
+        "system_repair_db" | "system_deploy_site" | "profile_switch"
+    )
+}
+
+pub async fn agent_bot_create_with_caller(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+    caller_bot_id_opt: Option<&str>,
+) -> Result<Value, String> {
     ensure_agents_bot_schema(ctx.user_db).await;
+
+    let caller_bot = if let Some(cid) = effective_caller_bot_id(ctx, caller_bot_id_opt) {
+        crate::commands::agents::bots::resolve_bot_for_chat(ctx.user_db, &ctx.profile_id, &cid).await?
+    } else {
+        None
+    };
 
     let name = args
         .get("name")
@@ -225,6 +297,28 @@ pub async fn agent_bot_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
 
     let raw_tools = parse_string_array_arg(args.get("allowed_tools"))?;
     let validated_tools = validate_tool_names(&raw_tools)?;
+    if let Some(ref cbot) = caller_bot {
+        if validated_tools.is_empty() {
+            return Err(
+                "Privilege restriction: bots calling agent_bot_create must specify an explicit non-empty allowed_tools list (subset of creator bot's allowed_tools)."
+                    .into(),
+            );
+        }
+        let caller_tools: Vec<String> = serde_json::from_str(&cbot.allowed_tools).unwrap_or_default();
+        let caller_set = effective_bot_allowed_tool_set(&cbot.domain, &caller_tools);
+        for t in &validated_tools {
+            if is_forbidden_bot_grant_tool(t) {
+                return Err(format!(
+                    "Privilege restriction: bots cannot grant '{t}' (requires explicit human grant or forbidden for bots)."
+                ));
+            }
+            if !caller_set.contains(t.as_str()) {
+                return Err(format!(
+                    "Privilege restriction: allowed_tools '{t}' is not in creating bot's allowed_tools"
+                ));
+            }
+        }
+    }
     let allowed_tools_json = serde_json::to_string(&validated_tools).map_err(|e| e.to_string())?;
 
     let base_slug = normalize_bot_slug(args.get("slug").and_then(Value::as_str), name);
@@ -270,6 +364,9 @@ pub async fn agent_bot_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let approval_mode = normalize_approval_mode(args.get("approval_mode").and_then(Value::as_str));
+    if caller_bot.is_some() && approval_mode == "auto" {
+        return Err("Privilege restriction: bots cannot create a bot with approval_mode = 'auto'".into());
+    }
 
     let trigger_raw = args
         .get("trigger_type")
@@ -304,10 +401,14 @@ pub async fn agent_bot_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             "chat"
         }
     };
-    let is_active = args
-        .get("is_active")
-        .and_then(Value::as_bool)
-        .unwrap_or(trigger_type != "cron");
+    let is_active = if caller_bot.is_some() {
+        // Bot-created bots always start inactive until a human activates them in the app.
+        false
+    } else {
+        args.get("is_active")
+            .and_then(Value::as_bool)
+            .unwrap_or(trigger_type != "cron")
+    };
 
     let id = gen_prefixed_id("bot");
     let now = chrono::Utc::now().timestamp();
@@ -363,7 +464,21 @@ pub async fn agent_bot_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
 
 /// Update an existing custom AI bot (`is_bot = 1`) by ID or `@slug`.
 pub async fn agent_bot_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    agent_bot_update_with_caller(args, ctx, None).await
+}
+
+pub async fn agent_bot_update_with_caller(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+    caller_bot_id_opt: Option<&str>,
+) -> Result<Value, String> {
     ensure_agents_bot_schema(ctx.user_db).await;
+
+    let caller_bot = if let Some(cid) = effective_caller_bot_id(ctx, caller_bot_id_opt) {
+        crate::commands::agents::bots::resolve_bot_for_chat(ctx.user_db, &ctx.profile_id, &cid).await?
+    } else {
+        None
+    };
 
     let id_or_slug = args
         .get("id")
@@ -421,6 +536,34 @@ pub async fn agent_bot_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
     let next_allowed_tools: String = if args.get("allowed_tools").is_some() {
         let parsed = parse_string_array_arg(args.get("allowed_tools"))?;
         let validated = validate_tool_names(&parsed)?;
+        if let Some(ref cbot) = caller_bot {
+            if validated.is_empty() {
+                return Err("Privilege restriction: bots cannot set empty/unrestricted allowed_tools".into());
+            }
+            let existing_tools: Vec<String> = existing["allowed_tools"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            let existing_domain = existing["domain"].as_str().unwrap_or("all");
+            let ex_set = effective_bot_allowed_tool_set(existing_domain, &existing_tools);
+            for t in &validated {
+                if is_forbidden_bot_grant_tool(t) {
+                    return Err(format!(
+                        "Privilege restriction: bots cannot grant '{t}'."
+                    ));
+                }
+                if !ex_set.contains(t.as_str()) {
+                    return Err(format!("Privilege restriction: bots cannot widen allowed_tools with '{t}'"));
+                }
+            }
+            let caller_tools: Vec<String> = serde_json::from_str(&cbot.allowed_tools).unwrap_or_default();
+            let c_set = effective_bot_allowed_tool_set(&cbot.domain, &caller_tools);
+            for t in &validated {
+                if !c_set.contains(t.as_str()) {
+                    return Err(format!("Privilege restriction: tool '{t}' exceeds caller bot's allowed_tools"));
+                }
+            }
+        }
         serde_json::to_string(&validated).map_err(|e| e.to_string())?
     } else {
         serde_json::to_string(&existing["allowed_tools"]).unwrap_or_else(|_| "[]".into())
@@ -471,16 +614,21 @@ pub async fn agent_bot_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         .and_then(Value::as_str)
         .map(|s| s.trim().to_string())
         .or_else(|| existing["user_prompt"].as_str().map(String::from));
+    let existing_approval = existing["approval_mode"].as_str().unwrap_or("ask");
     let next_approval = args
         .get("approval_mode")
         .and_then(Value::as_str)
         .map(|s| normalize_approval_mode(Some(s)))
-        .unwrap_or_else(|| {
-            existing["approval_mode"]
-                .as_str()
-                .unwrap_or("ask")
-                .to_string()
-        });
+        .unwrap_or_else(|| existing_approval.to_string());
+    if caller_bot.is_some() && args.get("approval_mode").is_some() {
+        if next_approval == "auto"
+            || approval_strictness_rank(&next_approval) < approval_strictness_rank(existing_approval)
+        {
+            return Err(
+                "Privilege restriction: bots cannot loosen approval_mode or set approval_mode = 'auto'".into(),
+            );
+        }
+    }
     let next_trigger = args
         .get("trigger_type")
         .and_then(Value::as_str)
@@ -516,10 +664,14 @@ pub async fn agent_bot_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         .map(String::from)
         .or_else(|| existing["schedule_tz"].as_str().map(String::from))
         .unwrap_or_else(|| "UTC".to_string());
+    let existing_active = existing["is_active"].as_bool().unwrap_or(true);
     let next_active = args
         .get("is_active")
         .and_then(Value::as_bool)
-        .unwrap_or_else(|| existing["is_active"].as_bool().unwrap_or(true));
+        .unwrap_or(existing_active);
+    if caller_bot.is_some() && !existing_active && next_active {
+        return Err("Privilege restriction: bots cannot activate inactive bots; human activation is required".into());
+    }
     let next_mode = {
         let p = next_provider.to_ascii_lowercase();
         if p.starts_with("cli:") || p.starts_with("cli_") {

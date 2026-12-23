@@ -1243,39 +1243,45 @@ fn row_to_invoice(row: &crate::db::turso::TursoRow) -> Invoice {
     }
 }
 
+const INVOICE_HEADER_SELECT_COLS: &str = "\
+    d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+    COALESCE(d.service_mode, 'dine_in') as service_mode, \
+    d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+    d.profit, d.notes, d.created_at, d.updated_at, \
+    c.name as customer_name, \
+    (SELECT payment_mode FROM shop_document_payments \
+     WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+    c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+    c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+    c.state as customer_state, c.dl_no as customer_dl_no, \
+    COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+    c.country as customer_country, \
+    COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
+    COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
+    d.staff_id, \
+    (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
+    CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
+    COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
+    d.modified_by, \
+    COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id";
+
 pub(crate) async fn fetch_invoice_header_by_id(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     invoice_id: &str,
 ) -> Result<Invoice, String> {
-    let mut doc_rows = conn
-        .query(
-            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
-         COALESCE(d.service_mode, 'dine_in') as service_mode, \
-         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
-         d.profit, d.notes, d.created_at, d.updated_at, \
-         c.name as customer_name, \
-         (SELECT payment_mode FROM shop_document_payments \
-          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
-         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
-         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
-         c.state as customer_state, c.dl_no as customer_dl_no, \
-         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
-         c.country as customer_country, \
-         COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
-         COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
-         d.staff_id, \
-         (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
-         CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
-         COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-         d.modified_by, \
-         COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
-         FROM shop_documents d \
+    let sql = format!(
+        "SELECT {} FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          LEFT JOIN users uc ON uc.id = d.user_id \
          LEFT JOIN users uu ON uu.id = d.updated_by \
          LEFT JOIN users um ON um.id = d.modified_by \
          WHERE d.id = ? AND d.profile_id = ? AND d.doc_type IN ('invoice', 'sales_order', 'estimate', 'proforma', 'job_order')",
+        INVOICE_HEADER_SELECT_COLS
+    );
+    let mut doc_rows = conn
+        .query(
+            &sql,
             crate::turso_params![invoice_id.to_string(), profile_id.to_string()],
         )
         .await
@@ -1288,51 +1294,90 @@ pub(crate) async fn fetch_invoice_header_by_id(
     }
 }
 
-pub(crate) async fn list_invoice_headers_for_profile(
+pub(crate) async fn list_invoice_headers_filtered(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
+    customer_id: Option<&str>,
+    payment_filter: Option<&str>,
+    search: Option<&str>,
     lim: i64,
     off: i64,
 ) -> Result<Vec<Invoice>, String> {
-    let mut rows = conn
-        .query(
-            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
-         COALESCE(d.service_mode, 'dine_in') as service_mode, \
-         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
-         d.profit, d.notes, d.created_at, d.updated_at, \
-         c.name as customer_name, \
-         (SELECT payment_mode FROM shop_document_payments \
-          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
-         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
-         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
-         c.state as customer_state, c.dl_no as customer_dl_no, \
-         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
-         c.country as customer_country, \
-         COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
-         COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
-         d.staff_id, \
-         (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
-         CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified Bill%' THEN 1 ELSE 0 END as is_modified, \
-         COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
-         d.modified_by, \
-         COALESCE(NULLIF(d.media_id, ''), json_extract(d.meta, '$.media_id')) as media_id \
-         FROM shop_documents d \
+    let mut sql = format!(
+        "SELECT {} FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          LEFT JOIN users uc ON uc.id = d.user_id \
          LEFT JOIN users uu ON uu.id = d.updated_by \
          LEFT JOIN users um ON um.id = d.modified_by \
-         WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
-         ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
-            crate::turso_params![profile_id.to_string(), lim, off],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+         WHERE d.profile_id = ? AND d.doc_type = 'invoice'",
+        INVOICE_HEADER_SELECT_COLS
+    );
+    let mut params: Vec<crate::db::turso::TursoParam> =
+        vec![crate::db::turso::TursoParam::from(profile_id.to_string())];
+
+    if let Some(cid) = customer_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if cid == "__walkin__" {
+            sql.push_str(" AND (d.customer_id IS NULL OR TRIM(d.customer_id) = '')");
+        } else {
+            sql.push_str(" AND d.customer_id = ?");
+            params.push(crate::db::turso::TursoParam::from(cid.to_string()));
+        }
+    }
+
+    match payment_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        Some("paid") => {
+            sql.push_str(" AND (d.status = 'paid' OR (d.status NOT IN ('draft', 'cancelled', 'void', 'refunded') AND d.amount_due <= 0.005))");
+        }
+        Some("partial") => {
+            sql.push_str(" AND d.status NOT IN ('draft', 'cancelled', 'void', 'refunded') AND d.amount_paid > 0.005 AND d.amount_due > 0.005");
+        }
+        Some("unpaid") => {
+            sql.push_str(" AND d.status NOT IN ('draft', 'cancelled', 'void', 'refunded') AND d.amount_paid <= 0.005 AND d.amount_due > 0.005");
+        }
+        Some("dues") => {
+            sql.push_str(" AND d.status NOT IN ('draft', 'cancelled', 'void', 'refunded') AND d.amount_due > 0.005");
+        }
+        Some("confirmed") => {
+            sql.push_str(" AND d.status = 'confirmed'");
+        }
+        Some("draft") => {
+            sql.push_str(" AND d.status = 'draft'");
+        }
+        Some("cancelled") => {
+            sql.push_str(" AND d.status = 'cancelled'");
+        }
+        _ => {}
+    }
+
+    if let Some(q) = search.map(str::trim).filter(|s| !s.is_empty()) {
+        let pat = format!("%{}%", q.to_lowercase());
+        sql.push_str(" AND (LOWER(d.doc_number) LIKE ? OR LOWER(COALESCE(c.name, '')) LIKE ? OR COALESCE(c.phone, '') LIKE ?)");
+        params.push(crate::db::turso::TursoParam::from(pat.clone()));
+        params.push(crate::db::turso::TursoParam::from(pat.clone()));
+        params.push(crate::db::turso::TursoParam::from(pat));
+    }
+
+    sql.push_str(" ORDER BY d.created_at DESC LIMIT ? OFFSET ?");
+    params.push(crate::db::turso::TursoParam::from(lim));
+    params.push(crate::db::turso::TursoParam::from(off));
+
+    let mut rows = conn.query(&sql, params).await.map_err(|e| e.to_string())?;
 
     let mut invoices = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         invoices.push(row_to_invoice(&row));
     }
     Ok(invoices)
+}
+
+#[allow(dead_code)]
+pub(crate) async fn list_invoice_headers_for_profile(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    lim: i64,
+    off: i64,
+) -> Result<Vec<Invoice>, String> {
+    list_invoice_headers_filtered(conn, profile_id, None, None, None, lim, off).await
 }
 
 /// Get a single invoice with all its lines (includes unit_cost for profit, customer name, payment mode).
@@ -1518,6 +1563,9 @@ pub async fn shop_today_profit(state: State<'_, Arc<AppState>>) -> Result<f64, S
 pub async fn shop_list_invoices(
     limit: Option<i64>,
     offset: Option<i64>,
+    customer_id: Option<String>,
+    payment_filter: Option<String>,
+    search: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Invoice>, String> {
     let profile_id = state.require_profile().await?;
@@ -1527,7 +1575,16 @@ pub async fn shop_list_invoices(
     let lim = limit.unwrap_or(30);
     let off = offset.unwrap_or(0);
 
-    list_invoice_headers_for_profile(&conn, &profile_id, lim, off).await
+    list_invoice_headers_filtered(
+        &conn,
+        &profile_id,
+        customer_id.as_deref(),
+        payment_filter.as_deref(),
+        search.as_deref(),
+        lim,
+        off,
+    )
+    .await
 }
 
 /// Update an existing draft, confirmed, or paid invoice.
@@ -3276,6 +3333,72 @@ mod tests {
         assert_eq!(listed[0].doc_date, expected_ts);
         assert_eq!(listed[0].customer_name.as_deref(), Some("M/S MEGHA ENTERPRISES UDAY PALACE"));
         assert_eq!(listed[0].media_id.as_deref(), Some("media-1797328860665997"));
+    }
+
+    #[tokio::test]
+    async fn test_list_invoice_headers_filtered_by_customer_payment_and_search() {
+        let srv = start_sqlite_pipeline_server();
+        let url = format!("http://127.0.0.1:{}", srv.port);
+        let user_db = UserDb::connect(&url, "test").await.unwrap();
+        let conn = user_db.conn().unwrap();
+
+        provision_core_schema_on_conn(&conn).await.unwrap();
+        crate::db::schema::provision_all(&conn).await.unwrap();
+
+        let profile_id = "p_bill_filters";
+        conn.execute(
+            "INSERT INTO shop_customers (id, profile_id, name, phone, is_active) VALUES \
+             ('c_megha', ?, 'Megha Enterprises', '9999911111', 1), \
+             ('c_rao', ?, 'Rao Medical', '8888822222', 1)",
+            crate::turso_params![profile_id, profile_id],
+        )
+        .await
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO shop_documents (id, profile_id, doc_type, doc_number, customer_id, status, grand_total, amount_paid, amount_due, created_at) VALUES \
+             ('inv_1', ?, 'invoice', 'INV-0010', 'c_megha', 'paid', 1000.0, 1000.0, 0.0, 100), \
+             ('inv_2', ?, 'invoice', 'INV-0011', 'c_megha', 'partial', 1000.0, 400.0, 600.0, 200), \
+             ('inv_3', ?, 'invoice', 'INV-0012', 'c_rao', 'confirmed', 800.0, 0.0, 800.0, 300), \
+             ('inv_4', ?, 'invoice', 'INV-0013', NULL, 'draft', 500.0, 0.0, 500.0, 400)",
+            crate::turso_params![profile_id, profile_id, profile_id, profile_id],
+        )
+        .await
+        .unwrap();
+
+        let megha = list_invoice_headers_filtered(&conn, profile_id, Some("c_megha"), None, None, 30, 0)
+            .await
+            .unwrap();
+        assert_eq!(megha.len(), 2);
+
+        let dues = list_invoice_headers_filtered(&conn, profile_id, None, Some("dues"), None, 30, 0)
+            .await
+            .unwrap();
+        assert_eq!(dues.len(), 2); // inv_2 (partial) + inv_3 (unpaid confirmed), excludes paid and draft
+
+        let partial = list_invoice_headers_filtered(&conn, profile_id, None, Some("partial"), None, 30, 0)
+            .await
+            .unwrap();
+        assert_eq!(partial.len(), 1);
+        assert_eq!(partial[0].doc_number, "INV-0011");
+
+        let unpaid = list_invoice_headers_filtered(&conn, profile_id, None, Some("unpaid"), None, 30, 0)
+            .await
+            .unwrap();
+        assert_eq!(unpaid.len(), 1);
+        assert_eq!(unpaid[0].doc_number, "INV-0012");
+
+        let by_num = list_invoice_headers_filtered(&conn, profile_id, None, None, Some("INV-0011"), 30, 0)
+            .await
+            .unwrap();
+        assert_eq!(by_num.len(), 1);
+        assert_eq!(by_num[0].doc_number, "INV-0011");
+
+        let by_cust = list_invoice_headers_filtered(&conn, profile_id, None, None, Some("rao"), 30, 0)
+            .await
+            .unwrap();
+        assert_eq!(by_cust.len(), 1);
+        assert_eq!(by_cust[0].doc_number, "INV-0012");
     }
 }
 

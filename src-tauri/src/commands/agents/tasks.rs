@@ -302,37 +302,66 @@ pub(crate) async fn ensure_agents_bot_schema(conn: &crate::db::turso::TursoConn)
         }
     }
 
-    let mut has_session_agent_id = false;
-    if let Ok(mut rows) = conn
-        .query("SELECT name FROM pragma_table_info('agent_chat_sessions')", crate::turso_params![])
-        .await
-    {
+    async fn ensure_table_columns(
+        conn: &crate::db::turso::TursoConn,
+        table: &str,
+        alters: &[(&str, &str)],
+    ) {
+        let mut existing = std::collections::HashSet::new();
+        let pragma_sql = format!("SELECT name FROM pragma_table_info('{table}')");
+        let Ok(mut rows) = conn.query(&pragma_sql, crate::turso_params![]).await else {
+            return;
+        };
         while let Ok(Some(row)) = rows.next().await {
             if let Ok(col) = row.get::<String>(0) {
-                if col.eq_ignore_ascii_case("agent_id") {
-                    has_session_agent_id = true;
-                    break;
+                existing.insert(col.to_lowercase());
+            }
+        }
+        if existing.is_empty() {
+            return;
+        }
+        for (col, sql) in alters {
+            if !existing.contains(*col) {
+                if let Err(e) = conn.execute(sql, crate::turso_params![]).await {
+                    let msg = e.to_string();
+                    if !msg.to_lowercase().contains("duplicate column") {
+                        log::warn!("[bots] ensure column {table}.{col} error: {msg}");
+                    }
                 }
             }
         }
     }
-    if !has_session_agent_id {
-        if let Err(e) = conn
-            .execute("ALTER TABLE agent_chat_sessions ADD COLUMN agent_id TEXT", crate::turso_params![])
-            .await
-        {
-            let msg = e.to_string();
-            if !msg.to_lowercase().contains("duplicate column") {
-                log::warn!("[bots] ensure column agent_chat_sessions.agent_id error: {}", msg);
-            }
-        }
+
+    ensure_table_columns(
+        conn,
+        "agent_chat_sessions",
+        &[
+            ("agent_id", "ALTER TABLE agent_chat_sessions ADD COLUMN agent_id TEXT"),
+            ("group_id", "ALTER TABLE agent_chat_sessions ADD COLUMN group_id TEXT"),
+            ("summary", "ALTER TABLE agent_chat_sessions ADD COLUMN summary TEXT"),
+        ],
+    )
+    .await;
+
+    ensure_table_columns(
+        conn,
+        "agent_chat_messages",
+        &[
+            ("sender_agent_id", "ALTER TABLE agent_chat_messages ADD COLUMN sender_agent_id TEXT"),
+            ("sender_name", "ALTER TABLE agent_chat_messages ADD COLUMN sender_name TEXT"),
+            ("metadata_json", "ALTER TABLE agent_chat_messages ADD COLUMN metadata_json TEXT"),
+        ],
+    )
+    .await;
+
+    for sql in [
+        crate::db::schema::agents::AGENT_CHAT_SESSIONS_IDX_GROUP_SQL,
+        crate::db::schema::agents::BOT_GROUPS_CREATE_SQL,
+        crate::db::schema::agents::BOT_GROUPS_IDX_PROFILE_SQL,
+        crate::db::schema::agents::AGENT_TASKS_IDX_IDEM_SQL,
+    ] {
+        let _ = conn.execute(sql, crate::turso_params![]).await;
     }
-    let _ = conn
-        .execute(
-            crate::db::schema::agents::AGENT_TASKS_IDX_IDEM_SQL,
-            crate::turso_params![],
-        )
-        .await;
 }
 
 #[tauri::command]
@@ -471,6 +500,7 @@ pub async fn list_agent_tasks(
             &format!(
                 "SELECT {} FROM agent_tasks \
                  WHERE profile_id = ?1 \
+                   AND COALESCE(task_type, '') != 'idempotency_fence' \
                    AND (?2 IS NULL OR agent_id = ?2) \
                    AND (?3 IS NULL OR status = ?3) \
                  ORDER BY created_at DESC LIMIT ?4",
@@ -544,15 +574,15 @@ pub(crate) async fn rollup_agent_totals(
     let _ = conn
         .execute(
             "UPDATE agents SET \
-               total_runs = COALESCE((SELECT COUNT(*) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0) \
+               total_runs = COALESCE((SELECT COUNT(*) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') AND status IN ('completed', 'failed')), 0) \
                           + COALESCE((SELECT COALESCE(SUM(message_count), 0) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2), 0), \
-               total_tokens = COALESCE((SELECT COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0) \
+               total_tokens = COALESCE((SELECT COALESCE(SUM(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') AND status IN ('completed', 'failed')), 0) \
                             + COALESCE((SELECT COALESCE(SUM(COALESCE(total_tokens, 0)), 0) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2), 0), \
-               total_cost = COALESCE((SELECT COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0.0) \
+               total_cost = COALESCE((SELECT COALESCE(SUM(COALESCE(cost, 0.0)), 0.0) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND COALESCE(task_type, '') NOT IN ('bot_delegation', 'bot_routine', 'idempotency_fence') AND status IN ('completed', 'failed')), 0.0) \
                           + COALESCE((SELECT COALESCE(SUM(COALESCE(total_cost, 0.0)), 0.0) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2), 0.0), \
                last_run_at = NULLIF(MAX( \
                  COALESCE(last_run_at, 0), \
-                 COALESCE((SELECT MAX(completed_at) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND status IN ('completed', 'failed')), 0), \
+                 COALESCE((SELECT MAX(completed_at) FROM agent_tasks WHERE profile_id = ?1 AND agent_id = ?2 AND COALESCE(task_type, '') != 'idempotency_fence' AND status IN ('completed', 'failed')), 0), \
                  COALESCE((SELECT MAX(updated_at) FROM agent_chat_sessions WHERE profile_id = ?1 AND agent_id = ?2 AND message_count > 0), 0) \
                ), 0), \
                updated_at = unixepoch() \
@@ -662,7 +692,7 @@ pub async fn list_agent_notifications(
     let sql = format!(
         "SELECT id, agent_id, title, status, task_type, input, output, is_read, error, created_at, updated_at \
          FROM agent_tasks \
-         WHERE profile_id = ?1 {} \
+         WHERE profile_id = ?1 AND COALESCE(task_type, '') != 'idempotency_fence' {} \
          ORDER BY CASE WHEN status = 'awaiting_approval' THEN 0 ELSE 1 END, created_at DESC \
          LIMIT ?2",
         status_clause
@@ -778,7 +808,7 @@ pub async fn list_agent_notifications(
             "SELECT \
                COALESCE(SUM(CASE WHEN status = 'awaiting_approval' THEN 1 ELSE 0 END), 0), \
                COALESCE(SUM(CASE WHEN status = 'awaiting_approval' OR (is_read = 0 AND status IN ('completed', 'failed')) THEN 1 ELSE 0 END), 0) \
-             FROM agent_tasks WHERE profile_id = ?1",
+             FROM agent_tasks WHERE profile_id = ?1 AND COALESCE(task_type, '') != 'idempotency_fence'",
             crate::turso_params![profile_id.clone()],
         )
         .await
@@ -948,50 +978,16 @@ pub async fn resolve_agent_approval(
             let input_raw: String = r.get::<Option<String>>(3).unwrap_or(None).unwrap_or_else(|| "{}".into());
 
             if task_type.as_deref() == Some("bot_approval") {
-                if !approve {
-                    let err_msg = reason.unwrap_or_else(|| "Rejected by human".into());
-                    conn.execute(
-                        "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
-                         WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
-                        crate::turso_params![err_msg, approval_id.clone(), profile_id],
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
-                    return Ok(serde_json::json!({ "status": "rejected", "approval_id": approval_id }));
-                }
-
-                let parsed: serde_json::Value = serde_json::from_str(&input_raw).unwrap_or_else(|_| serde_json::json!({}));
-                let tool_name = parsed.get("tool").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_string();
-                let tool_args = parsed.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
-                if tool_name.is_empty() {
-                    return Err("Bot approval payload missing tool name".into());
-                }
-                let ctx = crate::commands::agents::tools::ToolCtx {
-                    user_db: &conn,
-                    profile_id: profile_id.clone(),
-                    agent_user_id: bot_or_agent_id,
-                    agent_name: "Bot".into(),
-                    media_attachment_id: None,
-                    media_attachment_url: None,
-                };
-                return match crate::commands::agents::tools::execute(&tool_name, tool_args, &ctx).await {
-                    Ok(val) => {
-                        let _ = conn.execute(
-                            "UPDATE agent_tasks SET status = 'completed', output = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
-                             WHERE id = ?2 AND profile_id = ?3",
-                            crate::turso_params![val.to_string(), approval_id.clone(), profile_id],
-                        ).await;
-                        Ok(serde_json::json!({ "status": "approved", "approval_id": approval_id, "result": val }))
-                    }
-                    Err(e) => {
-                        let _ = conn.execute(
-                            "UPDATE agent_tasks SET status = 'failed', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
-                             WHERE id = ?2 AND profile_id = ?3",
-                            crate::turso_params![e.clone(), approval_id, profile_id],
-                        ).await;
-                        Err(e)
-                    }
-                };
+                return resolve_bot_approval_internal(
+                    &conn,
+                    &profile_id,
+                    &approval_id,
+                    &bot_or_agent_id,
+                    &input_raw,
+                    approve,
+                    reason,
+                )
+                .await;
             }
 
             let is_automation_approval = matches!(
@@ -1050,6 +1046,270 @@ pub async fn resolve_agent_approval(
     }
 
     Ok(serde_json::json!({ "status": new_status }))
+}
+
+async fn post_bot_approval_followup(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    session_id: &str,
+    bot_id: &str,
+    bot_name: &str,
+    approval_id: &str,
+    status_label: &str,
+    content: &str,
+) {
+    let sid = session_id.trim();
+    if sid.is_empty() {
+        return;
+    }
+    let msg_id = format!("msg_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+    let meta = serde_json::json!({
+        "kind": "bot_approval_followup",
+        "approval_id": approval_id,
+        "status": status_label,
+    })
+    .to_string();
+    let preview: String = if content.chars().count() > 120 {
+        format!("{}...", content.chars().take(117).collect::<String>())
+    } else {
+        content.to_string()
+    };
+    let ins = conn
+        .execute(
+            "INSERT INTO agent_chat_messages \
+             (id, session_id, role, content, sender_agent_id, sender_name, metadata_json, created_at) \
+             VALUES (?1, ?2, 'assistant', ?3, ?4, ?5, ?6, unixepoch())",
+            crate::turso_params![
+                msg_id,
+                sid.to_string(),
+                content.to_string(),
+                bot_id.to_string(),
+                bot_name.to_string(),
+                meta
+            ],
+        )
+        .await;
+    if ins.is_ok() {
+        let _ = conn
+            .execute(
+                "UPDATE agent_chat_sessions SET \
+                 message_count = message_count + 1, last_message_preview = ?1, updated_at = unixepoch() \
+                 WHERE id = ?2 AND (profile_id = ?3 OR profile_id = '' OR profile_id IS NULL)",
+                crate::turso_params![preview, sid.to_string(), profile_id.to_string()],
+            )
+            .await;
+    }
+}
+
+pub(crate) async fn resolve_bot_approval_internal(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    bot_id: &str,
+    input_raw: &str,
+    approve: bool,
+    reason: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(input_raw).unwrap_or_else(|_| serde_json::json!({}));
+    let tool_name = parsed
+        .get("tool")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let origin_session_id = parsed
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let bot_session_id = parsed
+        .get("bot_session_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+
+    let mut bot_name = parsed
+        .get("bot_name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Bot")
+        .to_string();
+    if let Ok(mut b_rows) = conn
+        .query(
+            "SELECT name FROM agents WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+            crate::turso_params![bot_id.to_string(), profile_id.to_string()],
+        )
+        .await
+    {
+        if let Ok(Some(br)) = b_rows.next().await {
+            if let Ok(n) = br.get::<String>(0) {
+                if !n.trim().is_empty() {
+                    bot_name = n;
+                }
+            }
+        }
+    }
+
+    if !approve {
+        let err_msg = reason.unwrap_or_else(|| "Rejected by human".into());
+        conn.execute(
+            "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+             WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
+            crate::turso_params![err_msg.clone(), approval_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let msg_text = format!(
+            "Rejected: `{}` was declined ({}).",
+            if tool_name.is_empty() { "action" } else { &tool_name },
+            err_msg
+        );
+        if let Some(ref osid) = origin_session_id {
+            post_bot_approval_followup(
+                conn,
+                profile_id,
+                osid,
+                bot_id,
+                &bot_name,
+                approval_id,
+                "rejected",
+                &msg_text,
+            )
+            .await;
+        }
+        if let Some(ref bsid) = bot_session_id {
+            if origin_session_id.as_deref() != Some(bsid.as_str()) {
+                post_bot_approval_followup(
+                    conn,
+                    profile_id,
+                    bsid,
+                    bot_id,
+                    &bot_name,
+                    approval_id,
+                    "rejected",
+                    &msg_text,
+                )
+                .await;
+            }
+        }
+        return Ok(serde_json::json!({ "status": "rejected", "approval_id": approval_id }));
+    }
+
+    let tool_args = parsed
+        .get("args")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    if tool_name.is_empty() {
+        return Err("Bot approval payload missing tool name".into());
+    }
+    let ctx = crate::commands::agents::tools::ToolCtx {
+        user_db: conn,
+        profile_id: profile_id.to_string(),
+        agent_user_id: bot_id.to_string(),
+        agent_name: bot_name.clone(),
+        media_attachment_id: None,
+        media_attachment_url: None,
+    };
+
+    match crate::commands::agents::tools::execute(&tool_name, tool_args, &ctx).await {
+        Ok(val) => {
+            let _ = conn
+                .execute(
+                    "UPDATE agent_tasks SET status = 'completed', output = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![val.to_string(), approval_id.to_string(), profile_id.to_string()],
+                )
+                .await;
+
+            // Close parent bot_delegation task if no other awaiting_approval children remain
+            let _ = conn
+                .execute(
+                    "UPDATE agent_tasks \
+                     SET status = 'completed', completed_at = COALESCE(completed_at, unixepoch()), updated_at = unixepoch() \
+                     WHERE id = (SELECT parent_task_id FROM agent_tasks WHERE id = ?1 AND profile_id = ?2) \
+                       AND profile_id = ?2 AND task_type = 'bot_delegation' AND status = 'awaiting_approval' \
+                       AND NOT EXISTS ( \
+                         SELECT 1 FROM agent_tasks c \
+                         WHERE c.parent_task_id = agent_tasks.id AND c.profile_id = ?2 AND c.status = 'awaiting_approval' \
+                       )",
+                    crate::turso_params![approval_id.to_string(), profile_id.to_string()],
+                )
+                .await;
+
+            let summary_hint = val
+                .get("message")
+                .or_else(|| val.get("status"))
+                .and_then(serde_json::Value::as_str)
+                .map(|s| format!(" — {s}"))
+                .unwrap_or_default();
+            let msg_text = format!("Approved: `{tool_name}` completed{summary_hint}.");
+
+            if let Some(ref osid) = origin_session_id {
+                post_bot_approval_followup(
+                    conn,
+                    profile_id,
+                    osid,
+                    bot_id,
+                    &bot_name,
+                    approval_id,
+                    "approved",
+                    &msg_text,
+                )
+                .await;
+            }
+            if let Some(ref bsid) = bot_session_id {
+                if origin_session_id.as_deref() != Some(bsid.as_str()) {
+                    post_bot_approval_followup(
+                        conn,
+                        profile_id,
+                        bsid,
+                        bot_id,
+                        &bot_name,
+                        approval_id,
+                        "approved",
+                        &msg_text,
+                    )
+                    .await;
+                }
+            }
+
+            Ok(serde_json::json!({
+                "status": "approved",
+                "approval_id": approval_id,
+                "result": val
+            }))
+        }
+        Err(e) => {
+            let _ = conn
+                .execute(
+                    "UPDATE agent_tasks SET status = 'failed', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![e.clone(), approval_id.to_string(), profile_id.to_string()],
+                )
+                .await;
+
+            let msg_text = format!("Approval failed for `{tool_name}`: {e}");
+            if let Some(ref osid) = origin_session_id {
+                post_bot_approval_followup(
+                    conn,
+                    profile_id,
+                    osid,
+                    bot_id,
+                    &bot_name,
+                    approval_id,
+                    "failed",
+                    &msg_text,
+                )
+                .await;
+            }
+            Err(e)
+        }
+    }
 }
 
 async fn reject_single_non_crm_approval(

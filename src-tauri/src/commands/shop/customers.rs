@@ -163,6 +163,7 @@ pub struct CreateCustomerData {
     pub state: Option<String>,
     pub pincode: Option<String>,
     pub credit_limit: Option<f64>,
+    pub credit_used: Option<f64>,
     pub wallet_balance: Option<f64>,
     pub notes: Option<String>,
     pub tags: Option<String>,
@@ -193,6 +194,7 @@ pub struct UpdateCustomerData {
     pub state: Option<String>,
     pub pincode: Option<String>,
     pub credit_limit: Option<f64>,
+    pub credit_used: Option<f64>,
     pub wallet_balance: Option<f64>,
     pub notes: Option<String>,
     pub tags: Option<String>,
@@ -312,6 +314,7 @@ pub async fn shop_create_customer(
     let accepts_sms_marketing = data.accepts_sms_marketing.unwrap_or(0);
     let accepts_whatsapp_marketing = data.accepts_whatsapp_marketing.unwrap_or(0);
     let gst_supply_type = data.gst_supply_type.unwrap_or_else(|| "regular".to_string());
+    let credit_used = data.credit_used.unwrap_or(0.0).max(0.0);
     let wallet_balance = data.wallet_balance.unwrap_or(0.0);
 
     let price_list_id = data.price_list_id.filter(|s| !s.trim().is_empty() && s != "none");
@@ -320,10 +323,10 @@ pub async fn shop_create_customer(
     conn.execute(
         "INSERT INTO shop_customers \
          (id, profile_id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, pincode, \
-          credit_limit, wallet_balance, notes, tags, collect_taxes, \
+          credit_limit, credit_used, wallet_balance, notes, tags, collect_taxes, \
           accepts_email_marketing, accepts_sms_marketing, accepts_whatsapp_marketing, \
           date_of_birth, anniversary, addresses, gst_supply_type, media_id, image_url, price_list_id, is_active) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         crate::turso_params![
             customer_id.clone(),
             profile_id.clone(),
@@ -339,6 +342,7 @@ pub async fn shop_create_customer(
             data.state.clone().unwrap_or_default(),
             data.pincode.clone().unwrap_or_default(),
             data.credit_limit.unwrap_or(0.0),
+            credit_used,
             wallet_balance,
             data.notes.clone().unwrap_or_default(),
             tags.clone(),
@@ -373,7 +377,7 @@ pub async fn shop_create_customer(
         pincode: data.pincode,
         price_list_id,
         credit_limit: data.credit_limit.unwrap_or(0.0),
-        credit_used: 0.0,
+        credit_used,
         wallet_balance,
         loyalty_pts: 0.0,
         loyalty_pts_expiring_at: None,
@@ -399,74 +403,101 @@ pub async fn shop_create_customer(
     })
 }
 
+/// SQL SELECT column list for mapping `shop_customers` (aliased as `sc`) + `inv_due` LEFT JOIN
+/// to [`Customer`], combining manual opening `credit_used` with live unpaid invoice dues.
+const CUSTOMER_SELECT_COLS: &str = "\
+    sc.id, sc.contact_id, sc.name, sc.phone, sc.email, sc.gstin, sc.pan, sc.dl_no, \
+    sc.billing_addr, sc.city, sc.state, \
+    COALESCE(sc.credit_limit, 0.0), \
+    COALESCE(sc.credit_used, 0.0) + COALESCE(inv_due.due_total, 0.0), \
+    COALESCE(sc.wallet_balance, 0.0), COALESCE(sc.loyalty_pts, 0.0), sc.loyalty_pts_expiring_at, \
+    COALESCE(sc.total_orders, 0), COALESCE(sc.total_spent, 0.0), \
+    COALESCE(sc.is_active, 1), COALESCE(sc.created_at, 0), \
+    sc.notes, COALESCE(sc.tags, '[]'), \
+    COALESCE(sc.collect_taxes, 1), \
+    COALESCE(sc.accepts_email_marketing, 0), COALESCE(sc.accepts_sms_marketing, 0), COALESCE(sc.accepts_whatsapp_marketing, 0), \
+    sc.date_of_birth, sc.anniversary, \
+    COALESCE(sc.addresses, '[]'), COALESCE(sc.gst_supply_type, 'regular'), \
+    sc.media_id, sc.image_url, sc.pincode, sc.price_list_id";
+
+/// Single-pass LEFT JOIN computing outstanding invoice dues per customer for a profile.
+const CUSTOMER_DUES_JOIN_SQL: &str = "\
+    LEFT JOIN ( \
+        SELECT d.customer_id, COALESCE(SUM(d.amount_due), 0.0) AS due_total \
+        FROM shop_documents d \
+        WHERE d.profile_id = ? \
+          AND d.doc_type = 'invoice' \
+          AND d.status NOT IN ('draft', 'cancelled', 'void', 'refunded') \
+          AND d.amount_due > 0.005 \
+        GROUP BY d.customer_id \
+    ) inv_due ON inv_due.customer_id = sc.id";
+
+fn row_to_customer(row: &crate::db::turso::TursoRow) -> Customer {
+    Customer {
+        id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
+        contact_id: row.get::<Option<String>>(1).ok().flatten(),
+        name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
+        phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
+        email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
+        gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
+        pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
+        dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
+        billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
+        city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
+        state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
+        pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
+        price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
+        credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
+        credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
+        wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
+        loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
+        loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
+        total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
+        total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
+        is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
+        created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
+        notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
+        tags: row.get::<Option<String>>(21).ok().flatten(),
+        collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
+        accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
+        accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
+        accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
+        date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
+        anniversary: row.get::<Option<String>>(27).ok().flatten(),
+        addresses: row.get::<Option<String>>(28).ok().flatten(),
+        gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
+        media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
+        image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
+    }
+}
+
+async fn fetch_active_customers(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> Result<Vec<Customer>, String> {
+    let sql = format!(
+        "SELECT {} FROM shop_customers sc {} WHERE sc.profile_id = ? AND sc.is_active = 1 ORDER BY sc.name ASC",
+        CUSTOMER_SELECT_COLS, CUSTOMER_DUES_JOIN_SQL
+    );
+    let mut rows = conn
+        .query(&sql, crate::turso_params![profile_id.to_string(), profile_id.to_string()])
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        out.push(row_to_customer(&row));
+    }
+    Ok(out)
+}
+
 /// List all active customers.
 #[tauri::command]
 pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<Customer>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-
-    let mut rows = conn
-        .query(
-            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
-                COALESCE(credit_limit, 0.0), COALESCE(credit_used, 0.0), \
-                COALESCE(wallet_balance, 0.0), COALESCE(loyalty_pts, 0.0), loyalty_pts_expiring_at, \
-                COALESCE(total_orders, 0), COALESCE(total_spent, 0.0), \
-                COALESCE(is_active, 1), COALESCE(created_at, 0), \
-                notes, COALESCE(tags, '[]'), \
-                COALESCE(collect_taxes, 1), \
-                COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), COALESCE(accepts_whatsapp_marketing, 0), \
-                date_of_birth, anniversary, \
-                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular'), \
-                media_id, image_url, pincode, price_list_id \
-         FROM shop_customers \
-         WHERE profile_id = ? AND is_active = 1 \
-         ORDER BY name ASC",
-            crate::turso_params![profile_id],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let mut out = Vec::new();
-    while let Ok(Some(row)) = rows.next().await {
-        out.push(Customer {
-            id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
-            contact_id: row.get::<Option<String>>(1).ok().flatten(),
-            name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
-            phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
-            email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
-            gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
-            pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
-            dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
-            billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
-            city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
-            state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
-            pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
-            price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
-            credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
-            credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
-            wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-            loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-            loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
-            total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
-            total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
-            is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
-            created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
-            notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
-            tags: row.get::<Option<String>>(21).ok().flatten(),
-            collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
-            accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
-            accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
-            accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
-            date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
-            anniversary: row.get::<Option<String>>(27).ok().flatten(),
-            addresses: row.get::<Option<String>>(28).ok().flatten(),
-            gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
-            media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
-            image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
-        });
-    }
-    Ok(out)
+    fetch_active_customers(&conn, &profile_id).await
 }
 
 /// Quick search customers by name or phone for billing picker.
@@ -480,66 +511,24 @@ pub async fn shop_search_customers(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let pattern = format!("%{}%", query.to_lowercase());
+    let sql = format!(
+        "SELECT {} FROM shop_customers sc {} \
+         WHERE sc.profile_id = ? AND sc.is_active = 1 \
+            AND (LOWER(sc.name) LIKE ? OR sc.phone LIKE ? OR sc.gstin LIKE ? OR sc.dl_no LIKE ? OR sc.pincode LIKE ?) \
+         ORDER BY sc.name ASC LIMIT 50",
+        CUSTOMER_SELECT_COLS, CUSTOMER_DUES_JOIN_SQL
+    );
     let mut rows = conn
         .query(
-            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
-                COALESCE(credit_limit, 0.0), COALESCE(credit_used, 0.0), \
-                COALESCE(wallet_balance, 0.0), COALESCE(loyalty_pts, 0.0), loyalty_pts_expiring_at, \
-                COALESCE(total_orders, 0), COALESCE(total_spent, 0.0), \
-                COALESCE(is_active, 1), COALESCE(created_at, 0), \
-                notes, COALESCE(tags, '[]'), \
-                COALESCE(collect_taxes, 1), \
-                COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), COALESCE(accepts_whatsapp_marketing, 0), \
-                date_of_birth, anniversary, \
-                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular'), \
-                media_id, image_url, pincode, price_list_id \
-         FROM shop_customers \
-         WHERE profile_id = ? AND is_active = 1 \
-            AND (LOWER(name) LIKE ? OR phone LIKE ? OR gstin LIKE ? OR dl_no LIKE ? OR pincode LIKE ?) \
-         ORDER BY name ASC LIMIT 10",
-            crate::turso_params![profile_id, pattern.clone(), pattern.clone(), pattern.clone(), pattern.clone(), pattern],
+            &sql,
+            crate::turso_params![profile_id.clone(), profile_id, pattern.clone(), pattern.clone(), pattern.clone(), pattern.clone(), pattern],
         )
         .await
         .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
-        out.push(Customer {
-            id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
-            contact_id: row.get::<Option<String>>(1).ok().flatten(),
-            name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
-            phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
-            email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
-            gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
-            pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
-            dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
-            billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
-            city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
-            state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
-            pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
-            price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
-            credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
-            credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
-            wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-            loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-            loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
-            total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
-            total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
-            is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
-            created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
-            notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
-            tags: row.get::<Option<String>>(21).ok().flatten(),
-            collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
-            accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
-            accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
-            accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
-            date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
-            anniversary: row.get::<Option<String>>(27).ok().flatten(),
-            addresses: row.get::<Option<String>>(28).ok().flatten(),
-            gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
-            media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
-            image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
-        });
+        out.push(row_to_customer(&row));
     }
     Ok(out)
 }
@@ -554,62 +543,17 @@ pub async fn shop_get_customer_detail(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let sql = format!(
+        "SELECT {} FROM shop_customers sc {} WHERE sc.id = ? AND sc.profile_id = ? LIMIT 1",
+        CUSTOMER_SELECT_COLS, CUSTOMER_DUES_JOIN_SQL
+    );
     let mut rows = conn
-        .query(
-            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
-                COALESCE(credit_limit, 0.0), COALESCE(credit_used, 0.0), \
-                COALESCE(wallet_balance, 0.0), COALESCE(loyalty_pts, 0.0), loyalty_pts_expiring_at, \
-                COALESCE(total_orders, 0), COALESCE(total_spent, 0.0), \
-                COALESCE(is_active, 1), COALESCE(created_at, 0), \
-                notes, COALESCE(tags, '[]'), \
-                COALESCE(collect_taxes, 1), \
-                COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), COALESCE(accepts_whatsapp_marketing, 0), \
-                date_of_birth, anniversary, \
-                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular'), \
-                media_id, image_url, pincode, price_list_id \
-         FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
-            crate::turso_params![customer_id.clone(), profile_id.clone()],
-        )
+        .query(&sql, crate::turso_params![profile_id.clone(), customer_id.clone(), profile_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
 
     let customer = if let Ok(Some(row)) = rows.next().await {
-        Customer {
-            id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
-            contact_id: row.get::<Option<String>>(1).ok().flatten(),
-            name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
-            phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
-            email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
-            gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
-            pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
-            dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
-            billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
-            city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
-            state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
-            pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
-            price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
-            credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
-            credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
-            wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-            loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-            loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
-            total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
-            total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
-            is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
-            created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
-            notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
-            tags: row.get::<Option<String>>(21).ok().flatten(),
-            collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
-            accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
-            accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
-            accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
-            date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
-            anniversary: row.get::<Option<String>>(27).ok().flatten(),
-            addresses: row.get::<Option<String>>(28).ok().flatten(),
-            gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
-            media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
-            image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
-        }
+        row_to_customer(&row)
     } else {
         return Err("Customer not found".into());
     };
@@ -658,7 +602,7 @@ pub async fn shop_update_customer(
     conn.execute(
         "UPDATE shop_customers \
          SET name = ?, phone = ?, email = ?, gstin = ?, pan = ?, dl_no = ?, billing_addr = ?, city = ?, state = ?, pincode = ?, \
-             credit_limit = ?, wallet_balance = COALESCE(?, wallet_balance), notes = COALESCE(?, notes), \
+             credit_limit = ?, credit_used = COALESCE(?, credit_used), wallet_balance = COALESCE(?, wallet_balance), notes = COALESCE(?, notes), \
              tags = COALESCE(?, tags), collect_taxes = COALESCE(?, collect_taxes), \
              accepts_email_marketing = COALESCE(?, accepts_email_marketing), \
              accepts_sms_marketing = COALESCE(?, accepts_sms_marketing), \
@@ -684,6 +628,7 @@ pub async fn shop_update_customer(
             data.state.unwrap_or_default(),
             data.pincode.unwrap_or_default(),
             data.credit_limit.unwrap_or(0.0),
+            data.credit_used.map(|v| v.max(0.0)),
             data.wallet_balance,
             data.notes,
             data.tags,
@@ -796,6 +741,7 @@ pub struct CustomerBillingContext {
     pub pincode: Option<String>,
     pub credit_limit: f64,
     pub credit_used: f64,
+    pub opening_prior_dues: f64,
     pub wallet_balance: f64,
     pub collect_taxes: i64,
     pub accepts_email_marketing: i64,
@@ -844,7 +790,7 @@ pub async fn shop_get_customer_billing_context(
                     total_spent, total_orders, COALESCE(gst_supply_type, 'regular'), \
                     gstin, pan, dl_no, billing_addr, city, state, \
                     COALESCE(accepts_whatsapp_marketing, 0), date_of_birth, anniversary, \
-                    media_id, image_url, pincode, price_list_id, id \
+                    media_id, image_url, pincode, price_list_id, id, COALESCE(credit_used, 0.0) \
              FROM shop_customers \
              WHERE profile_id = ?1 \
                AND (id = ?2 OR phone = ?2 OR email = ?2 OR phone = ?3 OR phone = ?4 OR phone = ?5 OR phone LIKE ?6) \
@@ -890,6 +836,7 @@ pub async fn shop_get_customer_billing_context(
         pincode,
         price_list_id,
         resolved_customer_id,
+        opening_prior_dues,
     ) = if let Ok(Some(row)) = cust_rows.next().await {
         (
             row.get::<String>(0).unwrap_or_default(),
@@ -920,6 +867,7 @@ pub async fn shop_get_customer_billing_context(
             row.get::<String>(25).ok().filter(|s| !s.is_empty()),
             row.get::<String>(26).ok().filter(|s| !s.is_empty()),
             row.get::<String>(27).unwrap_or_else(|_| raw_input.clone()),
+            row.get::<f64>(28).unwrap_or(0.0).max(0.0),
         )
     } else {
         return Err("Customer not found".into());
@@ -931,7 +879,7 @@ pub async fn shop_get_customer_billing_context(
             "SELECT id, doc_number, grand_total, amount_paid, amount_due, doc_date \
              FROM shop_documents \
              WHERE customer_id = ? AND profile_id = ? AND doc_type = 'invoice' \
-               AND status IN ('pending', 'partial', 'sent', 'overdue') AND amount_due > 0.005 \
+               AND status NOT IN ('draft', 'cancelled', 'void', 'refunded') AND amount_due > 0.005 \
              ORDER BY doc_date ASC",
             crate::turso_params![resolved_customer_id.clone(), profile_id.clone()],
         )
@@ -957,7 +905,7 @@ pub async fn shop_get_customer_billing_context(
         });
     }
 
-    let credit_used = total_due;
+    let credit_used = opening_prior_dues + total_due;
     let available_credit = (credit_limit - credit_used).max(0.0);
     let is_over_limit = credit_limit > 0.0 && credit_used > credit_limit;
 
@@ -975,6 +923,7 @@ pub async fn shop_get_customer_billing_context(
         pincode,
         credit_limit,
         credit_used,
+        opening_prior_dues,
         wallet_balance,
         collect_taxes,
         accepts_email_marketing,
@@ -1485,62 +1434,17 @@ pub async fn shop_adjust_customer_loyalty(
     .map_err(|e| e.to_string())?;
 
     // 4. Return updated customer
+    let sql = format!(
+        "SELECT {} FROM shop_customers sc {} WHERE sc.id = ? AND sc.profile_id = ? LIMIT 1",
+        CUSTOMER_SELECT_COLS, CUSTOMER_DUES_JOIN_SQL
+    );
     let mut c_rows = conn
-        .query(
-            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
-                COALESCE(credit_limit, 0.0), COALESCE(credit_used, 0.0), \
-                COALESCE(wallet_balance, 0.0), COALESCE(loyalty_pts, 0.0), loyalty_pts_expiring_at, \
-                COALESCE(total_orders, 0), COALESCE(total_spent, 0.0), \
-                COALESCE(is_active, 1), COALESCE(created_at, 0), \
-                notes, COALESCE(tags, '[]'), \
-                COALESCE(collect_taxes, 1), \
-                COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), COALESCE(accepts_whatsapp_marketing, 0), \
-                date_of_birth, anniversary, \
-                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular'), \
-                media_id, image_url, pincode, price_list_id \
-         FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
-            crate::turso_params![data.customer_id.clone(), profile_id.clone()],
-        )
+        .query(&sql, crate::turso_params![profile_id.clone(), data.customer_id.clone(), profile_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = c_rows.next().await {
-        Ok(Customer {
-            id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
-            contact_id: row.get::<Option<String>>(1).ok().flatten(),
-            name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
-            phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
-            email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
-            gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
-            pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
-            dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
-            billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
-            city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
-            state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
-            pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
-            price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
-            credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
-            credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
-            wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-            loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-            loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
-            total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
-            total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
-            is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
-            created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
-            notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
-            tags: row.get::<Option<String>>(21).ok().flatten(),
-            collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
-            accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
-            accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
-            accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
-            date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
-            anniversary: row.get::<Option<String>>(27).ok().flatten(),
-            addresses: row.get::<Option<String>>(28).ok().flatten(),
-            gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
-            media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
-            image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
-        })
+        Ok(row_to_customer(&row))
     } else {
         Err("Customer not found".into())
     }
@@ -1832,24 +1736,18 @@ pub async fn shop_get_campaign_audience(
     let min_pts = filter.min_loyalty_pts.unwrap_or(0.0);
     let min_spent = filter.min_spent.unwrap_or(0.0);
 
-    let mut sql = "SELECT DISTINCT sc.id, sc.contact_id, sc.name, sc.phone, sc.email, sc.gstin, sc.pan, sc.dl_no, \
-                   sc.billing_addr, sc.city, sc.state, \
-                   COALESCE(sc.credit_limit, 0.0), COALESCE(sc.credit_used, 0.0), \
-                   COALESCE(sc.wallet_balance, 0.0), COALESCE(sc.loyalty_pts, 0.0), sc.loyalty_pts_expiring_at, \
-                   COALESCE(sc.total_orders, 0), COALESCE(sc.total_spent, 0.0), \
-                   COALESCE(sc.is_active, 1), COALESCE(sc.created_at, 0), \
-                   sc.notes, COALESCE(sc.tags, '[]'), \
-                   COALESCE(sc.collect_taxes, 1), \
-                   COALESCE(sc.accepts_email_marketing, 0), COALESCE(sc.accepts_sms_marketing, 0), COALESCE(sc.accepts_whatsapp_marketing, 0), \
-                   sc.date_of_birth, sc.anniversary, \
-                   COALESCE(sc.addresses, '[]'), COALESCE(sc.gst_supply_type, 'regular'), \
-                   sc.media_id, sc.image_url, sc.pincode, sc.price_list_id \
+    let mut sql = format!(
+        "SELECT DISTINCT {} \
             FROM shop_customers sc \
+            {} \
             LEFT JOIN crm_contact_groups ccg ON ccg.contact_id = sc.contact_id \
             WHERE sc.profile_id = ? AND sc.is_active = 1 \
-              AND sc.loyalty_pts >= ? AND sc.total_spent >= ?".to_string();
+              AND sc.loyalty_pts >= ? AND sc.total_spent >= ?",
+        CUSTOMER_SELECT_COLS, CUSTOMER_DUES_JOIN_SQL
+    );
 
     let mut params = vec![
+        crate::db::turso::TursoParam::from(profile_id.clone()),
         crate::db::turso::TursoParam::from(profile_id),
         crate::db::turso::TursoParam::from(min_pts),
         crate::db::turso::TursoParam::from(min_spent),
@@ -1890,42 +1788,94 @@ pub async fn shop_get_campaign_audience(
     let mut rows = conn.query(&sql, params).await.map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
-        out.push(Customer {
-            id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
-            contact_id: row.get::<Option<String>>(1).ok().flatten(),
-            name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
-            phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
-            email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
-            gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
-            pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
-            dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
-            billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
-            city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
-            state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
-            pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
-            price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
-            credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
-            credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
-            wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-            loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-            loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
-            total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
-            total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
-            is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
-            created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
-            notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
-            tags: row.get::<Option<String>>(21).ok().flatten(),
-            collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
-            accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
-            accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
-            accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
-            date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
-            anniversary: row.get::<Option<String>>(27).ok().flatten(),
-            addresses: row.get::<Option<String>>(28).ok().flatten(),
-            gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
-            media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
-            image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
-        });
+        out.push(row_to_customer(&row));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::provision::provision_core_schema_on_conn;
+    use crate::db::user::UserDb;
+
+    #[tokio::test]
+    async fn test_fetch_active_customers_includes_unpaid_invoice_dues() {
+        let srv = start_sqlite_pipeline_server();
+        let url = format!("http://127.0.0.1:{}", srv.port);
+        let user_db = UserDb::connect(&url, "test").await.unwrap();
+        let conn = user_db.conn().unwrap();
+
+        provision_core_schema_on_conn(&conn).await.unwrap();
+        crate::db::schema::provision_all(&conn).await.unwrap();
+
+        let profile_id = "p_cust_dues";
+
+        // Customer with manual opening dues (250.0) and credit limit (5000.0)
+        conn.execute(
+            "INSERT INTO shop_customers (id, profile_id, name, credit_limit, credit_used, is_active) \
+             VALUES ('cust_1', ?, 'Megha Enterprises', 5000.0, 250.0, 1)",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .unwrap();
+
+        // Another customer in same profile with no manual dues and only unpaid invoices
+        conn.execute(
+            "INSERT INTO shop_customers (id, profile_id, name, credit_limit, credit_used, is_active) \
+             VALUES ('cust_2', ?, 'Rao Traders', 10000.0, 0.0, 1)",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .unwrap();
+
+        // Confirmed unpaid invoice (+1200.0)
+        conn.execute(
+            "INSERT INTO shop_documents (id, profile_id, doc_type, doc_number, customer_id, status, grand_total, amount_paid, amount_due) \
+             VALUES ('doc_1', ?, 'invoice', 'INV-001', 'cust_1', 'confirmed', 1200.0, 0.0, 1200.0)",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .unwrap();
+
+        // Partial invoice (+450.5)
+        conn.execute(
+            "INSERT INTO shop_documents (id, profile_id, doc_type, doc_number, customer_id, status, grand_total, amount_paid, amount_due) \
+             VALUES ('doc_2', ?, 'invoice', 'INV-002', 'cust_1', 'partial', 1000.0, 549.5, 450.5)",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .unwrap();
+
+        // Draft / cancelled / paid / non-invoice docs should NOT count toward credit_used
+        conn.execute(
+            "INSERT INTO shop_documents (id, profile_id, doc_type, doc_number, customer_id, status, grand_total, amount_paid, amount_due) \
+             VALUES ('doc_draft', ?, 'invoice', 'INV-003', 'cust_1', 'draft', 999.0, 0.0, 999.0), \
+                    ('doc_cancel', ?, 'invoice', 'INV-004', 'cust_1', 'cancelled', 888.0, 0.0, 888.0), \
+                    ('doc_paid', ?, 'invoice', 'INV-005', 'cust_1', 'paid', 500.0, 500.0, 0.0), \
+                    ('doc_est', ?, 'estimate', 'EST-001', 'cust_1', 'confirmed', 700.0, 0.0, 700.0)",
+            crate::turso_params![profile_id, profile_id, profile_id, profile_id],
+        )
+        .await
+        .unwrap();
+
+        // Unpaid invoice for cust_2
+        conn.execute(
+            "INSERT INTO shop_documents (id, profile_id, doc_type, doc_number, customer_id, status, grand_total, amount_paid, amount_due) \
+             VALUES ('doc_c2', ?, 'invoice', 'INV-006', 'cust_2', 'confirmed', 3500.0, 1000.0, 2500.0)",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .unwrap();
+
+        let customers = fetch_active_customers(&conn, profile_id).await.unwrap();
+        assert_eq!(customers.len(), 2);
+
+        let c1 = customers.iter().find(|c| c.id == "cust_1").unwrap();
+        assert!((c1.credit_used - 1900.5).abs() < 0.001, "expected 1900.5, got {}", c1.credit_used);
+
+        let c2 = customers.iter().find(|c| c.id == "cust_2").unwrap();
+        assert!((c2.credit_used - 2500.0).abs() < 0.001, "expected 2500.0, got {}", c2.credit_used);
+    }
 }

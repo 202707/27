@@ -29,7 +29,7 @@
 //   workspace mode: businesskit-{org_slug}
 //
 // GitHub releases API:
-//   GET https://api.github.com/repos/businesskitai/businesskit-frontend/releases/latest
+//   GET https://api.github.com/repos/businesskitai/frontend/releases/latest
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -117,6 +117,7 @@ pub struct CloudflareClient {
     pub account_id: String,
     api_token: String,
     client: reqwest::Client,
+    base_url_override: Option<String>,
 }
 
 impl CloudflareClient {
@@ -128,10 +129,27 @@ impl CloudflareClient {
                 .user_agent("BusinessKit-Desktop/1.0")
                 .build()
                 .expect("Failed to build HTTP client"),
+            base_url_override: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_base_url_for_test(account_id: String, api_token: String, base_url: String) -> Self {
+        Self {
+            account_id,
+            api_token,
+            client: reqwest::Client::builder()
+                .user_agent("BusinessKit-Desktop/1.0")
+                .build()
+                .expect("Failed to build HTTP client"),
+            base_url_override: Some(base_url.trim_end_matches('/').to_string()),
         }
     }
 
     fn base_url(&self) -> String {
+        if let Some(ref b) = self.base_url_override {
+            return b.clone();
+        }
         format!(
             "https://api.cloudflare.com/client/v4/accounts/{}",
             self.account_id
@@ -480,6 +498,30 @@ impl CloudflareClient {
         Ok(())
     }
 
+    /// Exact legacy LLM provider secret names that BusinessKit itself previously pushed
+    /// (cleanup deletes ONLY these exact names so user secrets like GOOGLE_API_KEY survive).
+    pub const LEGACY_LLM_WORKER_SECRET_NAMES: &'static [&'static str] = &[
+        "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+    ];
+
+    /// Broad blocklist used ONLY to refuse pushing new LLM secrets via `put_worker_secret`.
+    pub fn is_llm_worker_secret_name(secret_name: &str) -> bool {
+        let upper = secret_name.trim().to_ascii_uppercase();
+        Self::LEGACY_LLM_WORKER_SECRET_NAMES.contains(&upper.as_str())
+            || upper == "GOOGLE_API_KEY"
+            || upper == "GROQ_API_KEY"
+            || upper.starts_with("OPENROUTER_")
+            || upper.starts_with("GEMINI_")
+            || upper.starts_with("ANTHROPIC_")
+            || upper.starts_with("CLAUDE_")
+            || upper.starts_with("OPENAI_")
+            || upper.starts_with("GROQ_")
+            || upper.starts_with("GOOGLE_AI_")
+    }
+
     /// Upload an encrypted secret to a Cloudflare Worker via the CF Secrets API.
     pub async fn put_worker_secret(
         &self,
@@ -487,6 +529,13 @@ impl CloudflareClient {
         secret_name: &str,
         secret_value: &str,
     ) -> Result<()> {
+        if Self::is_llm_worker_secret_name(secret_name) {
+            return Err(anyhow!(
+                "Refusing to push LLM API key '{}' as a Worker secret; LLM keys belong exclusively in Turso `connections`.",
+                secret_name
+            ));
+        }
+
         let url = format!("{}/workers/scripts/{}/secrets", self.base_url(), worker_name);
         let payload = serde_json::json!({
             "name": secret_name,
@@ -510,6 +559,62 @@ impl CloudflareClient {
         }
 
         Ok(())
+    }
+
+    /// List secret names configured on a Cloudflare Worker.
+    pub async fn list_worker_secrets(&self, worker_name: &str) -> Result<Vec<String>> {
+        let url = format!("{}/workers/scripts/{}/secrets", self.base_url(), worker_name);
+        let resp = self
+            .client
+            .get(&url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await
+            .context("Failed to list Worker secrets on Cloudflare")?;
+
+        if resp.status().as_u16() == 404 {
+            return Ok(Vec::new());
+        }
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Cloudflare list secrets failed ({status}): {text}"));
+        }
+
+        let val: serde_json::Value = resp.json().await.unwrap_or_default();
+        let names = val["result"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item["name"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(names)
+    }
+
+    /// Delete a secret from a Cloudflare Worker (treats 404 / absent as success).
+    pub async fn delete_worker_secret(&self, worker_name: &str, secret_name: &str) -> Result<()> {
+        let url = format!(
+            "{}/workers/scripts/{}/secrets/{}",
+            self.base_url(),
+            worker_name,
+            urlencoding::encode(secret_name)
+        );
+        let resp = self
+            .client
+            .delete(&url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await
+            .context(format!("Failed to delete secret {} from Cloudflare", secret_name))?;
+
+        if resp.status().as_u16() == 404 || resp.status().is_success() {
+            return Ok(());
+        }
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        Err(anyhow!("Cloudflare secret delete failed for {} ({status}): {text}", secret_name))
     }
 
     /// Get the current deployment state of a named Worker.
@@ -583,20 +688,13 @@ pub struct WorkerEnvVars {
 pub async fn get_latest_release(
     client: &reqwest::Client,
 ) -> Result<(String, String, Option<String>)> {
-    let mut req = client
-        .get("https://api.github.com/repos/KumarOfficial/web/releases/latest")
+    let resp = client
+        .get("https://api.github.com/repos/businesskitai/frontend/releases/latest")
         .header("User-Agent", "BusinessKit-Desktop/1.0")
-        .header("Accept", "application/vnd.github+json");
-
-    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| {
-        option_env!("GITHUB_TOKEN")
-            .map(String::from)
-            .ok_or(std::env::VarError::NotPresent)
-    }) {
-        req = req.header("Authorization", format!("Bearer {}", token));
-    }
-
-    let resp = req.send().await.context("GitHub releases request failed")?;
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .context("GitHub releases request failed")?;
 
     if !resp.status().is_success() {
         return Err(anyhow!("GitHub releases API returned {}", resp.status()));
@@ -611,25 +709,18 @@ pub async fn get_latest_release(
         .find(|a| a.name.ends_with(".js") || a.name.ends_with(".zip") || a.name.contains("worker"))
         .ok_or_else(|| anyhow!("No deployable asset found in latest release"))?;
 
-    Ok((release.tag_name, asset.url, release.body))
+    Ok((release.tag_name, asset.browser_download_url, release.body))
 }
 
 /// Download a release asset as raw bytes.
 pub async fn download_asset(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
-    let mut req = client
+    let resp = client
         .get(url)
         .header("User-Agent", "BusinessKit-Desktop/1.0")
-        .header("Accept", "application/octet-stream");
-
-    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| {
-        option_env!("GITHUB_TOKEN")
-            .map(String::from)
-            .ok_or(std::env::VarError::NotPresent)
-    }) {
-        req = req.header("Authorization", format!("Bearer {}", token));
-    }
-
-    let resp = req.send().await.context("Asset download request failed")?;
+        .header("Accept", "application/octet-stream")
+        .send()
+        .await
+        .context("Asset download request failed")?;
 
     if !resp.status().is_success() {
         return Err(anyhow!("Asset download failed: {}", resp.status()));

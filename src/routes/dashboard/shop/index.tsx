@@ -104,6 +104,11 @@ const ROUTE_CONFIG = [
     description: "Supplier database, item links, purchase history, and vendor-wise reorder rules.",
   },
   {
+    route: "/dashboard/shop/warehouses/",
+    title: "Warehouses",
+    description: "Manage store counters, godowns, storage locations, and default stock warehouses.",
+  },
+  {
     route: "/dashboard/shop/collections/",
     title: "Collections",
     description: "Organize products into curated collections for storefront and POS organization.",

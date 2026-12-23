@@ -9,8 +9,10 @@ import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
 export const onStaticGenerate: StaticGenerateHandler = () => ({
   params: ["default", "new"].map((id) => ({ id })),
 });
-import { LuInbox, LuCheckCircle, LuClock, LuTrendingUp, LuBarChart2, LuStar, LuCheckSquare } from "@qwikest/icons/lucide";
+import { LuInbox, LuCheckCircle, LuClock, LuTrendingUp, LuBarChart2, LuStar, LuCheckSquare, LuCopy, LuCheck } from "@qwikest/icons/lucide";
 import { listFormsIPC, listFormQuestionsIPC, listSubmissionsIPC } from "~/lib/ipc";
+import { useAppContext } from "~/lib/app-context";
+import { getFallbackPublicSiteBase, resolvePublicSiteBase } from "~/lib/public-site-url";
 import type { SubmissionRow, QuestionData } from "~/lib/types";
 import { FormsBuilderCtx } from "~/lib/forms-builder-context";
 
@@ -117,16 +119,25 @@ export default component$(() => {
   const questions   = useSignal<QuestionData[]>([]);
   const subs        = useSignal<SubmissionRow[]>([]);
   const loading     = useSignal(true);
+  const copied      = useSignal(false);
   const rootBuilder = useContext(FormsBuilderCtx);
+  const appState    = useAppContext();
+  const activeProfile = appState.profiles.value.find(
+    (p) => p.id === appState.activeProfileId.value,
+  );
+  const siteBase    = useSignal<string>(getFallbackPublicSiteBase(activeProfile?.slug));
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
-      const [forms, qResult, submissions] = await Promise.all([
+      const profSlug = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value)?.slug;
+      const [forms, qResult, submissions, resolvedBase] = await Promise.all([
         listFormsIPC(),
         listFormQuestionsIPC(formId),
         listSubmissionsIPC(formId),
+        resolvePublicSiteBase(profSlug),
       ]);
+      siteBase.value = resolvedBase;
       const form = forms.find((f) => f.id === formId);
       if (form) {
         formTitle.value = form.title;
@@ -194,7 +205,7 @@ export default component$(() => {
   const submitted = subs.value.filter((s) => s.status === "submitted").length;
   const partial   = subs.value.filter((s) => s.status === "partial").length;
   const rate      = total > 0 ? Math.round((submitted / total) * 100) : 0;
-  const formUrl   = typeof window !== 'undefined' ? `${window.location.origin}/form/${formSlug.value}/report` : '';
+  const formUrl   = `${siteBase.value}/form/${encodeURIComponent(formSlug.value || formId)}/report`;
 
   if (loading.value) {
     return (
@@ -349,9 +360,24 @@ export default component$(() => {
               <label style="display:block;font-size:0.75rem;font-weight:500;color:var(--text-secondary);margin-bottom:0.5rem;">Shareable Link</label>
               <div style="display:flex;gap:0.5rem;">
                 <input type="text" value={formUrl} readOnly style="flex:1;padding:0.5rem;border:1px solid var(--border);border-radius:0.375rem;font-size:0.75rem;background:var(--surface-3);color:var(--text-primary);" />
-                <button class="share-btn-secondary" onClick$={async () => {
-                  try { await navigator.clipboard.writeText(formUrl); } catch { /* ignore */ }
-                }}>Copy</button>
+                <button
+                  type="button"
+                  class="share-btn-secondary"
+                  style="display:inline-flex;align-items:center;gap:0.35rem;white-space:nowrap;"
+                  onClick$={async () => {
+                    try {
+                      await navigator.clipboard.writeText(formUrl);
+                      copied.value = true;
+                      setTimeout(() => { copied.value = false; }, 1800);
+                    } catch { /* ignore */ }
+                  }}
+                >
+                  {copied.value ? (
+                    <><LuCheck style="width:0.85rem;height:0.85rem;" /> Copied</>
+                  ) : (
+                    <><LuCopy style="width:0.85rem;height:0.85rem;" /> Copy</>
+                  )}
+                </button>
               </div>
             </div>
 

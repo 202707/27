@@ -13,7 +13,6 @@ import {
   component$,
   useComputed$,
   useContext,
-  useOnDocument,
   useSignal,
   useStylesScoped$,
   useVisibleTask$,
@@ -25,14 +24,17 @@ import {
   LuBrain,
   LuCheck,
   LuChevronDown,
+  LuCopy,
   LuHistory,
   LuLayers,
+  LuPencil,
   LuPlus,
   LuRefreshCw,
+  LuRotateCcw,
   LuSearch,
-  LuSettings,
   LuSparkles,
   LuTrash2,
+  LuUsers,
   LuX,
 } from "@qwikest/icons/lucide";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -40,13 +42,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { AppContext } from "~/lib/app-context";
 import {
   createBot,
+  createBotGroup,
   deleteChatSession,
   getChatHistory,
   listAgentCommands,
   listAgentTools,
+  listBotGroupSessions,
+  listBotGroups,
   listBotSessions,
   listBots,
   listCms,
+  markBotRoutinesRead,
+  newBotGroupSession,
+  newBotSession,
+  openBotGroupSession,
   openBotSession,
   resolveAgentApproval,
   seedStarterBots,
@@ -56,6 +65,8 @@ import {
   stopChatSession,
   stopTerminalSession,
   updateBot,
+  updateBotGroup,
+  updateChatSessionSummary,
   writeTerminalInput,
 } from "~/lib/ipc";
 import {
@@ -69,7 +80,12 @@ import { BotAvatar } from "~/components/agents/BotAvatar";
 import {
   BotEditorSlideOver,
   type BotEditorSavePayload,
+  parseBotRoutinePaused,
 } from "~/components/agents/BotEditorSlideOver";
+import {
+  BotGroupEditorSlideOver,
+  type BotGroupEditorSavePayload,
+} from "~/components/agents/BotGroupEditorSlideOver";
 import { ChatCompose } from "~/components/agents/ChatCompose";
 import { CliCompose } from "~/components/agents/CliCompose";
 import { MarkdownRenderer } from "~/components/agents/MarkdownRenderer";
@@ -80,13 +96,17 @@ import {
   deleteCachedSession,
   detectDefaultAiConnection,
   getCachedActiveBotId,
+  getCachedActiveGroupId,
   getCachedBotActiveSession,
+  getCachedBotGroupsList,
   getCachedBotPtyState,
   getCachedBotSessions,
   getCachedBotsList,
   getCachedCliStatus,
   getCachedCmsList,
   getCachedCommandsList,
+  getCachedGroupActiveSession,
+  getCachedGroupSessions,
   getCachedSessionMessages,
   getCliProviderForSession,
   getDefaultModelForProvider,
@@ -94,12 +114,16 @@ import {
   getModelReasoningConfig,
   mapBotHistoryMessages,
   setCachedActiveBotId,
+  setCachedActiveGroupId,
   setCachedBotActiveSession,
+  setCachedBotGroupsList,
   setCachedBotPtyState,
   setCachedBotSessions,
   setCachedBotsList,
   setCachedCliStatus,
   setCachedCmsList,
+  setCachedGroupActiveSession,
+  setCachedGroupSessions,
   setCachedSessionMessages,
 } from "~/lib/agent-config";
 import {
@@ -112,13 +136,16 @@ import {
 import type {
   AgentCommand,
   AttachmentPayload,
+  BotGroupRow,
   BotRow,
+  ChatBotSpeakerPayload,
   ChatDonePayload,
   ChatErrorPayload,
   ChatSession,
   ChatTokenPayload,
   ChatToolCallPayload,
   CmsRow,
+  GroupTurnCompletePayload,
 } from "~/lib/types";
 
 interface UiToolCall {
@@ -134,6 +161,10 @@ interface UiBotMessage {
   role: "user" | "assistant" | "system";
   content: string;
   toolActions?: UiToolCall[];
+  sender_agent_id?: string | null;
+  sender_name?: string | null;
+  metadata_json?: string | null;
+  metadata?: any;
   created_at: number;
 }
 
@@ -241,7 +272,7 @@ function prewarmBotsInBackground(list: BotRow[]): void {
   }
 }
 
-const BOT_DOMAIN_IDS = ["all", "inbox", "crm", "shop", "content", "pages", "social", "domains", "system"];
+const BOT_DOMAIN_IDS = ["all", "inbox", "crm", "shop", "content", "pages", "forms", "social", "domains", "system"];
 
 const STYLES = `
   .bots-page-wrap {
@@ -452,14 +483,27 @@ const STYLES = `
     cursor: not-allowed;
   }
   .bots-dot {
-    position: absolute;
-    top: 4px;
-    right: 8px;
     width: 8px;
     height: 8px;
     border-radius: 999px;
     background: #F59E0B;
     border: 1.5px solid var(--surface-2);
+  }
+  .bots-item-meta-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 0.25rem;
+    flex-shrink: 0;
+  }
+  .bots-dot-inline {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: #F59E0B;
+    border: 2px solid var(--surface-2);
+    flex-shrink: 0;
   }
   .bots-list {
     flex: 1;
@@ -488,12 +532,13 @@ const STYLES = `
     transition: background 0.12s ease;
   }
   .bots-item:hover {
-    background: transparent;
-    border-color: var(--border);
+    background: var(--surface-1);
+    border-color: transparent;
   }
-  .bots-item-active {
-    background: transparent;
-    border-color: var(--text-secondary);
+  .bots-item-active,
+  .bots-item-active:hover {
+    background: var(--surface-3);
+    border-color: transparent;
   }
   .bots-item-body {
     flex: 1;
@@ -595,27 +640,29 @@ const STYLES = `
     min-width: 0;
     flex: 1;
   }
+  .bots-head-trigger {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+    flex: 1;
+    background: transparent;
+    border: none;
+    padding: 0.22rem 0.4rem;
+    margin: -0.22rem -0.4rem;
+    border-radius: 0.5rem;
+    text-align: left;
+    cursor: pointer;
+    color: inherit;
+    transition: background 0.12s ease;
+  }
+  .bots-head-trigger:hover {
+    background: transparent;
+    opacity: 0.85;
+  }
   .bots-back-top-btn {
     display: none;
     flex-shrink: 0;
-  }
-  .bots-head-avatar-btn {
-    padding: 0;
-    border: none;
-    background: transparent;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 11px;
-    flex-shrink: 0;
-    transition: opacity 0.12s ease, transform 0.12s ease;
-  }
-  .bots-head-avatar-btn:hover {
-    opacity: 0.9;
-  }
-  .bots-head-avatar-btn:active {
-    transform: scale(0.96);
   }
   .bots-head-title {
     font-size: 0.94rem;
@@ -783,8 +830,8 @@ const STYLES = `
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    width: 280px;
-    max-height: 320px;
+    width: 340px;
+    max-height: 410px;
     overflow-y: auto;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -909,6 +956,182 @@ const STYLES = `
       display: none;
     }
   }
+  .bots-kind-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    margin-top: 0.45rem;
+  }
+  .bots-kind-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+  }
+  .bots-kind-tab {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.2rem 0.5rem;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .bots-kind-tab-active {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .bots-new-group-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    font-size: 0.72rem;
+    font-weight: 500;
+    padding: 0.22rem 0.55rem;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .bots-new-group-btn:hover {
+    background: var(--surface-3);
+  }
+  .bots-avatar-stack {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    position: relative;
+  }
+  .bots-avatar-stack-item {
+    position: absolute;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1.5px solid var(--surface-1);
+    box-sizing: border-box;
+  }
+  .bots-speaker-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.1rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .bots-delegation-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    overflow: hidden;
+    align-self: stretch;
+    max-width: 100%;
+  }
+  .bots-delegation-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.42rem 0.65rem;
+    font-size: 0.76rem;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .bots-delegation-summary::-webkit-details-marker {
+    display: none;
+  }
+  .bots-delegation-body {
+    padding: 0.55rem 0.7rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.77rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    background: var(--surface-1);
+  }
+  .bots-cost-foot {
+    font-size: 0.69rem;
+    color: var(--text-secondary);
+    padding-left: 0.2rem;
+  }
+  .bots-mention-pop {
+    position: absolute;
+    left: 0.875rem;
+    right: 0.875rem;
+    bottom: calc(100% + 4px);
+    max-height: 210px;
+    overflow-y: auto;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+    padding: 0.25rem;
+    z-index: 95;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .bots-mention-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    padding: 0.38rem 0.55rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.78rem;
+  }
+  .bots-mention-item:hover {
+    background: var(--surface-3);
+  }
+  .bots-msg-foot {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 2px 4px 0;
+    font-size: 0.6875rem;
+    color: var(--text-secondary);
+    user-select: none;
+  }
+  .bots-msg-foot-btn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    cursor: pointer;
+    padding: 0 2px;
+    opacity: 0.75;
+    font-size: 0.6875rem;
+    transition: opacity 0.15s;
+  }
+  .bots-msg-foot-btn:hover {
+    opacity: 1;
+  }
+  .bots-sess-summary {
+    font-size: 0.71rem;
+    color: var(--text-secondary);
+    line-height: 1.35;
+    padding: 0 0.45rem 0.2rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
 `;
 
 function formatDayLabel(unixSec: number): string {
@@ -939,8 +1162,16 @@ function formatShortTime(unixSec?: number | null): string {
   return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-function describeToolActivity(toolName: string): string {
+function describeToolActivity(toolName: string, args?: any): string {
   if (toolName === "bot_memory_update") return "Updating memory…";
+  if (toolName === "session_summary_update") return "Saving session summary…";
+  if (toolName === "bot_send_message") {
+    const target = String(args?.bot || "").trim();
+    return target ? `Asking ${target.startsWith("@") ? target : `@${target}`}…` : "Delegating to peer bot…";
+  }
+  if (toolName === "bot_context_get") return "Reading peer bot context…";
+  if (toolName === "session_history_lookup") return "Searching session history…";
+  if (toolName === "bot_activity_list") return "Checking bot activity…";
   if (toolName.includes("inventory")) return "Checking stock…";
   if (toolName.includes("invoice")) return "Preparing invoice…";
   if (toolName.includes("inbox")) return "Reading inbox…";
@@ -957,20 +1188,31 @@ export const BotsPage = component$(() => {
 
   const initialPid = ctx.activeProfileId.value || "default";
   const initBotsList = (getCachedBotsList(initialPid) || []) as BotRow[];
+  const initGroupsList = (getCachedBotGroupsList(initialPid) || []) as BotGroupRow[];
+  const cachedGroupId = getCachedActiveGroupId(initialPid);
+  const initSelectedGroupId =
+    cachedGroupId && initGroupsList.some((g) => g.id === cachedGroupId) ? cachedGroupId : "";
   const cachedBotId = getCachedActiveBotId(initialPid);
-  const initSelectedBotId =
-    cachedBotId && initBotsList.some((b) => b.id === cachedBotId)
+  const initSelectedBotId = initSelectedGroupId
+    ? ""
+    : cachedBotId && initBotsList.some((b) => b.id === cachedBotId)
       ? cachedBotId
       : initBotsList[0]?.id || "";
   const initBotObj = initBotsList.find((b) => b.id === initSelectedBotId) || null;
-  const initPastSessions = initSelectedBotId
-    ? ((getCachedBotSessions(initSelectedBotId) || []) as ChatSession[])
-    : [];
-  const initActiveSess = initSelectedBotId
-    ? ((getCachedBotActiveSession(initSelectedBotId) as ChatSession | null) ||
+  const initPastSessions = initSelectedGroupId
+    ? ((getCachedGroupSessions(initSelectedGroupId) || []) as ChatSession[])
+    : initSelectedBotId
+      ? ((getCachedBotSessions(initSelectedBotId) || []) as ChatSession[])
+      : [];
+  const initActiveSess = initSelectedGroupId
+    ? ((getCachedGroupActiveSession(initSelectedGroupId) as ChatSession | null) ||
         initPastSessions[0] ||
         null)
-    : null;
+    : initSelectedBotId
+      ? ((getCachedBotActiveSession(initSelectedBotId) as ChatSession | null) ||
+          initPastSessions[0] ||
+          null)
+      : null;
   const initMode = resolveBotSessionMode(initActiveSess, initBotObj);
   const initPty = getCachedBotPtyState(initialPid);
   let initTabs = (initPty?.tabs || []) as (PtyTab & { botId?: string })[];
@@ -1000,7 +1242,9 @@ export const BotsPage = component$(() => {
       : [];
 
   const bots = useSignal<BotRow[]>(initBotsList);
-  const loading = useSignal(initBotsList.length === 0);
+  const botGroups = useSignal<BotGroupRow[]>(initGroupsList);
+  const railFilter = useSignal<"all" | "bots" | "groups">("all");
+  const loading = useSignal(initBotsList.length === 0 && initGroupsList.length === 0);
   const seeding = useSignal(false);
   const showPaused = useSignal(false);
   const search = useSignal("");
@@ -1009,51 +1253,19 @@ export const BotsPage = component$(() => {
   const domainDropdownOpen = useSignal(false);
   const appsDropdownOpen = useSignal(false);
   const cmsHubs = useSignal<CmsRow[]>(getCachedCmsList() || []);
+  const copiedIndex = useSignal<number | null>(null);
 
-  useOnDocument(
-    "pointerdown",
-    $((ev) => {
-      const target = ev.target as Element | null;
-      if (
-        target?.closest('[data-bot-trigger="true"]') ||
-        target?.closest('[data-bot-popover="true"]') ||
-        target?.closest('[data-agent-trigger="true"]') ||
-        target?.closest('[data-agent-popover="true"]')
-      ) {
-        return;
-      }
-      domainDropdownOpen.value = false;
-      appsDropdownOpen.value = false;
-      sessionsMenuOpen.value = false;
-      newChatMenuOpen.value = false;
-      modelSwitcherOpen.value = false;
-      autoMenuOpen.value = false;
-      effortMenuOpen.value = false;
-      slashMenuOpen.value = false;
-    }),
-  );
-  useOnDocument(
-    "keydown",
-    $((ev) => {
-      if ((ev as KeyboardEvent).key === "Escape") {
-        domainDropdownOpen.value = false;
-        appsDropdownOpen.value = false;
-        sessionsMenuOpen.value = false;
-        newChatMenuOpen.value = false;
-        modelSwitcherOpen.value = false;
-        autoMenuOpen.value = false;
-        effortMenuOpen.value = false;
-        slashMenuOpen.value = false;
-      }
-    }),
-  );
   const toolsCatalog = useSignal<ToolCatalogItem[]>(DEFAULT_CATALOG_TOOLS);
   const allCommands = useSignal<AgentCommand[]>(getCachedCommandsList() || []);
 
   const selectedBotId = useSignal<string>(initSelectedBotId);
+  const selectedGroupId = useSignal<string>(initSelectedGroupId);
   const activeSession = useSignal<ChatSession | null>(initActiveSess);
   const pastSessions = useSignal<ChatSession[]>(initPastSessions);
   const sessionsMenuOpen = useSignal(false);
+  const editingSummarySessId = useSignal<string | null>(null);
+  const editingSummaryText = useSignal("");
+  const savingSummary = useSignal(false);
   const newChatMenuOpen = useSignal(false);
   const isDesktop = useSignal(true);
   const botNewChatMode = useSignal<NewChatMode>(initMode.mode);
@@ -1083,6 +1295,7 @@ export const BotsPage = component$(() => {
   const isStreaming = useSignal(false);
   const streamingText = useSignal("");
   const activeToolActions = useSignal<UiToolCall[]>([]);
+  const activeSpeaker = useSignal<{ id: string; name: string; slug?: string | null } | null>(null);
   const currentRequestId = useSignal<string | null>(null);
   const errorBanner = useSignal<string | null>(null);
   const resolvedApprovals = useSignal<Record<string, "approved" | "rejected">>({});
@@ -1094,9 +1307,33 @@ export const BotsPage = component$(() => {
   const savingEditor = useSignal(false);
   const editorSaveError = useSignal<string | null>(null);
 
+  const groupEditorOpen = useSignal(false);
+  const editingGroup = useSignal<BotGroupRow | null>(null);
+  const savingGroupEditor = useSignal(false);
+  const groupEditorSaveError = useSignal<string | null>(null);
+
   const selectedBot = useComputed$(
     () => bots.value.find((b) => b.id === selectedBotId.value) || null,
   );
+  const selectedGroup = useComputed$(
+    () => botGroups.value.find((g) => g.id === selectedGroupId.value) || null,
+  );
+  const effectiveApprovalStates = useComputed$(() => {
+    const map: Record<string, string> = {};
+    for (const m of messages.value) {
+      const meta = m.metadata;
+      if (meta && meta.kind === "bot_approval_followup" && meta.approval_id) {
+        const st = String(meta.status || "").toLowerCase();
+        if (st === "approved" || st === "rejected" || st === "failed") {
+          map[String(meta.approval_id)] = st;
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(resolvedApprovals.value)) {
+      map[k] = v;
+    }
+    return map;
+  });
 
   const loadSessionMessages$ = $(async (sessionId: string) => {
     const cached = getCachedSessionMessages(sessionId) as UiBotMessage[] | undefined;
@@ -1164,10 +1401,14 @@ export const BotsPage = component$(() => {
     await loadSessionMessages$(sess.id);
   });
 
-  const selectBot$ = $(async (botId: string) => {
+  const selectBot$ = $(async (botId: string, markUnread = false) => {
     const pid = ctx.activeProfileId.value || "default";
+    selectedGroupId.value = "";
     selectedBotId.value = botId;
+    setCachedActiveGroupId(pid, null);
     setCachedActiveBotId(pid, botId);
+    activeSpeaker.value = null;
+    editingSummarySessId.value = null;
     sessionsMenuOpen.value = false;
     newChatMenuOpen.value = false;
     modelSwitcherOpen.value = false;
@@ -1183,13 +1424,25 @@ export const BotsPage = component$(() => {
 
     // 0ms optimistic switch BEFORE awaiting any IPC (Telegram-instant swap)
     const botObj = bots.value.find((b) => b.id === botId) || null;
+    if (markUnread && botObj && Number(botObj.unread_routines || 0) > 0) {
+      bots.value = bots.value.map((b) =>
+        b.id === botId ? { ...b, unread_routines: 0 } : b,
+      );
+      setCachedBotsList(pid, bots.value);
+      void markBotRoutinesRead(botId).catch(() => {});
+    }
     const cachedSessList = (getCachedBotSessions(botId) || []) as ChatSession[];
     pastSessions.value = cachedSessList;
 
-    let optSess =
-      (getCachedBotActiveSession(botId) as ChatSession | null) ||
-      cachedSessList[0] ||
-      null;
+    const cachedActive = getCachedBotActiveSession(botId) as ChatSession | null;
+    const preferBackendLast =
+      !!botObj?.last_session_id &&
+      (!cachedActive ||
+        (botObj.last_session_id !== cachedActive.id &&
+          Number(botObj.last_session_at || 0) >= Number(cachedActive.updated_at || 0)));
+    let optSess = preferBackendLast
+      ? cachedSessList.find((s) => s.id === botObj!.last_session_id) || null
+      : cachedActive || cachedSessList[0] || null;
     if (!optSess && botObj?.last_session_id) {
       const optMode = resolveBotSessionMode(null, botObj);
       optSess = {
@@ -1275,16 +1528,114 @@ export const BotsPage = component$(() => {
     }
   });
 
+  const selectGroup$ = $(async (groupId: string) => {
+    const pid = ctx.activeProfileId.value || "default";
+    selectedBotId.value = "";
+    selectedGroupId.value = groupId;
+    setCachedActiveBotId(pid, null);
+    setCachedActiveGroupId(pid, groupId);
+    sessionsMenuOpen.value = false;
+    editingSummarySessId.value = null;
+    newChatMenuOpen.value = false;
+    modelSwitcherOpen.value = false;
+    autoMenuOpen.value = false;
+    effortMenuOpen.value = false;
+    slashMenuOpen.value = false;
+    errorBanner.value = null;
+    mobileShowChat.value = true;
+    streamingText.value = "";
+    activeToolActions.value = [];
+    activeSpeaker.value = null;
+    isStreaming.value = false;
+    currentRequestId.value = null;
+
+    const cachedSessList = (getCachedGroupSessions(groupId) || []) as ChatSession[];
+    pastSessions.value = cachedSessList;
+    const optSess =
+      (getCachedGroupActiveSession(groupId) as ChatSession | null) ||
+      cachedSessList[0] ||
+      null;
+    botNewChatMode.value = "chat";
+
+    if (optSess) {
+      activeSession.value = optSess;
+      const cachedMsgs = getCachedSessionMessages(optSess.id) as UiBotMessage[] | undefined;
+      messages.value = cachedMsgs ? [...cachedMsgs] : [];
+    } else {
+      activeSession.value = null;
+      messages.value = [];
+    }
+
+    try {
+      const [sess, sessList] = await Promise.all([
+        openBotGroupSession(groupId),
+        listBotGroupSessions(groupId),
+      ]);
+      const rows = sessList || [];
+      setCachedGroupSessions(groupId, rows);
+      setCachedGroupActiveSession(groupId, sess);
+      if (selectedGroupId.value !== groupId) return;
+      pastSessions.value = rows;
+      activeSession.value = sess;
+      await loadSessionMessages$(sess.id);
+    } catch (err: any) {
+      if (selectedGroupId.value === groupId) {
+        errorBanner.value = err?.message || String(err);
+      }
+    }
+  });
+
+  const openDelegatedSession$ = $(async (botId: string, targetSessionId: string) => {
+    await selectBot$(botId);
+    if (!targetSessionId) return;
+    try {
+      const sessList = await listBotSessions(botId);
+      const rows = sessList || [];
+      setCachedBotSessions(botId, rows);
+      if (selectedBotId.value !== botId) return;
+      pastSessions.value = rows;
+      const match = rows.find((s) => s.id === targetSessionId);
+      if (match) {
+        const botObj = bots.value.find((b) => b.id === botId) || null;
+        await activateSession$(match, botObj);
+      }
+    } catch {
+      /* ignore */
+    }
+  });
+
   const refreshBots$ = $(async () => {
     const pid = ctx.activeProfileId.value || "default";
-    if (bots.value.length === 0) {
+    if (bots.value.length === 0 && botGroups.value.length === 0) {
       loading.value = true;
     }
     try {
-      const list = await listBots(showPaused.value);
+      const [list, groupList] = await Promise.all([
+        listBots(showPaused.value),
+        listBotGroups().catch(() => [] as BotGroupRow[]),
+      ]);
       bots.value = list || [];
+      botGroups.value = groupList || [];
       setCachedBotsList(pid, bots.value);
+      setCachedBotGroupsList(pid, botGroups.value);
       prewarmBotsInBackground(bots.value);
+
+      if (selectedGroupId.value) {
+        const groupExists = botGroups.value.some((g) => g.id === selectedGroupId.value);
+        if (groupExists) {
+          if (!activeSession.value) {
+            await selectGroup$(selectedGroupId.value);
+          } else {
+            setCachedActiveGroupId(pid, selectedGroupId.value);
+            setCachedGroupActiveSession(selectedGroupId.value, activeSession.value);
+            void loadSessionMessages$(activeSession.value.id);
+          }
+          return;
+        }
+        selectedGroupId.value = "";
+        setCachedActiveGroupId(pid, null);
+      }
+
       if (bots.value.length > 0) {
         const stillExists = bots.value.some((b) => b.id === selectedBotId.value);
         if (!stillExists) {
@@ -1310,9 +1661,15 @@ export const BotsPage = component$(() => {
               .catch(() => {});
           }
         }
-      } else {
+      } else if (botGroups.value.length > 0) {
         selectedBotId.value = "";
         setCachedActiveBotId(pid, null);
+        await selectGroup$(botGroups.value[0].id);
+      } else {
+        selectedBotId.value = "";
+        selectedGroupId.value = "";
+        setCachedActiveBotId(pid, null);
+        setCachedActiveGroupId(pid, null);
         activeSession.value = null;
         messages.value = [];
       }
@@ -1326,36 +1683,42 @@ export const BotsPage = component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track, cleanup }) => {
     const pid = track(() => ctx.activeProfileId.value) || "default";
+    const cachedGroups = getCachedBotGroupsList(pid) as BotGroupRow[] | null;
+    if (cachedGroups) {
+      botGroups.value = cachedGroups;
+    }
     const cachedList = getCachedBotsList(pid) as BotRow[] | null;
     if (cachedList) {
       bots.value = cachedList;
       loading.value = false;
-      const targetId =
-        selectedBotId.value && cachedList.some((b) => b.id === selectedBotId.value)
-          ? selectedBotId.value
-          : cachedList[0]?.id || "";
-      if (targetId && targetId !== selectedBotId.value) {
-        selectedBotId.value = targetId;
-        setCachedActiveBotId(pid, targetId);
-      }
-      if (targetId && !activeSession.value) {
-        const bObj = cachedList.find((b) => b.id === targetId) || null;
-        const csList = (getCachedBotSessions(targetId) || []) as ChatSession[];
-        const cs =
-          (getCachedBotActiveSession(targetId) as ChatSession | null) ||
-          csList[0] ||
-          null;
-        if (csList.length) pastSessions.value = csList;
-        if (cs) {
-          activeSession.value = cs;
-          const r = resolveBotSessionMode(cs, bObj);
-          botNewChatMode.value = r.mode;
-          selectedProvider.value = r.provider;
-          providerTab.value = r.provider;
-          selectedModel.value = r.model;
-          if (!r.isPtySess) {
-            const cm = getCachedSessionMessages(cs.id) as UiBotMessage[] | undefined;
-            if (cm) messages.value = cm;
+      if (!selectedGroupId.value) {
+        const targetId =
+          selectedBotId.value && cachedList.some((b) => b.id === selectedBotId.value)
+            ? selectedBotId.value
+            : cachedList[0]?.id || "";
+        if (targetId && targetId !== selectedBotId.value) {
+          selectedBotId.value = targetId;
+          setCachedActiveBotId(pid, targetId);
+        }
+        if (targetId && !activeSession.value) {
+          const bObj = cachedList.find((b) => b.id === targetId) || null;
+          const csList = (getCachedBotSessions(targetId) || []) as ChatSession[];
+          const cs =
+            (getCachedBotActiveSession(targetId) as ChatSession | null) ||
+            csList[0] ||
+            null;
+          if (csList.length) pastSessions.value = csList;
+          if (cs) {
+            activeSession.value = cs;
+            const r = resolveBotSessionMode(cs, bObj);
+            botNewChatMode.value = r.mode;
+            selectedProvider.value = r.provider;
+            providerTab.value = r.provider;
+            selectedModel.value = r.model;
+            if (!r.isPtySess) {
+              const cm = getCachedSessionMessages(cs.id) as UiBotMessage[] | undefined;
+              if (cm) messages.value = cm;
+            }
           }
         }
       }
@@ -1366,9 +1729,43 @@ export const BotsPage = component$(() => {
         isDesktop.value = window.innerWidth > 860;
       }
     };
+    const handleWindowPointerDown = (ev: MouseEvent) => {
+      const target = ev.target as Element | null;
+      if (
+        target?.closest('[data-bot-trigger="true"]') ||
+        target?.closest('[data-bot-popover="true"]') ||
+        target?.closest('[data-agent-trigger="true"]') ||
+        target?.closest('[data-agent-popover="true"]')
+      ) {
+        return;
+      }
+      domainDropdownOpen.value = false;
+      appsDropdownOpen.value = false;
+      sessionsMenuOpen.value = false;
+      newChatMenuOpen.value = false;
+      modelSwitcherOpen.value = false;
+      autoMenuOpen.value = false;
+      effortMenuOpen.value = false;
+      slashMenuOpen.value = false;
+    };
+    const handleWindowKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        domainDropdownOpen.value = false;
+        appsDropdownOpen.value = false;
+        sessionsMenuOpen.value = false;
+        newChatMenuOpen.value = false;
+        modelSwitcherOpen.value = false;
+        autoMenuOpen.value = false;
+        effortMenuOpen.value = false;
+        slashMenuOpen.value = false;
+      }
+    };
+
     checkDesktop();
     if (typeof window !== "undefined") {
       window.addEventListener("resize", checkDesktop);
+      window.addEventListener("pointerdown", handleWindowPointerDown);
+      window.addEventListener("keydown", handleWindowKeyDown);
       const savedThinking = localStorage.getItem("bk-agent-thinking-enabled");
       if (savedThinking !== null) thinkingEnabled.value = savedThinking !== "false";
       const savedEffort = localStorage.getItem("bk-agent-reasoning-effort") as any;
@@ -1386,7 +1783,12 @@ export const BotsPage = component$(() => {
         listCms().catch(() => []),
       ]);
       if (toolsRes?.length) {
-        toolsCatalog.value = normalizeCatalogTools(toolsRes);
+        const catalogFromBackend = normalizeCatalogTools(toolsRes);
+        const delegateSpec = DEFAULT_CATALOG_TOOLS.find((t) => t.name === "bot_send_message");
+        toolsCatalog.value =
+          delegateSpec && !catalogFromBackend.some((t) => t.name === "bot_send_message")
+            ? [...catalogFromBackend, delegateSpec]
+            : catalogFromBackend;
       }
       if (cmdsRes?.length) {
         allCommands.value = cmdsRes;
@@ -1403,10 +1805,28 @@ export const BotsPage = component$(() => {
     let unTool: UnlistenFn | null = null;
     let unDone: UnlistenFn | null = null;
     let unErr: UnlistenFn | null = null;
+    let unSpeaker: UnlistenFn | null = null;
+    let unGroupDone: UnlistenFn | null = null;
+    let unRoutine: UnlistenFn | null = null;
 
     unToken = await listen<ChatTokenPayload>("chat-token", (ev) => {
       if (ev.payload.session_id === activeSession.value?.id) {
         streamingText.value += ev.payload.token;
+      }
+    });
+
+    unSpeaker = await listen<ChatBotSpeakerPayload>("chat-bot-speaker", (ev) => {
+      if (ev.payload.session_id !== activeSession.value?.id) return;
+      if (ev.payload.status === "speaking") {
+        activeSpeaker.value = {
+          id: ev.payload.sender_agent_id,
+          name: ev.payload.sender_name,
+          slug: ev.payload.sender_slug,
+        };
+        streamingText.value = "";
+        activeToolActions.value = [];
+      } else {
+        activeSpeaker.value = null;
       }
     });
 
@@ -1433,16 +1853,49 @@ export const BotsPage = component$(() => {
     unDone = await listen<ChatDonePayload>("chat-done", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       const sid = ev.payload.session_id;
-      const finished: UiBotMessage = {
-        id: `msg_${Math.random().toString(36).slice(2, 10)}`,
-        role: "assistant",
-        content: ev.payload.content || streamingText.value,
-        toolActions: activeToolActions.value.length ? [...activeToolActions.value] : undefined,
-        created_at: Date.now() / 1000,
+      const content = ev.payload.content || streamingText.value;
+      const hasTools = activeToolActions.value.length > 0;
+      const delTokens = Number(ev.payload.delegated_tokens ?? 0);
+      const delCost = Number(ev.payload.delegated_cost ?? 0);
+      const promptTotalTokens = ev.payload.total_tokens ?? null;
+      const promptTotalCost = ev.payload.total_cost ?? null;
+      const metadata = {
+        sender_slug: ev.payload.sender_slug || null,
+        own_tokens: promptTotalTokens !== null ? Math.max(0, promptTotalTokens - delTokens) : null,
+        own_cost: promptTotalCost !== null ? Math.max(0, promptTotalCost - delCost) : null,
+        delegated_tokens: ev.payload.delegated_tokens ?? null,
+        delegated_cost: ev.payload.delegated_cost ?? null,
+        prompt_total_tokens: promptTotalTokens,
+        prompt_total_cost: promptTotalCost,
       };
-      const nextMsgs = [...messages.value, finished];
-      messages.value = nextMsgs;
-      setCachedSessionMessages(sid, nextMsgs);
+      if (content || hasTools) {
+        const finished: UiBotMessage = {
+          id: `msg_${Math.random().toString(36).slice(2, 10)}`,
+          role: "assistant",
+          content,
+          toolActions: hasTools ? [...activeToolActions.value] : undefined,
+          sender_agent_id: ev.payload.sender_agent_id || null,
+          sender_name: ev.payload.sender_name || null,
+          metadata,
+          created_at: Date.now() / 1000,
+        };
+        const nextMsgs = [...messages.value, finished];
+        messages.value = nextMsgs;
+        setCachedSessionMessages(sid, nextMsgs);
+      }
+      streamingText.value = "";
+      activeToolActions.value = [];
+      if (!activeSession.value?.group_id) {
+        activeSpeaker.value = null;
+        isStreaming.value = false;
+        currentRequestId.value = null;
+        void refreshBots$();
+      }
+    });
+
+    unGroupDone = await listen<GroupTurnCompletePayload>("group-turn-complete", (ev) => {
+      if (ev.payload.session_id !== activeSession.value?.id) return;
+      activeSpeaker.value = null;
       streamingText.value = "";
       activeToolActions.value = [];
       isStreaming.value = false;
@@ -1450,22 +1903,53 @@ export const BotsPage = component$(() => {
       void refreshBots$();
     });
 
+    unRoutine = await listen<{
+      agent_id: string;
+      session_id?: string | null;
+      task_id: string;
+      status: string;
+      auto_paused?: boolean;
+    }>("bot-routine-updated", (ev) => {
+      void refreshBots$();
+      if (
+        ev.payload.agent_id === selectedBotId.value &&
+        ev.payload.session_id &&
+        activeSession.value?.id === ev.payload.session_id
+      ) {
+        void loadSessionMessages$(ev.payload.session_id);
+      }
+    });
+
     unErr = await listen<ChatErrorPayload>("chat-error", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       errorBanner.value = ev.payload.error || "Bot response failed";
+      activeSpeaker.value = null;
       isStreaming.value = false;
       streamingText.value = "";
       activeToolActions.value = [];
       currentRequestId.value = null;
     });
 
+    const handleNotificationsUpdated = () => {
+      void refreshBots$();
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("agent-notifications-updated", handleNotificationsUpdated);
+    }
+
     cleanup(() => {
       if (typeof window !== "undefined") {
         window.removeEventListener("resize", checkDesktop);
+        window.removeEventListener("pointerdown", handleWindowPointerDown);
+        window.removeEventListener("keydown", handleWindowKeyDown);
+        window.removeEventListener("agent-notifications-updated", handleNotificationsUpdated);
       }
       unToken?.();
+      unSpeaker?.();
       unTool?.();
       unDone?.();
+      unGroupDone?.();
+      unRoutine?.();
       unErr?.();
     });
   });
@@ -1607,20 +2091,28 @@ export const BotsPage = component$(() => {
       selectedModel.value = effModel;
       providerTab.value = effProv;
 
-      const sess = await startChatSession(
-        `${bot.name} Chat`,
-        undefined,
-        undefined,
-        effModel,
-        effProv,
-        bot.domain && bot.domain !== "all" ? bot.domain : undefined,
-        isCliMode ? "cli" : "hosted",
-        bot.id,
-      );
+      const sess = isCliMode
+        ? await startChatSession(
+            `${bot.name} Chat`,
+            undefined,
+            undefined,
+            effModel,
+            effProv,
+            bot.domain && bot.domain !== "all" ? bot.domain : undefined,
+            "cli",
+            bot.id,
+          )
+        : await newBotSession(bot.id);
       activeSession.value = sess;
       messages.value = [];
       setCachedSessionMessages(sess.id, []);
-      pastSessions.value = [sess, ...pastSessions.value.filter((s) => s.id !== sess.id)];
+      const refreshedList = isCliMode
+        ? [sess, ...pastSessions.value.filter((s) => s.id !== sess.id)]
+        : await listBotSessions(bot.id).catch(() => [
+            sess,
+            ...pastSessions.value.filter((s) => s.id !== sess.id),
+          ]);
+      pastSessions.value = refreshedList;
       setCachedBotActiveSession(bot.id, sess);
       setCachedBotSessions(bot.id, pastSessions.value);
       setTimeout(() => textareaRef.value?.focus(), 50);
@@ -1629,9 +2121,53 @@ export const BotsPage = component$(() => {
     }
   });
 
+  const handleNewGroupSession$ = $(async () => {
+    const grp = selectedGroup.value;
+    if (!grp) return;
+    sessionsMenuOpen.value = false;
+    newChatMenuOpen.value = false;
+    errorBanner.value = null;
+    try {
+      const sess = await newBotGroupSession(grp.id);
+      activeSession.value = sess;
+      messages.value = [];
+      setCachedSessionMessages(sess.id, []);
+      const rows = await listBotGroupSessions(grp.id).catch(() => [sess]);
+      pastSessions.value = rows;
+      setCachedGroupActiveSession(grp.id, sess);
+      setCachedGroupSessions(grp.id, rows);
+      setTimeout(() => textareaRef.value?.focus(), 50);
+    } catch (err: any) {
+      errorBanner.value = err?.message || String(err);
+    }
+  });
+
+  const handleSaveSummary$ = $(async (sessionId: string) => {
+    savingSummary.value = true;
+    errorBanner.value = null;
+    try {
+      const updated = await updateChatSessionSummary(sessionId, editingSummaryText.value);
+      pastSessions.value = pastSessions.value.map((s) => (s.id === sessionId ? updated : s));
+      if (activeSession.value?.id === sessionId) {
+        activeSession.value = updated;
+      }
+      if (selectedGroup.value?.id) {
+        setCachedGroupSessions(selectedGroup.value.id, pastSessions.value);
+      } else if (selectedBot.value?.id) {
+        setCachedBotSessions(selectedBot.value.id, pastSessions.value);
+      }
+      editingSummarySessId.value = null;
+    } catch (err: any) {
+      errorBanner.value = err?.message || String(err);
+    } finally {
+      savingSummary.value = false;
+    }
+  });
+
   const handleDeleteSession$ = $(async (sessionId: string) => {
     const bot = selectedBot.value;
-    if (!bot) return;
+    const grp = selectedGroup.value;
+    if (!bot && !grp) return;
     errorBanner.value = null;
     try {
       if (sessionId.startsWith("pty-")) {
@@ -1646,19 +2182,36 @@ export const BotsPage = component$(() => {
       deleteCachedSession(sessionId);
       const remaining = pastSessions.value.filter((s) => s.id !== sessionId);
       pastSessions.value = remaining;
-      setCachedBotSessions(bot.id, remaining);
-      setCachedBotPtyState(ctx.activeProfileId.value || "default", {
-        tabs: ptyTabs.value,
-        activeTabId: activePtyTabId.value,
-        sessionId: ptySessionId.value,
-      });
-      if (activeSession.value?.id === sessionId) {
-        if (remaining.length > 0) {
-          await activateSession$(remaining[0], bot);
-        } else {
-          const fresh = await openBotSession(bot.id);
-          pastSessions.value = [fresh];
-          await activateSession$(fresh, bot);
+      if (grp) {
+        setCachedGroupSessions(grp.id, remaining);
+        if (activeSession.value?.id === sessionId) {
+          if (remaining.length > 0) {
+            activeSession.value = remaining[0];
+            setCachedGroupActiveSession(grp.id, remaining[0]);
+            await loadSessionMessages$(remaining[0].id);
+          } else {
+            const fresh = await openBotGroupSession(grp.id);
+            pastSessions.value = [fresh];
+            activeSession.value = fresh;
+            setCachedGroupActiveSession(grp.id, fresh);
+            messages.value = [];
+          }
+        }
+      } else if (bot) {
+        setCachedBotSessions(bot.id, remaining);
+        setCachedBotPtyState(ctx.activeProfileId.value || "default", {
+          tabs: ptyTabs.value,
+          activeTabId: activePtyTabId.value,
+          sessionId: ptySessionId.value,
+        });
+        if (activeSession.value?.id === sessionId) {
+          if (remaining.length > 0) {
+            await activateSession$(remaining[0], bot);
+          } else {
+            const fresh = await openBotSession(bot.id);
+            pastSessions.value = [fresh];
+            await activateSession$(fresh, bot);
+          }
         }
       }
       void refreshBots$();
@@ -1774,6 +2327,7 @@ export const BotsPage = component$(() => {
           systemPrompt: payload.systemPrompt,
           allowedTools: JSON.stringify(payload.allowedTools),
           approvalMode: payload.approvalMode,
+          handoffTargets: JSON.stringify(payload.handoffTargets || []),
           cmsId: payload.cmsId,
           cmsSlug: payload.cmsSlug,
           clearCms: !payload.cmsSlug && !payload.cmsId,
@@ -1787,6 +2341,9 @@ export const BotsPage = component$(() => {
           scheduleTz: payload.scheduleTz,
           userPrompt: payload.userPrompt,
           isPublished: payload.isPublished,
+          clearRoutinePause: payload.clearRoutinePause ?? null,
+          routineMaxCostPerRun: payload.routineMaxCostPerRun,
+          routineDailySpendCap: payload.routineDailySpendCap,
         });
       } else {
         saved = await createBot({
@@ -1800,6 +2357,7 @@ export const BotsPage = component$(() => {
           systemPrompt: payload.systemPrompt,
           allowedTools: JSON.stringify(payload.allowedTools),
           approvalMode: payload.approvalMode,
+          handoffTargets: JSON.stringify(payload.handoffTargets || []),
           cmsId: payload.cmsId,
           cmsSlug: payload.cmsSlug,
           imageUrl: payload.imageUrl,
@@ -1810,6 +2368,8 @@ export const BotsPage = component$(() => {
           scheduleTz: payload.scheduleTz,
           userPrompt: payload.userPrompt,
           isPublished: payload.isPublished,
+          routineMaxCostPerRun: payload.routineMaxCostPerRun,
+          routineDailySpendCap: payload.routineDailySpendCap,
         });
       }
       const pid = ctx.activeProfileId.value || "default";
@@ -1834,12 +2394,62 @@ export const BotsPage = component$(() => {
     }
   });
 
+  const handleSaveGroup$ = $(async (payload: BotGroupEditorSavePayload) => {
+    savingGroupEditor.value = true;
+    groupEditorSaveError.value = null;
+    errorBanner.value = null;
+    try {
+      let saved: BotGroupRow;
+      if (payload.id) {
+        saved = await updateBotGroup({
+          id: payload.id,
+          name: payload.name,
+          description: payload.description,
+          memberIds: payload.memberIds,
+          leadAgentId: payload.leadAgentId,
+          clearLead: !payload.leadAgentId,
+          routingMode: payload.routingMode,
+          maxAutoTurns: payload.maxAutoTurns,
+        });
+      } else {
+        saved = await createBotGroup({
+          name: payload.name,
+          description: payload.description,
+          memberIds: payload.memberIds,
+          leadAgentId: payload.leadAgentId,
+          routingMode: payload.routingMode,
+          maxAutoTurns: payload.maxAutoTurns,
+        });
+      }
+      const pid = ctx.activeProfileId.value || "default";
+      const without = botGroups.value.filter((g) => g.id !== saved.id);
+      const nextGroups = [saved, ...without];
+      botGroups.value = nextGroups;
+      setCachedBotGroupsList(pid, nextGroups);
+      groupEditorOpen.value = false;
+      if (saved?.id) {
+        await selectGroup$(saved.id);
+      }
+      void refreshBots$();
+    } catch (err: any) {
+      const msg =
+        typeof err === "string"
+          ? err
+          : err?.message || err?.toString?.() || "Failed to save bot group";
+      groupEditorSaveError.value = msg;
+      errorBanner.value = msg;
+    } finally {
+      savingGroupEditor.value = false;
+    }
+  });
+
   const handleSend$ = $(async () => {
     const bot = selectedBot.value;
+    const grp = selectedGroup.value;
     let text = composerText.value.trim();
-    if (!bot || (!text && !attachedFile.value) || isStreaming.value) return;
+    if ((!bot && !grp) || (!text && !attachedFile.value) || isStreaming.value) return;
 
-    if (botNewChatMode.value.startsWith("cli_terminal") && ptySessionId.value) {
+    if (!grp && botNewChatMode.value.startsWith("cli_terminal") && ptySessionId.value) {
       const sendText = text ? text + "\n" : "";
       if (sendText) {
         writeTerminalInput(ptySessionId.value, sendText).catch(() => {});
@@ -1870,20 +2480,26 @@ export const BotsPage = component$(() => {
     errorBanner.value = null;
     let sess = activeSession.value;
     if (!sess) {
-      const isCliMode =
-        botNewChatMode.value.startsWith("cli_") && !botNewChatMode.value.startsWith("cli_terminal");
-      sess = isCliMode
-        ? await startChatSession(
-            `${bot.name} Chat`,
-            undefined,
-            undefined,
-            selectedModel.value,
-            selectedProvider.value,
-            bot.domain && bot.domain !== "all" ? bot.domain : undefined,
-            "cli",
-            bot.id,
-          )
-        : await openBotSession(bot.id);
+      if (grp) {
+        sess = await openBotGroupSession(grp.id);
+      } else if (bot) {
+        const isCliMode =
+          botNewChatMode.value.startsWith("cli_") && !botNewChatMode.value.startsWith("cli_terminal");
+        sess = isCliMode
+          ? await startChatSession(
+              `${bot.name} Chat`,
+              undefined,
+              undefined,
+              selectedModel.value,
+              selectedProvider.value,
+              bot.domain && bot.domain !== "all" ? bot.domain : undefined,
+              "cli",
+              bot.id,
+            )
+          : await openBotSession(bot.id);
+      } else {
+        return;
+      }
       activeSession.value = sess;
       if (!pastSessions.value.some((s) => s.id === sess!.id)) {
         pastSessions.value = [sess, ...pastSessions.value];
@@ -1918,6 +2534,7 @@ export const BotsPage = component$(() => {
     isStreaming.value = true;
     streamingText.value = "";
     activeToolActions.value = [];
+    activeSpeaker.value = null;
 
     const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     currentRequestId.value = reqId;
@@ -1929,9 +2546,9 @@ export const BotsPage = component$(() => {
         sess.id,
         text,
         reqId,
-        selectedProvider.value || bot.provider || "openrouter",
-        selectedModel.value || bot.model || "google/gemini-2.5-flash",
-        bot.domain || "all",
+        selectedProvider.value || bot?.provider || "openrouter",
+        selectedModel.value || bot?.model || "google/gemini-3.5-flash-lite",
+        bot?.domain || "all",
         attachmentPayload,
         thinkingEnabled.value ? reasoningEffort.value : "off",
         cmdIdToSend,
@@ -1961,7 +2578,13 @@ export const BotsPage = component$(() => {
         ...resolvedApprovals.value,
         [taskId]: approve ? "approved" : "rejected",
       };
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
+      }
       await refreshBots$();
+      if (activeSession.value?.id) {
+        void loadSessionMessages$(activeSession.value.id);
+      }
     } catch (err: any) {
       errorBanner.value = err?.message || String(err);
     } finally {
@@ -1984,6 +2607,57 @@ export const BotsPage = component$(() => {
       return domOk && appOk && searchOk;
     });
   });
+
+  const filteredGroups = useComputed$(() => {
+    const q = search.value.trim().toLowerCase();
+    return botGroups.value.filter((g) => {
+      if (!q) return true;
+      return (
+        g.name.toLowerCase().includes(q) ||
+        g.slug.toLowerCase().includes(q) ||
+        (g.description || "").toLowerCase().includes(q) ||
+        g.members.some(
+          (m) =>
+            m.name.toLowerCase().includes(q) ||
+            (m.slug || "").toLowerCase().includes(q),
+        )
+      );
+    });
+  });
+
+  const mentionMatch = composerText.value.match(/(^|\s)@([a-zA-Z0-9_-]*)$/);
+  const mentionQuery = mentionMatch ? mentionMatch[2].toLowerCase() : null;
+  const mentionPool: Array<{ id: string; name: string; slug: string; role?: string | null; image_url?: string | null }> =
+    selectedGroup.value
+      ? selectedGroup.value.members
+          .filter((m) => m.is_active && (m.slug || m.id))
+          .map((m) => ({
+            id: m.id,
+            name: m.name,
+            slug: (m.slug || m.id).replace(/^@+/, ""),
+            role: m.role,
+            image_url: m.image_url,
+          }))
+      : bots.value
+          .filter((b) => b.id !== selectedBot.value?.id && Number(b.is_active) === 1 && (b.slug || b.id))
+          .map((b) => ({
+            id: b.id,
+            name: b.name,
+            slug: (b.slug || b.id).replace(/^@+/, ""),
+            role: b.role,
+            image_url: b.image_url,
+          }));
+  const mentionChoices =
+    mentionQuery !== null && !isStreaming.value
+      ? mentionPool
+          .filter(
+            (item) =>
+              !mentionQuery ||
+              item.slug.toLowerCase().includes(mentionQuery) ||
+              item.name.toLowerCase().includes(mentionQuery),
+          )
+          .slice(0, 6)
+      : [];
 
   const activeProfileTitle =
     ctx.profiles.value.find((p) => p.id === ctx.activeProfileId.value)?.title || "Active Profile";
@@ -2020,9 +2694,10 @@ export const BotsPage = component$(() => {
     { id: "crm", label: "CRM" },
     { id: "inbox", label: "Inbox" },
     { id: "social", label: "Social" },
+    { id: "forms", label: "Forms" },
     { id: "blog", label: "Blog" },
     ...cmsHubs.value
-      .filter((h) => !["shop", "crm", "inbox", "social", "blog"].includes(h.slug))
+      .filter((h) => !["shop", "crm", "inbox", "social", "forms", "blog"].includes(h.slug))
       .map((h) => ({ id: h.slug, label: h.title || h.slug })),
   ];
   const currentAppOpt =
@@ -2176,49 +2851,183 @@ export const BotsPage = component$(() => {
                 <LuPlus style="width:0.9rem;height:0.9rem;" />
               </button>
             </div>
+            <div class="bots-kind-bar">
+              <div class="bots-kind-tabs">
+                <button
+                  type="button"
+                  class={`bots-kind-tab ${railFilter.value === "all" ? "bots-kind-tab-active" : ""}`}
+                  onClick$={() => {
+                    railFilter.value = "all";
+                  }}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  class={`bots-kind-tab ${railFilter.value === "bots" ? "bots-kind-tab-active" : ""}`}
+                  onClick$={() => {
+                    railFilter.value = "bots";
+                  }}
+                >
+                  Bots ({bots.value.length})
+                </button>
+                <button
+                  type="button"
+                  class={`bots-kind-tab ${railFilter.value === "groups" ? "bots-kind-tab-active" : ""}`}
+                  onClick$={() => {
+                    railFilter.value = "groups";
+                  }}
+                >
+                  Groups ({botGroups.value.length})
+                </button>
+              </div>
+              <button
+                type="button"
+                class="bots-new-group-btn"
+                title="New Bot Group"
+                onClick$={() => {
+                  editingGroup.value = null;
+                  groupEditorOpen.value = true;
+                }}
+              >
+                <LuUsers style="width:0.75rem;height:0.75rem;" /> New Group
+              </button>
+            </div>
           </div>
 
         <div class="bots-list">
-          {loading.value && bots.value.length === 0 ? (
+          {loading.value && bots.value.length === 0 && botGroups.value.length === 0 ? (
             <div style="padding:1rem;font-size:0.8rem;color:var(--text-secondary);text-align:center;">
               Loading bots...
             </div>
-          ) : filteredBots.value.length === 0 ? (
-            <div style="padding:1rem;font-size:0.78rem;color:var(--text-secondary);text-align:center;">
-              No matching bots.
-            </div>
           ) : (
-            filteredBots.value.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                class={`bots-item ${selectedBotId.value === b.id ? "bots-item-active" : ""}`}
-                onClick$={() => selectBot$(b.id)}
-              >
-                <BotAvatar botId={b.id} name={b.name} imageUrl={b.image_url} size={38} rounded={12} />
-                {b.pending_approvals > 0 && (
-                  <span class="bots-dot" style="top:8px;left:36px;right:auto;" />
-                )}
-                <div class="bots-item-body">
-                  <div class="bots-item-top">
-                    <span class="bots-item-name">
-                      {b.name}
-                      {b.slug && (
-                        <span style="font-weight:400;color:var(--text-secondary);font-size:0.73rem;margin-left:0.3rem;">
-                          @{b.slug}
-                        </span>
+            <>
+              {railFilter.value !== "bots" &&
+                filteredGroups.value.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    class={`bots-item ${selectedGroupId.value === g.id ? "bots-item-active" : ""}`}
+                    onClick$={() => selectGroup$(g.id)}
+                  >
+                    <div class="bots-avatar-stack">
+                      {(g.members.length > 0 ? g.members.slice(0, 3) : [{ id: g.id, name: g.name, image_url: null }]).map(
+                        (m, mIdx) => (
+                          <span
+                            key={m.id}
+                            class="bots-avatar-stack-item"
+                            style={`left:${mIdx * 7}px;top:${mIdx % 2 === 0 ? 4 : 11}px;z-index:${3 - mIdx};`}
+                          >
+                            <BotAvatar
+                              botId={m.id}
+                              name={m.name}
+                              imageUrl={m.image_url}
+                              size={22}
+                              rounded={7}
+                            />
+                          </span>
+                        ),
                       )}
-                    </span>
-                    <span class="bots-item-time">
-                      {formatShortTime(b.last_session_at || b.updated_at)}
-                    </span>
-                  </div>
-                  <div class="bots-item-preview">
-                    {b.last_message_preview || b.role || b.description || "Start chatting"}
-                  </div>
+                    </div>
+                    <div class="bots-item-body">
+                      <div class="bots-item-top">
+                        <span class="bots-item-name">
+                          {g.name}
+                          <span style="font-weight:400;color:var(--text-secondary);font-size:0.71rem;margin-left:0.35rem;">
+                            {g.members.length} bots
+                          </span>
+                        </span>
+                      </div>
+                      <div class="bots-item-preview">
+                        {g.last_message_preview || g.description || "Group conversation"}
+                      </div>
+                    </div>
+                    <div class="bots-item-meta-col">
+                      <span class="bots-item-time">
+                        {formatShortTime(g.last_session_at || g.updated_at)}
+                      </span>
+                      {g.pending_approvals > 0 && <span class="bots-dot-inline" />}
+                    </div>
+                  </button>
+                ))}
+
+              {railFilter.value !== "groups" &&
+                filteredBots.value.map((b) => {
+                  const hasUnread =
+                    Number(b.pending_approvals || 0) > 0 || Number(b.unread_routines || 0) > 0;
+                  const isInactive = Number(b.is_active) === 0;
+                  const routinePause = parseBotRoutinePaused(b.trigger_config);
+                  return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    class={`bots-item ${selectedBotId.value === b.id ? "bots-item-active" : ""}`}
+                    onClick$={() => selectBot$(b.id, true)}
+                  >
+                    <BotAvatar botId={b.id} name={b.name} imageUrl={b.image_url} size={38} rounded={12} />
+                    <div class="bots-item-body">
+                      <div class="bots-item-top">
+                        <span class="bots-item-name">
+                          {b.name}
+                          {b.slug && (
+                            <span style="font-weight:400;color:var(--text-secondary);font-size:0.73rem;margin-left:0.3rem;">
+                              @{b.slug}
+                            </span>
+                          )}
+                          {isInactive && (
+                            <span style="font-size:0.65rem;color:var(--text-secondary);margin-left:0.3rem;">
+                              (Inactive)
+                            </span>
+                          )}
+                          {routinePause && (
+                            <span
+                              style="font-size:0.65rem;color:#F59E0B;margin-left:0.3rem;"
+                              title={routinePause.reason || "Routine paused"}
+                            >
+                              (Routine paused)
+                            </span>
+                          )}
+                          {!routinePause && b.cloud_run_overdue && (
+                            <span
+                              style="font-size:0.65rem;color:#F59E0B;margin-left:0.3rem;"
+                              title="Cloud run overdue. Check your Worker."
+                            >
+                              (Cloud run overdue)
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div class="bots-item-preview">
+                        {b.last_message_preview || b.role || b.description || "Start chatting"}
+                      </div>
+                    </div>
+                    <div class="bots-item-meta-col">
+                      <span class="bots-item-time">
+                        {formatShortTime(b.last_session_at || b.updated_at)}
+                      </span>
+                      {hasUnread && (
+                        <span
+                          class="bots-dot-inline"
+                          title={`${b.unread_routines || 0} unread routine(s), ${b.pending_approvals || 0} approval(s)`}
+                        />
+                      )}
+                    </div>
+                  </button>
+                  );
+                })}
+
+              {((railFilter.value === "groups" && filteredGroups.value.length === 0) ||
+                (railFilter.value === "bots" && filteredBots.value.length === 0) ||
+                (railFilter.value === "all" &&
+                  filteredBots.value.length === 0 &&
+                  filteredGroups.value.length === 0)) && (
+                <div style="padding:1rem;font-size:0.78rem;color:var(--text-secondary);text-align:center;">
+                  {railFilter.value === "groups"
+                    ? "No matching groups yet."
+                    : "No matching bots or groups."}
                 </div>
-              </button>
-            ))
+              )}
+            </>
           )}
         </div>
 
@@ -2226,7 +3035,9 @@ export const BotsPage = component$(() => {
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
             {activeProfileTitle} · App-only Bots
           </span>
-          <span>{bots.value.length} active</span>
+          <span>
+            {bots.value.length} bots · {botGroups.value.length} groups
+          </span>
         </div>
       </aside>
 
@@ -2235,7 +3046,7 @@ export const BotsPage = component$(() => {
         class={`bots-main ${!mobileShowChat.value ? "bots-main-hidden-mobile" : ""}`}
         data-bot-chat-active={mobileShowChat.value ? "true" : undefined}
       >
-        {!selectedBot.value ? (
+        {!selectedBot.value && !selectedGroup.value ? (
           <div class="bots-empty">
             <LuBot style="width:2.4rem;height:2.4rem;color:var(--text-secondary);" />
             <div style="font-size:1.05rem;font-weight:600;color:var(--text-primary);">
@@ -2280,106 +3091,222 @@ export const BotsPage = component$(() => {
           <>
             <div class="bots-top-zone">
             <header class="bots-head">
-              <div class="bots-head-id">
-                <button
-                  type="button"
-                  class="bots-btn bots-btn-icon bots-back-top-btn"
-                  title="Back to Bots"
-                  onClick$={() => {
-                    mobileShowChat.value = false;
-                  }}
-                >
-                  <LuChevronDown style="width:0.9rem;height:0.9rem;transform:rotate(90deg);" />
-                </button>
-                <button
-                  type="button"
-                  class="bots-head-avatar-btn"
-                  title="Bot Settings, Tools & Memory"
-                  onClick$={() => {
-                    editingBot.value = selectedBot.value;
-                    editorOpen.value = true;
-                  }}
-                >
-                  <BotAvatar
-                    botId={selectedBot.value.id}
-                    name={selectedBot.value.name}
-                    imageUrl={selectedBot.value.image_url}
-                    size={36}
-                    rounded={11}
-                  />
-                </button>
-                <div style="min-width:0;">
-                  <div class="bots-head-title">
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                      {selectedBot.value.name}
-                    </span>
-                    {selectedBot.value.slug && (
-                      <span class="bots-pill bots-pill-desktop-only">@{selectedBot.value.slug}</span>
-                    )}
-                    <span class="bots-pill">{selectedBot.value.domain || "all"}</span>
-                    {selectedBot.value.cms_slug && (
-                      <span class="bots-pill bots-pill-desktop-only">
-                        App: {selectedBot.value.cms_slug}
-                      </span>
-                    )}
-                    {selectedBot.value.trigger_type === "cron" && selectedBot.value.schedule_cron && (
-                      <span
-                        class="bots-pill bots-pill-desktop-only"
-                        title={
-                          Number(selectedBot.value.is_published) === 1
-                            ? `Cloud Routine (${selectedBot.value.schedule_cron})`
-                            : `Local Background Routine (${selectedBot.value.schedule_cron})`
-                        }
-                      >
-                        {Number(selectedBot.value.is_published) === 1
-                          ? "Cloud"
-                          : "Runs only while the app is open"} ·{" "}
-                        {selectedBot.value.schedule_cron}
-                      </span>
-                    )}
-                  </div>
-                  <div style="font-size:0.74rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                    {selectedBot.value.role || "Business Bot"} · Spend $
-                    {(selectedBot.value.total_cost || 0).toFixed(4)}
-                  </div>
+              {selectedGroup.value ? (
+                <div class="bots-head-id">
+                  <button
+                    type="button"
+                    class="bots-btn bots-btn-icon bots-back-top-btn"
+                    title="Back to Bots & Groups"
+                    onClick$={() => {
+                      mobileShowChat.value = false;
+                    }}
+                  >
+                    <LuChevronDown style="width:0.9rem;height:0.9rem;transform:rotate(90deg);" />
+                  </button>
+                  <button
+                    type="button"
+                    class="bots-head-trigger"
+                    title="Group Settings & Members"
+                    onClick$={() => {
+                      editingGroup.value = selectedGroup.value;
+                      groupEditorOpen.value = true;
+                    }}
+                  >
+                    <div class="bots-avatar-stack" style="width:40px;height:36px;">
+                      {(selectedGroup.value.members.length > 0
+                        ? selectedGroup.value.members.slice(0, 3)
+                        : [{ id: selectedGroup.value.id, name: selectedGroup.value.name, image_url: null }]
+                      ).map((m, mIdx) => (
+                        <span
+                          key={m.id}
+                          class="bots-avatar-stack-item"
+                          style={`left:${mIdx * 7}px;top:${mIdx % 2 === 0 ? 3 : 10}px;z-index:${3 - mIdx};`}
+                        >
+                          <BotAvatar
+                            botId={m.id}
+                            name={m.name}
+                            imageUrl={m.image_url}
+                            size={22}
+                            rounded={7}
+                          />
+                        </span>
+                      ))}
+                    </div>
+                    <div style="min-width:0;flex:1;">
+                      <div class="bots-head-title">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                          {selectedGroup.value.name}
+                        </span>
+                        <span class="bots-pill">{selectedGroup.value.members.length} bots</span>
+                        {selectedGroup.value.lead_agent_id && (
+                          <span class="bots-pill bots-pill-desktop-only">
+                            Lead:{" "}
+                            {selectedGroup.value.members.find(
+                              (m) => m.id === selectedGroup.value?.lead_agent_id,
+                            )?.name || "Lead Bot"}
+                          </span>
+                        )}
+                        <span class="bots-pill bots-pill-desktop-only">
+                          {selectedGroup.value.routing_mode === "mentions_only"
+                            ? "@mentions only"
+                            : "@mentions or lead"}
+                        </span>
+                      </div>
+                      <div style="font-size:0.74rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {selectedGroup.value.members
+                          .map((m) => `@${(m.slug || m.name).replace(/^@+/, "")}`)
+                          .join(" · ") || "Shared multi-bot room"}
+                      </div>
+                    </div>
+                  </button>
                 </div>
-              </div>
+              ) : (
+                <div class="bots-head-id">
+                  <button
+                    type="button"
+                    class="bots-btn bots-btn-icon bots-back-top-btn"
+                    title="Back to Bots"
+                    onClick$={() => {
+                      mobileShowChat.value = false;
+                    }}
+                  >
+                    <LuChevronDown style="width:0.9rem;height:0.9rem;transform:rotate(90deg);" />
+                  </button>
+                  <button
+                    type="button"
+                    class="bots-head-trigger"
+                    title="Bot Settings, Tools & Memory"
+                    onClick$={() => {
+                      editingBot.value = selectedBot.value;
+                      editorOpen.value = true;
+                    }}
+                  >
+                    <BotAvatar
+                      botId={selectedBot.value!.id}
+                      name={selectedBot.value!.name}
+                      imageUrl={selectedBot.value!.image_url}
+                      size={36}
+                      rounded={11}
+                    />
+                    <div style="min-width:0;flex:1;">
+                      <div class="bots-head-title">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                          {selectedBot.value!.name}
+                        </span>
+                        {selectedBot.value!.slug && (
+                          <span class="bots-pill bots-pill-desktop-only">@{selectedBot.value!.slug}</span>
+                        )}
+                        <span class="bots-pill">{selectedBot.value!.domain || "all"}</span>
+                        {selectedBot.value!.cms_slug && (
+                          <span class="bots-pill bots-pill-desktop-only">
+                            App: {selectedBot.value!.cms_slug}
+                          </span>
+                        )}
+                        {Number(selectedBot.value!.is_active) === 0 && (
+                          <span class="bots-pill" style="color:var(--text-secondary);">
+                            Inactive
+                          </span>
+                        )}
+                        {parseBotRoutinePaused(selectedBot.value!.trigger_config) && (
+                          <span
+                            class="bots-pill"
+                            style="color:#F59E0B;border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.1);"
+                            title={
+                              parseBotRoutinePaused(selectedBot.value!.trigger_config)?.reason ||
+                              "Routine paused. Click to review."
+                            }
+                          >
+                            Routine paused
+                          </span>
+                        )}
+                        {!parseBotRoutinePaused(selectedBot.value!.trigger_config) &&
+                          selectedBot.value!.cloud_run_overdue && (
+                          <span
+                            class="bots-pill"
+                            style="color:#F59E0B;border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.1);"
+                            title="Cloud run overdue. Check your Worker."
+                          >
+                            Cloud run overdue
+                          </span>
+                        )}
+                        {selectedBot.value!.trigger_type === "cron" &&
+                          selectedBot.value!.schedule_cron &&
+                          !parseBotRoutinePaused(selectedBot.value!.trigger_config) && (
+                          <span
+                            class="bots-pill bots-pill-desktop-only"
+                            title={
+                              Number(selectedBot.value!.is_published) === 1
+                                ? `Cloud Routine (${selectedBot.value!.schedule_cron})`
+                                : `Local Background Routine (${selectedBot.value!.schedule_cron})`
+                            }
+                          >
+                            {Number(selectedBot.value!.is_published) === 1
+                              ? "Cloud"
+                              : "Runs only while the app is open"} ·{" "}
+                            {selectedBot.value!.schedule_cron}
+                          </span>
+                        )}
+                      </div>
+                      <div style="font-size:0.74rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {selectedBot.value!.role || "Business Bot"} · Spend $
+                        {(selectedBot.value!.total_cost || 0).toFixed(4)}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              )}
 
               <div class="bots-head-actions">
                 <button
                   type="button"
                   class="bots-btn bots-btn-icon"
                   data-bot-trigger="true"
-                  title={`Past Sessions (${pastSessions.value.length || 1})`}
-                  onClick$={() => {
-                    sessionsMenuOpen.value = !sessionsMenuOpen.value;
+                  title={`Past Sessions & Summaries (${pastSessions.value.length || 1})`}
+                  onClick$={async () => {
+                    const nextOpen = !sessionsMenuOpen.value;
+                    sessionsMenuOpen.value = nextOpen;
                     newChatMenuOpen.value = false;
+                    if (nextOpen) {
+                      try {
+                        if (selectedGroup.value) {
+                          const rows = await listBotGroupSessions(selectedGroup.value.id);
+                          pastSessions.value = rows || [];
+                          setCachedGroupSessions(selectedGroup.value.id, pastSessions.value);
+                        } else if (selectedBot.value) {
+                          const rows = await listBotSessions(selectedBot.value.id);
+                          pastSessions.value = rows || [];
+                          setCachedBotSessions(selectedBot.value.id, pastSessions.value);
+                        }
+                      } catch {
+                        /* keep existing cached sessions */
+                      }
+                    }
                   }}
                 >
                   <LuHistory style="width:0.88rem;height:0.88rem;" />
                 </button>
-                <button
-                  type="button"
-                  class="bots-btn bots-btn-icon bots-head-settings-desktop"
-                  title="Bot Settings, Tools & Memory"
-                  onClick$={() => {
-                    editingBot.value = selectedBot.value;
-                    editorOpen.value = true;
-                  }}
-                >
-                  <LuSettings style="width:0.88rem;height:0.88rem;" />
-                </button>
-                <NewChat
-                  currentMode={botNewChatMode}
-                  isOpen={newChatMenuOpen}
-                  isDesktop={isDesktop}
-                  onNewChat$={handleNewChatAction$}
-                />
+                {selectedGroup.value ? (
+                  <button
+                    type="button"
+                    class="bots-btn bots-btn-primary"
+                    title="Start fresh group session (auto-summarizes previous)"
+                    onClick$={handleNewGroupSession$}
+                  >
+                    <LuPlus style="width:0.85rem;height:0.85rem;" /> New Session
+                  </button>
+                ) : (
+                  <NewChat
+                    currentMode={botNewChatMode}
+                    isOpen={newChatMenuOpen}
+                    isDesktop={isDesktop}
+                    onNewChat$={handleNewChatAction$}
+                  />
+                )}
 
                 {sessionsMenuOpen.value && (
                   <div class="bots-sess-pop" data-bot-popover="true">
                     <div style="padding:0.35rem 0.5rem;font-size:0.7rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">
-                      Sessions ({pastSessions.value.length})
+                      Sessions & Summaries ({pastSessions.value.length})
                     </div>
                     {pastSessions.value.length === 0 ? (
                       <div style="padding:0.75rem;text-align:center;font-size:0.75rem;color:var(--text-secondary);">
@@ -2388,33 +3315,114 @@ export const BotsPage = component$(() => {
                     ) : (
                       pastSessions.value.map((s) => {
                         const isSelectedSess = s.id === activeSession.value?.id;
+                        const isEditingSummary = editingSummarySessId.value === s.id;
                         return (
                           <div
                             key={s.id}
-                            class={`bots-sess-row ${isSelectedSess ? "bots-sess-row-active" : ""}`}
-                            onClick$={async () => {
-                              sessionsMenuOpen.value = false;
-                              await activateSession$(s, selectedBot.value);
-                            }}
+                            style="display:flex;flex-direction:column;gap:0.2rem;border-radius:0.4rem;padding:0.15rem;"
                           >
-                            <SessionIcon session={s} isMobileOrTablet={!isDesktop.value} />
-                            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.79rem;color:var(--text-primary);">
-                              {s.title || "Conversation"}
-                            </span>
-                            <span style="font-size:0.68rem;color:var(--text-secondary);flex-shrink:0;">
-                              {s.message_count || 0}
-                            </span>
-                            <button
-                              type="button"
-                              class="bots-sess-del"
-                              title="Delete session"
-                              onClick$={(e) => {
-                                e.stopPropagation();
-                                void handleDeleteSession$(s.id);
+                            <div
+                              class={`bots-sess-row ${isSelectedSess ? "bots-sess-row-active" : ""}`}
+                              onClick$={async () => {
+                                sessionsMenuOpen.value = false;
+                                if (selectedGroup.value) {
+                                  activeSession.value = s;
+                                  setCachedGroupActiveSession(selectedGroup.value.id, s);
+                                  await loadSessionMessages$(s.id);
+                                } else {
+                                  await activateSession$(s, selectedBot.value);
+                                }
                               }}
                             >
-                              <LuTrash2 style="width:0.78rem;height:0.78rem;" />
-                            </button>
+                              <SessionIcon session={s} isMobileOrTablet={!isDesktop.value} />
+                              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.79rem;color:var(--text-primary);">
+                                {s.title || "Conversation"}
+                              </span>
+                              <span style="font-size:0.68rem;color:var(--text-secondary);flex-shrink:0;">
+                                {s.message_count || 0} msgs · {formatShortTime(s.updated_at)}
+                              </span>
+                              <button
+                                type="button"
+                                class="bots-sess-del"
+                                style="opacity:0.85;"
+                                title="Edit session summary"
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  if (isEditingSummary) {
+                                    editingSummarySessId.value = null;
+                                  } else {
+                                    editingSummarySessId.value = s.id;
+                                    editingSummaryText.value = s.summary || "";
+                                  }
+                                }}
+                              >
+                                <LuPencil style="width:0.72rem;height:0.72rem;" />
+                              </button>
+                              <button
+                                type="button"
+                                class="bots-sess-del"
+                                title="Delete session"
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteSession$(s.id);
+                                }}
+                              >
+                                <LuTrash2 style="width:0.78rem;height:0.78rem;" />
+                              </button>
+                            </div>
+                            {!isEditingSummary && s.summary && (
+                              <div class="bots-sess-summary" title={s.summary}>
+                                {s.summary}
+                              </div>
+                            )}
+                            {isEditingSummary ? (
+                              <div
+                                style="padding:0.25rem 0.45rem 0.4rem;display:flex;flex-direction:column;gap:0.35rem;"
+                                onClick$={(e) => e.stopPropagation()}
+                              >
+                                <textarea
+                                  value={editingSummaryText.value}
+                                  placeholder="Session summary kept for future bot context..."
+                                  style="width:100%;box-sizing:border-box;min-height:62px;font-size:0.74rem;padding:0.35rem 0.45rem;border-radius:6px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);resize:vertical;"
+                                  onInput$={(_, el) => {
+                                    editingSummaryText.value = el.value;
+                                  }}
+                                />
+                                <div style="display:flex;justify-content:flex-end;gap:0.35rem;">
+                                  <button
+                                    type="button"
+                                    class="bots-btn"
+                                    style="height:1.55rem;padding:0 0.55rem;font-size:0.72rem;"
+                                    onClick$={() => {
+                                      editingSummarySessId.value = null;
+                                    }}
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="bots-btn bots-btn-primary"
+                                    style="height:1.55rem;padding:0 0.55rem;font-size:0.72rem;"
+                                    disabled={savingSummary.value}
+                                    onClick$={() => handleSaveSummary$(s.id)}
+                                  >
+                                    {savingSummary.value ? "Saving..." : "Save Summary"}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : s.summary ? (
+                              <div
+                                class="bots-sess-summary"
+                                style="padding:0 0.5rem 0.25rem 1.45rem;cursor:pointer;"
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  editingSummarySessId.value = s.id;
+                                  editingSummaryText.value = s.summary || "";
+                                }}
+                              >
+                                {s.summary}
+                              </div>
+                            ) : null}
                           </div>
                         );
                       })
@@ -2424,7 +3432,7 @@ export const BotsPage = component$(() => {
               </div>
             </header>
 
-            {isPty && visiblePtyTabs.length > 0 && (
+            {!selectedGroup.value && isPty && visiblePtyTabs.length > 0 && (
               <div class="bots-pty-hover-bar">
                 <PtyTabBar
                   tabs={visiblePtyTabsSignal}
@@ -2489,7 +3497,7 @@ export const BotsPage = component$(() => {
             </div>
 
             <div
-              style={`display:${isPty && visiblePtyTabs.length > 0 ? "flex" : "none"};flex:1;min-height:0;flex-direction:column;`}
+              style={`display:${!selectedGroup.value && isPty && visiblePtyTabs.length > 0 ? "flex" : "none"};flex:1;min-height:0;flex-direction:column;`}
             >
               {visiblePtyTabs.map((tab) => (
                 <div
@@ -2535,31 +3543,79 @@ export const BotsPage = component$(() => {
 
             <div
               class="bots-thread"
-              style={isPty && visiblePtyTabs.length > 0 ? "display:none;" : undefined}
+              style={!selectedGroup.value && isPty && visiblePtyTabs.length > 0 ? "display:none;" : undefined}
             >
               {messages.value.length === 0 && !isStreaming.value && (
                 <div class="bots-empty">
-                  <BotAvatar
-                    botId={selectedBot.value.id}
-                    name={selectedBot.value.name}
-                    imageUrl={selectedBot.value.image_url}
-                    size={56}
-                    rounded={18}
-                  />
-                  <div style="font-size:0.95rem;font-weight:600;color:var(--text-primary);">
-                    {selectedBot.value.name} is ready
-                  </div>
-                  <div style="max-width:420px;font-size:0.82rem;">
-                    {selectedBot.value.description ||
-                      selectedBot.value.role ||
-                      "Ask a question or type `/` for scoped commands. Memory persists across sessions."}
-                  </div>
+                  {selectedGroup.value ? (
+                    <>
+                      <div class="bots-avatar-stack" style="width:68px;height:48px;">
+                        {(selectedGroup.value.members.length > 0
+                          ? selectedGroup.value.members.slice(0, 3)
+                          : [{ id: selectedGroup.value.id, name: selectedGroup.value.name, image_url: null }]
+                        ).map((m, mIdx) => (
+                          <span
+                            key={m.id}
+                            class="bots-avatar-stack-item"
+                            style={`left:${mIdx * 16}px;top:${mIdx % 2 === 0 ? 4 : 12}px;z-index:${3 - mIdx};`}
+                          >
+                            <BotAvatar
+                              botId={m.id}
+                              name={m.name}
+                              imageUrl={m.image_url}
+                              size={34}
+                              rounded={10}
+                            />
+                          </span>
+                        ))}
+                      </div>
+                      <div style="font-size:0.95rem;font-weight:600;color:var(--text-primary);">
+                        {selectedGroup.value.name} is ready
+                      </div>
+                      <div style="max-width:460px;font-size:0.82rem;">
+                        {selectedGroup.value.description ||
+                          `Shared room with ${selectedGroup.value.members.map((m) => `@${(m.slug || m.name).replace(/^@+/, "")}`).join(", ")}. Type @ to address specific bots directly.`}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <BotAvatar
+                        botId={selectedBot.value!.id}
+                        name={selectedBot.value!.name}
+                        imageUrl={selectedBot.value!.image_url}
+                        size={56}
+                        rounded={18}
+                      />
+                      <div style="font-size:0.95rem;font-weight:600;color:var(--text-primary);">
+                        {selectedBot.value!.name} is ready
+                      </div>
+                      <div style="max-width:420px;font-size:0.82rem;">
+                        {selectedBot.value!.description ||
+                          selectedBot.value!.role ||
+                          "Ask a question or type `/` for scoped commands. Memory persists across sessions."}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
               {messages.value.map((msg, idx) => {
                 const prev = idx > 0 ? messages.value[idx - 1] : null;
                 const showDateDivider = !prev || dayKey(prev.created_at) !== dayKey(msg.created_at);
+                const senderBot = msg.sender_agent_id
+                  ? bots.value.find((b) => b.id === msg.sender_agent_id) ||
+                    selectedGroup.value?.members.find((m) => m.id === msg.sender_agent_id) ||
+                    null
+                  : null;
+                const showSpeakerHeader =
+                  msg.role === "assistant" && (Boolean(selectedGroup.value) || Boolean(msg.sender_name));
+                const speakerName = msg.sender_name || senderBot?.name || selectedBot.value?.name || "Bot";
+                const speakerSlug =
+                  msg.metadata?.sender_slug || senderBot?.slug || (!selectedGroup.value ? selectedBot.value?.slug : null);
+        const metaTok = Number(msg.metadata?.prompt_total_tokens ?? msg.metadata?.total_tokens ?? 0);
+        const metaDelTok = Number(msg.metadata?.delegated_tokens || 0);
+        const metaCost = Number(msg.metadata?.prompt_total_cost ?? msg.metadata?.total_cost ?? 0);
+
                 return (
                   <div key={msg.id} style="display:flex;flex-direction:column;gap:0.45rem;">
                     {showDateDivider && (
@@ -2568,9 +3624,71 @@ export const BotsPage = component$(() => {
                       </div>
                     )}
                     {msg.role === "user" ? (
-                      <div class="bots-msg-user">{msg.content}</div>
+                      <div style="display:flex;flex-direction:column;align-items:flex-end;">
+                        <div class="bots-msg-user">{msg.content}</div>
+                        <div class="bots-msg-foot" style="justify-content:flex-end;">
+                          <span>{formatShortTime(msg.created_at)}</span>
+                          <button
+                            type="button"
+                            class="bots-msg-foot-btn"
+                            title="Copy message"
+                            onClick$={async () => {
+                              try {
+                                await navigator.clipboard.writeText(msg.content);
+                                copiedIndex.value = idx;
+                                setTimeout(() => {
+                                  if (copiedIndex.value === idx) copiedIndex.value = null;
+                                }, 1500);
+                              } catch {
+                                /* ignore clipboard denial */
+                              }
+                            }}
+                          >
+                            {copiedIndex.value === idx ? (
+                              <>
+                                <LuCheck style="width:0.6875rem;height:0.6875rem;color:var(--success);" />
+                                <span style="color:var(--success);">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <LuCopy style="width:0.6875rem;height:0.6875rem;" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            class="bots-msg-foot-btn"
+                            title="Edit / retry prompt"
+                            onClick$={() => {
+                              composerText.value = msg.content;
+                              setTimeout(() => textareaRef.value?.focus(), 20);
+                            }}
+                          >
+                            <LuRotateCcw style="width:0.6875rem;height:0.6875rem;" />
+                            <span>Retry</span>
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <div class="bots-msg-asst">
+                        {showSpeakerHeader && (
+                          <div class="bots-speaker-row">
+                            <BotAvatar
+                              botId={msg.sender_agent_id || selectedBot.value?.id || "bot"}
+                              name={speakerName}
+                              imageUrl={senderBot?.image_url}
+                              size={20}
+                              rounded={6}
+                            />
+                            <span>{speakerName}</span>
+                            {speakerSlug && (
+                              <span style="font-weight:400;color:var(--text-secondary);font-size:0.71rem;">
+                                @{String(speakerSlug).replace(/^@+/, "")}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {msg.toolActions?.map((tc) => {
                           if (tc.tool === "bot_memory_update" && tc.status !== "failed") {
                             return (
@@ -2579,10 +3697,167 @@ export const BotsPage = component$(() => {
                               </span>
                             );
                           }
+                          if (tc.tool === "session_summary_update" && tc.status !== "failed") {
+                            return (
+                              <span key={tc.id} class="bots-mem-line">
+                                <LuSparkles style="width:0.75rem;height:0.75rem;" /> Updated session summary
+                              </span>
+                            );
+                          }
+                          if (tc.tool === "bot_send_message") {
+                            const targetLabel =
+                              tc.result?.bot_name ||
+                              (tc.args?.bot ? `@${String(tc.args.bot).replace(/^@+/, "")}` : "Peer Bot");
+                            const targetSlug = tc.result?.bot_slug
+                              ? `@${String(tc.result.bot_slug).replace(/^@+/, "")}`
+                              : null;
+                            const delPending = Array.isArray(tc.result?.pending_approvals)
+                              ? tc.result.pending_approvals
+                              : [];
+                            const rawDelStatus = tc.result?.status || tc.status || "completed";
+                            const resolvedDelStatuses = delPending
+                              .map((pa: any) => {
+                                const pid = pa.approval_id || pa.task_id || pa.id || "";
+                                return pid ? effectiveApprovalStates.value[pid] || null : null;
+                              })
+                              .filter(Boolean) as string[];
+                            const delStatus =
+                              rawDelStatus === "waiting_approval" &&
+                              delPending.length > 0 &&
+                              resolvedDelStatuses.length === delPending.length
+                                ? resolvedDelStatuses.every((s) => s === "rejected")
+                                  ? "rejected"
+                                  : resolvedDelStatuses.some((s) => s === "failed")
+                                    ? "failed"
+                                    : "completed"
+                                : rawDelStatus;
+                            const delTokens = Number(tc.result?.tokens || 0);
+                            const delCost = Number(tc.result?.cost || 0);
+                            const targetBotRow = tc.result?.bot_id
+                              ? bots.value.find((b) => b.id === tc.result.bot_id)
+                              : null;
+
+                            return (
+                              <details key={tc.id} class="bots-delegation-card">
+                                <summary class="bots-delegation-summary">
+                                  <BotAvatar
+                                    botId={tc.result?.bot_id || targetLabel}
+                                    name={targetLabel}
+                                    imageUrl={targetBotRow?.image_url}
+                                    size={18}
+                                    rounded={6}
+                                  />
+                                  <span style="font-weight:600;">
+                                    Asked {targetLabel}
+                                    {targetSlug && (
+                                      <span style="font-weight:400;color:var(--text-secondary);margin-left:0.25rem;">
+                                        {targetSlug}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span
+                                    class="bots-pill"
+                                    style={
+                                      delStatus === "failed"
+                                        ? "color:#EF4444;border-color:rgba(239,68,68,0.4);"
+                                        : delStatus === "waiting_approval"
+                                          ? "color:#F59E0B;border-color:rgba(245,158,11,0.4);"
+                                          : undefined
+                                    }
+                                  >
+                                    {delStatus}
+                                  </span>
+                                  {(delTokens > 0 || delCost > 0) && (
+                                    <span style="margin-left:auto;font-size:0.69rem;color:var(--text-secondary);">
+                                      {delTokens} tok · ${delCost.toFixed(4)}
+                                    </span>
+                                  )}
+                                </summary>
+                                <div class="bots-delegation-body">
+                                  {tc.args?.message && (
+                                    <div style="color:var(--text-secondary);font-size:0.74rem;">
+                                      <strong>Brief:</strong> {String(tc.args.message)}
+                                    </div>
+                                  )}
+                                  {tc.result?.reply && (
+                                    <div>
+                                      <MarkdownRenderer content={String(tc.result.reply)} />
+                                    </div>
+                                  )}
+                                  {delPending.map((pa: any) => {
+                                    const pid = pa.approval_id || pa.task_id || pa.id || "";
+                                    if (!pid) return null;
+                                    const localState = effectiveApprovalStates.value[pid];
+                                    return (
+                                      <div key={pid} class="bots-approval-card" style="max-width:100%;">
+                                        <div class="bots-approval-top">
+                                          <span>
+                                            Delegated approval: <code>{pa.tool_name || pa.tool || "action"}</code>
+                                          </span>
+                                          {localState ? (
+                                            <span class="bots-pill">
+                                              {localState === "approved"
+                                                ? "Approved & executed"
+                                                : localState === "failed"
+                                                  ? "Approval failed"
+                                                  : "Rejected"}
+                                            </span>
+                                          ) : (
+                                            <div style="display:flex;gap:0.4rem;">
+                                              <button
+                                                type="button"
+                                                class="bots-btn bots-btn-primary"
+                                                disabled={approvalBusyId.value === pid}
+                                                onClick$={() => handleResolveInlineApproval$(pid, true)}
+                                              >
+                                                <LuCheck style="width:0.78rem;height:0.78rem;" /> Approve
+                                              </button>
+                                              <button
+                                                type="button"
+                                                class="bots-btn"
+                                                disabled={approvalBusyId.value === pid}
+                                                onClick$={() => handleResolveInlineApproval$(pid, false)}
+                                              >
+                                                <LuX style="width:0.78rem;height:0.78rem;" /> Reject
+                                              </button>
+                                            </div>
+                                          )}
+                                        </div>
+                                        {pa.args && (
+                                          <pre class="bots-approval-args">
+                                            {typeof pa.args === "string"
+                                              ? pa.args
+                                              : JSON.stringify(pa.args, null, 2)}
+                                          </pre>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                  {tc.result?.bot_id && tc.result?.target_session_id && (
+                                    <div>
+                                      <button
+                                        type="button"
+                                        class="bots-btn"
+                                        style="height:1.65rem;padding:0 0.6rem;font-size:0.73rem;"
+                                        onClick$={() =>
+                                          openDelegatedSession$(
+                                            tc.result.bot_id,
+                                            tc.result.target_session_id,
+                                          )
+                                        }
+                                      >
+                                        Open {targetSlug || targetLabel} session →
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </details>
+                            );
+                          }
                           const approvalId = tc.result?.approval_id || tc.result?.task_id;
                           const isPendingApproval = tc.result?.awaiting_approval && approvalId;
                           if (isPendingApproval) {
-                            const localState = resolvedApprovals.value[approvalId];
+                            const localState = effectiveApprovalStates.value[approvalId];
                             return (
                               <div key={tc.id} class="bots-approval-card">
                                 <div class="bots-approval-top">
@@ -2591,7 +3866,11 @@ export const BotsPage = component$(() => {
                                   </span>
                                   {localState ? (
                                     <span class="bots-pill">
-                                      {localState === "approved" ? "Approved & executed" : "Rejected"}
+                                      {localState === "approved"
+                                        ? "Approved & executed"
+                                        : localState === "failed"
+                                          ? "Approval failed"
+                                          : "Rejected"}
                                     </span>
                                   ) : (
                                     <div style="display:flex;gap:0.4rem;">
@@ -2631,6 +3910,45 @@ export const BotsPage = component$(() => {
                             <MarkdownRenderer content={msg.content} />
                           </div>
                         )}
+                        <div class="bots-msg-foot" style="justify-content:flex-start;">
+                          <span>{formatShortTime(msg.created_at)}</span>
+                          {msg.content && (
+                            <button
+                              type="button"
+                              class="bots-msg-foot-btn"
+                              title="Copy message"
+                              onClick$={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(msg.content);
+                                  copiedIndex.value = idx;
+                                  setTimeout(() => {
+                                    if (copiedIndex.value === idx) copiedIndex.value = null;
+                                  }, 1500);
+                                } catch {
+                                  /* ignore clipboard denial */
+                                }
+                              }}
+                            >
+                              {copiedIndex.value === idx ? (
+                                <>
+                                  <LuCheck style="width:0.6875rem;height:0.6875rem;color:var(--success);" />
+                                  <span style="color:var(--success);">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <LuCopy style="width:0.6875rem;height:0.6875rem;" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                          {(metaTok > 0 || metaCost > 0 || metaDelTok > 0) && (
+                            <span class="bots-cost-foot" style="padding-left:0.25rem;">
+                              {metaTok} tokens
+                              {metaDelTok > 0 ? ` (+${metaDelTok} delegated)` : ""} · ${metaCost.toFixed(4)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2639,6 +3957,18 @@ export const BotsPage = component$(() => {
 
               {isStreaming.value && (
                 <div class="bots-msg-asst">
+                  {activeSpeaker.value && (
+                    <div class="bots-speaker-row">
+                      <BotAvatar
+                        botId={activeSpeaker.value.id}
+                        name={activeSpeaker.value.name}
+                        imageUrl={bots.value.find((b) => b.id === activeSpeaker.value?.id)?.image_url}
+                        size={20}
+                        rounded={6}
+                      />
+                      <span>{activeSpeaker.value.name} is replying…</span>
+                    </div>
+                  )}
                   {activeToolActions.value.map((tc) =>
                     tc.tool === "bot_memory_update" && tc.status === "completed" ? (
                       <span key={tc.id} class="bots-mem-line">
@@ -2649,7 +3979,11 @@ export const BotsPage = component$(() => {
                   <div class="bots-activity">
                     <LuRefreshCw class="bots-spin" style="width:0.8rem;height:0.8rem;" />
                     <span>
-                      {runningTool ? describeToolActivity(runningTool.tool) : "Thinking…"}
+                      {runningTool
+                        ? describeToolActivity(runningTool.tool, runningTool.args)
+                        : activeSpeaker.value
+                          ? `${activeSpeaker.value.name} is thinking…`
+                          : "Thinking…"}
                     </span>
                   </div>
                   {streamingText.value && (
@@ -2679,6 +4013,44 @@ export const BotsPage = component$(() => {
             )}
 
             <div class="bots-composer">
+              {mentionChoices.length > 0 && (
+                <div class="bots-mention-pop" data-bot-popover="true">
+                  <div style="padding:0.2rem 0.45rem;font-size:0.68rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.04em;">
+                    Mention Bot
+                  </div>
+                  {mentionChoices.map((choice) => (
+                    <button
+                      key={choice.id}
+                      type="button"
+                      class="bots-mention-item"
+                      onClick$={() => {
+                        composerText.value = composerText.value.replace(
+                          /(^|\s)@([a-zA-Z0-9_-]*)$/,
+                          `$1@${choice.slug} `,
+                        );
+                        setTimeout(() => textareaRef.value?.focus(), 20);
+                      }}
+                    >
+                      <BotAvatar
+                        botId={choice.id}
+                        name={choice.name}
+                        imageUrl={choice.image_url}
+                        size={22}
+                        rounded={7}
+                      />
+                      <span style="font-weight:600;">{choice.name}</span>
+                      <span style="color:var(--text-secondary);font-size:0.73rem;">
+                        @{choice.slug}
+                      </span>
+                      {choice.role && (
+                        <span style="margin-left:auto;color:var(--text-secondary);font-size:0.71rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px;">
+                          {choice.role}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
               <input
                 type="file"
                 id="bots-file-input"
@@ -2717,7 +4089,7 @@ export const BotsPage = component$(() => {
                 })}
               />
 
-              {isCli || isPty ? (
+              {!selectedGroup.value && (isCli || isPty) ? (
                 <CliCompose
                   isSessionRunning={isPty && visiblePtyTabs.length > 0}
                   isPty={isPty}
@@ -2881,6 +4253,7 @@ export const BotsPage = component$(() => {
       <BotEditorSlideOver
         open={editorOpen}
         initial={editingBot.value}
+        availableBots={bots.value}
         toolsCatalog={toolsCatalog.value}
         saving={savingEditor}
         saveError={editorSaveError}
@@ -2889,6 +4262,23 @@ export const BotsPage = component$(() => {
           await refreshBots$();
         }}
         onMemoryCleared$={async () => {
+          await refreshBots$();
+        }}
+      />
+      <BotGroupEditorSlideOver
+        open={groupEditorOpen}
+        initial={editingGroup.value}
+        availableBots={bots.value}
+        saving={savingGroupEditor}
+        saveError={groupEditorSaveError}
+        onSave$={handleSaveGroup$}
+        onDeleted$={async (deletedId: string) => {
+          if (selectedGroupId.value === deletedId) {
+            selectedGroupId.value = "";
+            setCachedActiveGroupId(ctx.activeProfileId.value || "default", null);
+            activeSession.value = null;
+            messages.value = [];
+          }
           await refreshBots$();
         }}
       />

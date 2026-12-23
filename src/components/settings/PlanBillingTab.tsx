@@ -4,7 +4,7 @@
 
 import { component$, useSignal, useStylesScoped$, $, type PropFunction } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { LuCreditCard, LuCheckCircle2, LuAlertCircle, LuRocket, LuUsers, LuFolderOpen, LuCalendarClock } from "@qwikest/icons/lucide";
+import { LuCreditCard, LuCheckCircle2, LuAlertCircle, LuRocket, LuUsers, LuFolderOpen, LuCalendarClock, LuInfo } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { FORM_CONTROLS_CSS } from "./settings-styles";
 
@@ -15,6 +15,11 @@ export interface PlanAllocations {
   current_plan: string;
   expires_at?: number | null;
   subscription_status?: string;
+  previous_plan?: string | null;
+  started_at?: number | null;
+  ended_at?: number | null;
+  cancel_at_period_end?: boolean;
+  was_trial?: boolean;
 }
 
 interface PlanBillingTabProps {
@@ -103,6 +108,49 @@ ${FORM_CONTROLS_CSS}
 .plan-hero-billing-val {
   font-size: 1.125rem;
   font-weight: 600;
+}
+
+.plan-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  margin-left: 0.125rem;
+  border: none;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.plan-info-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.plan-info-card {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0.75rem;
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  position: relative;
+  z-index: 10;
+  box-sizing: border-box;
+}
+
+.plan-info-card-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  line-height: 1.4;
 }
 
 .plan-trial-banner {
@@ -297,6 +345,7 @@ export const PlanBillingTab = component$<PlanBillingTabProps>(({
   const ctx = useAppContext();
   const assigningProfile = useSignal<string | null>(null);
   const actionMessage = useSignal<{ type: "success" | "error"; text: string } | null>(null);
+  const showPlanInfo = useSignal(false);
 
   const licStatus = (
     planAllocations?.subscription_status ||
@@ -327,12 +376,85 @@ export const PlanBillingTab = component$<PlanBillingTabProps>(({
   const isTrial = licStatus === "trial" || org?.subscription_status?.toLowerCase() === "trial" || ctx.license.value?.status?.toLowerCase() === "trial";
 
   const nowSec = Date.now() / 1000;
+  const planStartedAt =
+    normalizeUnixSeconds(planAllocations?.started_at) ??
+    normalizeUnixSeconds(org?.created_at);
+  const hasStartDate = planStartedAt !== null && planStartedAt > 0;
   const subExpiresAt =
+    normalizeUnixSeconds(planAllocations?.ended_at) ??
     normalizeUnixSeconds(planAllocations?.expires_at) ??
     normalizeUnixSeconds(ctx.license.value?.expires_at) ??
     normalizeUnixSeconds(org?.subscription_expires_at);
   const hasExpiryDate = subExpiresAt !== null && subExpiresAt > 0;
   const hasFutureSub = Boolean(subExpiresAt !== null && subExpiresAt > nowSec);
+  const isScheduledCancel =
+    Boolean(planAllocations?.cancel_at_period_end) ||
+    (licStatus === "grace" && hasFutureSub) ||
+    (licStatus === "cancelled" && hasFutureSub);
+  const wasTrial = Boolean(planAllocations?.was_trial) || isTrial;
+  const isEndedStatus =
+    licStatus === "expired" ||
+    licStatus === "cancelled" ||
+    licStatus === "inactive" ||
+    licStatus === "past_due";
+  const isPlanEnded =
+    !hasFutureSub &&
+    (displayPlanDetails.name === "FREE" || !isLicActive) &&
+    (hasExpiryDate || isEndedStatus);
+
+  const rawPreviousPlan = (
+    planAllocations?.previous_plan ||
+    (orgPlan && orgPlan !== "FREE" ? orgPlan : "") ||
+    (ctx.license.value?.plan && ctx.license.value.plan.trim().toUpperCase() !== "FREE" ? ctx.license.value.plan : "")
+  ).trim().toUpperCase();
+  const endedPlanName =
+    rawPreviousPlan && rawPreviousPlan !== "FREE" && rawPreviousPlan !== "STARTER"
+      ? getPlanDetails(rawPreviousPlan).name
+      : null;
+
+  const billingLabel = isPlanEnded
+    ? wasTrial
+      ? hasExpiryDate ? "Trial Ended" : "Trial Status"
+      : licStatus === "cancelled"
+        ? hasExpiryDate ? "Cancelled · Ended" : "Billing Status"
+        : hasExpiryDate ? "Ended On" : "Billing Status"
+    : displayPlanDetails.name === "FREE"
+      ? "Billing Status"
+      : isTrial
+        ? hasFutureSub ? "Trial Active Till" : "Trial Ended"
+        : isScheduledCancel && hasFutureSub
+          ? "Ends On"
+          : hasFutureSub
+            ? "Active Till"
+            : hasExpiryDate
+              ? "Ended On"
+              : "Active Till";
+
+  const billingValue = isPlanEnded
+    ? hasExpiryDate
+      ? formatDate(subExpiresAt!)
+      : licStatus === "cancelled"
+        ? "Cancelled"
+        : "Ended"
+    : displayPlanDetails.name === "FREE"
+      ? "Free Tier"
+      : hasExpiryDate
+        ? formatDate(subExpiresAt!)
+        : "Active";
+
+  const endedBannerText = (() => {
+    if (!isPlanEnded) return null;
+    const planLabel = endedPlanName ? `${endedPlanName} ` : "";
+    if (wasTrial) {
+      return hasExpiryDate
+        ? `Your ${planLabel}trial ended on ${formatDate(subExpiresAt!)}. You are currently on the FREE tier.`
+        : `Your ${planLabel}trial has ended. You are currently on the FREE tier.`;
+    }
+    const statusPhrase = licStatus === "cancelled" ? "was cancelled and ended" : "ended";
+    return hasExpiryDate
+      ? `Your ${planLabel}plan ${statusPhrase} on ${formatDate(subExpiresAt!)}. You are currently on the FREE tier.`
+      : `Your ${planLabel}subscription ${licStatus === "cancelled" ? "was cancelled and has ended" : "has ended"}. You are currently on the FREE tier.`;
+  })();
 
   const handleAssignPlan = $(async (profileId: string, targetPlan: string) => {
     assigningProfile.value = profileId;
@@ -364,31 +486,84 @@ export const PlanBillingTab = component$<PlanBillingTabProps>(({
           <div class="plan-hero-billing">
             <div class="plan-hero-billing-label">
               <LuCalendarClock class="w-3.5 h-3.5" />
-              {displayPlanDetails.name === "FREE"
-                ? "Billing Status"
-                : isTrial
-                  ? (hasFutureSub ? "Trial Active Till" : "Trial Status")
-                  : hasFutureSub
-                    ? "Active Till"
-                    : hasExpiryDate
-                      ? "Expired On"
-                      : "Active Till"}
+              {billingLabel}
+              {hasStartDate && (
+                <button
+                  type="button"
+                  class="plan-info-btn"
+                  aria-label="Plan start date info"
+                  aria-expanded={showPlanInfo.value}
+                  title={`Started on ${formatDate(planStartedAt!)}`}
+                  onClick$={() => {
+                    showPlanInfo.value = !showPlanInfo.value;
+                  }}
+                >
+                  <LuInfo class="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <div class="plan-hero-billing-val">
-              {displayPlanDetails.name === "FREE"
-                ? "Free Tier"
-                : hasExpiryDate
-                  ? formatDate(subExpiresAt!)
-                  : "Active"}
+              {billingValue}
             </div>
           </div>
         </div>
+
+        {showPlanInfo.value && hasStartDate && (
+          <div class="plan-info-card">
+            <LuInfo class="w-4 h-4 flex-shrink-0" />
+            <div class="plan-info-card-body">
+              <span>
+                Plan started on <strong>{formatDate(planStartedAt!)}</strong>
+              </span>
+              {hasExpiryDate && (
+                <span>
+                  {" · "}
+                  {isPlanEnded ? "Ended on" : isScheduledCancel ? "Ends on" : "Valid till"}{" "}
+                  <strong>{formatDate(subExpiresAt!)}</strong>
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         {isTrial && hasFutureSub && (
           <div class="plan-trial-banner">
             <LuAlertCircle class="w-5 h-5 flex-shrink-0" />
             <div style="font-size:0.9375rem; font-weight:500;">
               Your {displayPlanDetails.name} trial ends soon. You will be automatically downgraded to the FREE tier unless you upgrade.
+              {hasStartDate && (
+                <div style="font-size:0.8125rem; opacity:0.88; margin-top:0.25rem; font-weight:400;">
+                  Started on {formatDate(planStartedAt!)}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!isTrial && isScheduledCancel && hasFutureSub && hasExpiryDate && (
+          <div class="plan-trial-banner">
+            <LuInfo class="w-5 h-5 flex-shrink-0" />
+            <div style="font-size:0.9375rem; font-weight:500;">
+              Your {displayPlanDetails.name} subscription has been cancelled and will end on {formatDate(subExpiresAt!)}. You will be downgraded to the FREE tier after that date.
+              {hasStartDate && (
+                <div style="font-size:0.8125rem; opacity:0.88; margin-top:0.25rem; font-weight:400;">
+                  Started on {formatDate(planStartedAt!)}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {endedBannerText && (
+          <div class="plan-trial-banner">
+            <LuInfo class="w-5 h-5 flex-shrink-0" />
+            <div style="font-size:0.9375rem; font-weight:500;">
+              {endedBannerText}
+              {hasStartDate && (
+                <div style="font-size:0.8125rem; opacity:0.88; margin-top:0.25rem; font-weight:400;">
+                  Started on {formatDate(planStartedAt!)}
+                </div>
+              )}
             </div>
           </div>
         )}

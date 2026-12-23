@@ -85,7 +85,19 @@ export const createProject = (name: string, slug: string) =>
   invoke<Profile>("create_project", { name, slug });
 
 export const getPlanAllocations = () =>
-  invoke<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string; expires_at: number | null; subscription_status: string }>("get_plan_allocations");
+  invoke<{
+    total_slots: number;
+    used_slots: number;
+    available_slots: number;
+    current_plan: string;
+    expires_at: number | null;
+    subscription_status: string;
+    previous_plan?: string | null;
+    started_at?: number | null;
+    ended_at?: number | null;
+    cancel_at_period_end?: boolean;
+    was_trial?: boolean;
+  }>("get_plan_allocations");
 
 export const assignProfilePlan = (profileId: string, targetPlan: string) =>
   invoke<Profile>("assign_profile_plan", { profileId, targetPlan });
@@ -1547,11 +1559,14 @@ import type {
   AutomationCfStatus,
   AutomationRunRow,
   AutomationTriggerResult,
+  BotGroupRow,
   BotRow,
   CreateAutomationInput,
+  CreateBotGroupInput,
   CreateBotInput,
   DescribedAutomationDraft,
   UpdateAutomationInput,
+  UpdateBotGroupInput,
   UpdateBotInput,
 } from './types';
 
@@ -1597,23 +1612,11 @@ export const fireAutomationEvent = (eventName: string, payload?: Record<string, 
     payload: payload ?? {},
   });
 
-export const deployAutomationWorker = (cfAccountId?: string | null, cfApiToken?: string | null) =>
-  invoke<any>('deploy_automation_worker', {
-    cfAccountId: cfAccountId ?? null,
-    cfApiToken: cfApiToken ?? null,
-  });
-
 export const rotateAutomationSigningSecret = (cfAccountId?: string | null, cfApiToken?: string | null) =>
   invoke<{ ok: boolean; worker_name: string }>('rotate_automation_signing_secret', {
     cfAccountId: cfAccountId ?? null,
     cfApiToken: cfApiToken ?? null,
   });
-
-export const syncAutomationAiSecrets = (providers: string[]) =>
-  invoke<{ ok: boolean; worker_name: string; synced_providers: string[] }>(
-    'sync_automation_ai_secrets',
-    { providers },
-  );
 
 export const generateAutomationWebhookToken = (id: string) =>
   invoke<{ ok: boolean; tokenOnce: string; webhookUrl: string | null }>(
@@ -1641,6 +1644,9 @@ export const updateBot = (data: UpdateBotInput) =>
 export const clearBotMemory = (id: string) =>
   invoke<BotRow>('clear_bot_memory', { id });
 
+export const markBotRoutinesRead = (botId: string) =>
+  invoke<void>('mark_bot_routines_read', { botId });
+
 export const deleteBot = (id: string) =>
   invoke<void>('delete_bot', { id });
 
@@ -1650,11 +1656,40 @@ export const openBotSession = (botId: string) =>
 export const newBotSession = (botId: string) =>
   invoke<import('./types').ChatSession>('new_bot_session', { botId });
 
+export const checkWorkerBotPublishReady = () =>
+  invoke<{ ok: boolean; bot_routines: boolean; worker_url?: string }>(
+    'check_worker_bot_publish_ready',
+  );
+
 export const listBotSessions = (botId: string) =>
   safeInvoke<import('./types').ChatSession[]>('list_bot_sessions', { botId }, [], 15000);
 
+export const updateChatSessionSummary = (sessionId: string, summary: string) =>
+  invoke<import('./types').ChatSession>('update_chat_session_summary', { sessionId, summary });
+
 export const seedStarterBots = () =>
   invoke<BotRow[]>('seed_starter_bots');
+
+export const listBotGroups = () =>
+  safeInvoke<BotGroupRow[]>('list_bot_groups', undefined, [], 15000);
+
+export const createBotGroup = (data: CreateBotGroupInput) =>
+  invoke<BotGroupRow>('create_bot_group', { data });
+
+export const updateBotGroup = (data: UpdateBotGroupInput) =>
+  invoke<BotGroupRow>('update_bot_group', { data });
+
+export const deleteBotGroup = (id: string) =>
+  invoke<void>('delete_bot_group', { id });
+
+export const openBotGroupSession = (groupId: string) =>
+  invoke<import('./types').ChatSession>('open_bot_group_session', { groupId });
+
+export const newBotGroupSession = (groupId: string) =>
+  invoke<import('./types').ChatSession>('new_bot_group_session', { groupId });
+
+export const listBotGroupSessions = (groupId: string) =>
+  safeInvoke<import('./types').ChatSession[]>('list_bot_group_sessions', { groupId }, [], 15000);
 
 // ── Artifacts (slides, report, video, carousel) IPC ──────────────────────────
 

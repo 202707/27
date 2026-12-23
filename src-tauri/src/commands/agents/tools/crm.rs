@@ -470,6 +470,13 @@ async fn save_inbox_draft_for_contact(
 // ── Existing Tools (maintained + hardened) ────────────────────────────────────
 
 pub async fn contact_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    super::helpers::run_idempotent_write(ctx, "contact_create", &args, || {
+        contact_create_impl(args.clone(), ctx)
+    })
+    .await
+}
+
+async fn contact_create_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let name = args
         .get("name")
         .and_then(Value::as_str)
@@ -1941,7 +1948,13 @@ pub async fn crm_create_proposal_draft(args: Value, ctx: &ToolCtx<'_>) -> Result
         .unwrap_or_default();
 
     let apr_title = format!("Create proposal draft \"{}\" for {}", title, contact_name);
-    let idem = format!("proposal_draft:{}:{}:{}", profile_id, contact_id, title.to_lowercase());
+    let idem = args
+        .get("idempotency_key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|k| format!("proposal_draft:{}:{}", profile_id, k))
+        .unwrap_or_else(|| format!("proposal_draft:{}:{}:{}", profile_id, contact_id, title.to_lowercase()));
     queue_approval_item(
         conn,
         profile_id,

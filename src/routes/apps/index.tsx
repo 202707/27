@@ -7,12 +7,12 @@
 //   Content / Blog, CRM & Tools, Community, Store).
 //   Installable apps feature on-demand schema provisioning and subscription gating.
 //
-// IPC commands used: get_installed_apps, install_app
+// IPC commands used: get_profile_apps, install_app, toggle_hidden_app
 
 import { component$, useSignal, useStyles$, $, type QRL, useComputed$, useVisibleTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
-import { LuSearch, LuX } from "@qwikest/icons/lucide";
+import { LuRefreshCw, LuSearch, LuX } from "@qwikest/icons/lucide";
 import type { AppsDashboardCardIconId } from "~/components/AppsDashboardCard";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 import { MobileAppDock } from "~/components/MobileAppDock";
@@ -606,27 +606,66 @@ const PAGE_STYLE = `
     display: none;
     margin-bottom: 1rem;
     width: 100%;
+    align-items: center;
+    gap: 0.5rem;
   }
 
   @media (max-width: 768px) {
     .mobile-search-wrapper {
-      display: block;
+      display: flex;
     }
+  }
+
+  .mobile-refresh-btn {
+    height: 2.35rem;
+    width: 2.35rem;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-sizing: border-box;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .mobile-refresh-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
   }
 `;
 
-const appsSessionCache: { current: string[] | null } = { current: null };
+const appsSessionCache: { profileId: string | null; current: string[] | null } = {
+  profileId: null,
+  current: null,
+};
+const hiddenAppsSessionCache: { profileId: string | null; current: string[] | null } = {
+  profileId: null,
+  current: null,
+};
 
 export default component$(() => {
   useStyles$(PAGE_STYLE);
   const ctx = useAppContext();
   const viewMode = ctx.viewMode.value;
   const nav = useNavigate();
+  const activeProfileId = ctx.activeProfileId.value;
 
-  // ── Installed apps state (using module session cache for 0ms hydration) ───
+  // ── Installed & hidden apps state (using module session cache for 0ms hydration) ───
   const installingApp = useSignal<string | null>(null);
   const installedAppsList = useSignal<string[]>(
-    appsSessionCache.current || ctx.installedApps.value || []
+    (appsSessionCache.profileId === activeProfileId ? appsSessionCache.current : null) ||
+      ctx.installedApps.value ||
+      []
+  );
+  const hiddenAppsList = useSignal<string[]>(
+    (hiddenAppsSessionCache.profileId === activeProfileId ? hiddenAppsSessionCache.current : null) ||
+      []
   );
 
   const searchQuery = useComputed$(() => (ctx.appsSearchQuery.value || "").toLowerCase().trim());
@@ -642,8 +681,15 @@ export default component$(() => {
     );
   });
 
+  const visibleListApps = useComputed$(() => {
+    const hiddenSet = new Set(hiddenAppsList.value);
+    return filteredApps.value.filter((a) => !hiddenSet.has(a.id ?? slugifyAppId(a.name)));
+  });
+
   const hasAnyResults = useComputed$(() => {
-    return filteredApps.value.length > 0;
+    return ctx.viewMode.value === "grid"
+      ? filteredApps.value.length > 0
+      : visibleListApps.value.length > 0;
   });
 
   // ── Desktop app-tab registration helper ────────────────────────────────────
@@ -696,6 +742,31 @@ export default component$(() => {
       registerOpenAppTab({ id, name, color, iconId, baseHref });
     });
 
+  const makeToggleHideHandler = (appKey: string): QRL<() => void> =>
+    $(async () => {
+      const prev = hiddenAppsList.value;
+      const isCurrentlyHidden = prev.includes(appKey);
+      const optimistic = isCurrentlyHidden
+        ? prev.filter((id) => id !== appKey)
+        : [...prev, appKey];
+      hiddenAppsList.value = optimistic;
+      hiddenAppsSessionCache.profileId = ctx.activeProfileId.value;
+      hiddenAppsSessionCache.current = optimistic;
+
+      try {
+        const updated = await invoke<string[]>("toggle_hidden_app", { appId: appKey });
+        if (Array.isArray(updated)) {
+          hiddenAppsList.value = updated;
+          hiddenAppsSessionCache.profileId = ctx.activeProfileId.value;
+          hiddenAppsSessionCache.current = updated;
+        }
+      } catch (e) {
+        console.error("[apps] toggle_hidden_app failed:", e);
+        hiddenAppsList.value = prev;
+        hiddenAppsSessionCache.current = prev;
+      }
+    });
+
   // ── Install handler factory ───────────────────────────────────────────────
   const makeInstallHandler = (
     appId: string,
@@ -710,6 +781,7 @@ export default component$(() => {
       try {
         const updated = await invoke<string[]>("install_app", { appId });
         installedAppsList.value = updated;
+        appsSessionCache.profileId = ctx.activeProfileId.value;
         appsSessionCache.current = updated;
         ctx.installedApps.value = updated;
         registerOpenAppTab({
@@ -728,29 +800,54 @@ export default component$(() => {
       }
     });
 
-  // Proactively fetch installed apps with timeout & session cache (never freezes UI)
+  // Proactively fetch installed & hidden apps with timeout & session cache (never freezes UI)
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
-    if (appsSessionCache.current && appsSessionCache.current.length > 0) {
-      installedAppsList.value = appsSessionCache.current;
-      return;
-    }
-    if (ctx.installedApps.value && ctx.installedApps.value.length > 0) {
+    const pid = ctx.activeProfileId.value;
+    const hasInstalledCache =
+      appsSessionCache.profileId === pid &&
+      appsSessionCache.current &&
+      appsSessionCache.current.length > 0;
+    const hasHiddenCache =
+      hiddenAppsSessionCache.profileId === pid && hiddenAppsSessionCache.current !== null;
+
+    if (hasInstalledCache) {
+      installedAppsList.value = appsSessionCache.current!;
+    } else if (ctx.installedApps.value && ctx.installedApps.value.length > 0) {
       installedAppsList.value = ctx.installedApps.value;
+      appsSessionCache.profileId = pid;
       appsSessionCache.current = ctx.installedApps.value;
+    }
+
+    if (hasHiddenCache) {
+      hiddenAppsList.value = hiddenAppsSessionCache.current!;
+    }
+
+    if (hasInstalledCache && hasHiddenCache && ctx.routeRefreshNonce.value === 0) {
       return;
     }
+
     try {
-      const apps = await Promise.race([
-        invoke<string[]>("get_installed_apps"),
-        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+      const profileApps = await Promise.race([
+        invoke<{ installed: string[]; pinned: string[]; hidden: string[] }>("get_profile_apps"),
+        new Promise<{ installed: string[]; pinned: string[]; hidden: string[] } | null>((resolve) =>
+          setTimeout(() => resolve(null), 1500)
+        ),
       ]);
-      if (Array.isArray(apps) && apps.length > 0) {
-        installedAppsList.value = apps;
-        appsSessionCache.current = apps;
+      if (profileApps) {
+        if (Array.isArray(profileApps.installed) && profileApps.installed.length > 0) {
+          installedAppsList.value = profileApps.installed;
+          appsSessionCache.profileId = pid;
+          appsSessionCache.current = profileApps.installed;
+        }
+        if (Array.isArray(profileApps.hidden)) {
+          hiddenAppsList.value = profileApps.hidden;
+          hiddenAppsSessionCache.profileId = pid;
+          hiddenAppsSessionCache.current = profileApps.hidden;
+        }
       }
     } catch (e) {
-      console.error("[apps] Failed to load installed apps:", e);
+      console.error("[apps] Failed to load profile apps:", e);
     }
   });
 
@@ -776,6 +873,8 @@ export default component$(() => {
     const tabId = app.id ?? slugifyAppId(app.name);
     const existingTab = ctx.openAppTabs.value.find((t) => t.id === tabId);
     const resumeHref = existingTab?.lastPath || app.href;
+    const isHidden = hiddenAppsList.value.includes(tabId);
+    const toggleHide$ = layout === "grid" ? makeToggleHideHandler(tabId) : undefined;
 
     if (app.id) {
       const isInstalled =
@@ -809,6 +908,8 @@ export default component$(() => {
           isInstalled={isInstalled && !cardUpgradeRequired}
           installing={isInstalling}
           upgradeRequired={cardUpgradeRequired}
+          isHidden={isHidden}
+          onToggleHide$={toggleHide$}
           onOpen$={cardUpgradeRequired ? undefined : makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href)}
           onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href, app.name, app.color, app.iconId)}
           layout={layout}
@@ -837,6 +938,8 @@ export default component$(() => {
           installing={installingApp.value === "shop"}
           upgradeRequired={shopSubUpgradeRequired}
           faded={!isShopInstalled && !shopSubUpgradeRequired}
+          isHidden={isHidden}
+          onToggleHide$={toggleHide$}
           onOpen$={shopSubUpgradeRequired ? undefined : (isShopInstalled ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined)}
           onInstall$={shopSubUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan"); }) : (isShopInstalled ? undefined : makeInstallHandler("shop", "/dashboard/shop", "Shop", "#F97316", "shop"))}
           layout={layout}
@@ -862,6 +965,8 @@ export default component$(() => {
           isInstalled={isStoreInstalled}
           installing={installingApp.value === "store"}
           faded={!isStoreInstalled}
+          isHidden={isHidden}
+          onToggleHide$={toggleHide$}
           onOpen$={isStoreInstalled ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined}
           onInstall$={isStoreInstalled ? undefined : makeInstallHandler("store", "/dashboard/store", "Store (Digital)", "#F59E0B", "digital-download")}
           layout={layout}
@@ -885,6 +990,8 @@ export default component$(() => {
         footerColor={app.color}
         iconId={app.iconId}
         ctaLabel={isLive ? "Open" : "Soon"}
+        isHidden={isHidden}
+        onToggleHide$={toggleHide$}
         onOpen$={isLive ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined}
         layout={layout}
       />
@@ -895,7 +1002,7 @@ export default component$(() => {
     <div class="apps-page-root">
       {/* Mobile Searchbar — shown on page top on mobile breakpoint */}
       <div class="mobile-search-wrapper">
-        <div style="position:relative;display:flex;align-items:center;width:100%;">
+        <div style="position:relative;display:flex;align-items:center;flex:1;min-width:0;">
           <LuSearch style="position:absolute;left:0.75rem;width:0.95rem;height:0.95rem;color:var(--text-secondary);pointer-events:none;" />
           <input
             type="text"
@@ -915,23 +1022,52 @@ export default component$(() => {
             </button>
           )}
         </div>
+        <button
+          type="button"
+          class="mobile-refresh-btn"
+          onClick$={$(() => window.location.reload())}
+          title="Refresh App"
+          aria-label="Refresh App"
+        >
+          <LuRefreshCw style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+        </button>
       </div>
 
       {!hasAnyResults.value ? (
         <div style="text-align:center;padding:3rem 1rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.75rem;margin-bottom:2rem;">
-          <div style="font-size:1rem;font-weight:600;color:var(--text-primary);margin-bottom:0.35rem;">
-            No apps found
-          </div>
-          <div style="font-size:0.8125rem;color:var(--text-secondary);margin-bottom:1rem;">
-            No apps matching "{ctx.appsSearchQuery.value}"
-          </div>
-          <button
-            type="button"
-            onClick$={() => { ctx.appsSearchQuery.value = ""; }}
-            style="display:inline-flex;align-items:center;gap:0.35rem;padding:0.4rem 0.85rem;border-radius:0.375rem;font-size:0.78rem;font-weight:600;background:var(--surface-3);color:var(--text-primary);border:1px solid var(--border);cursor:pointer;"
-          >
-            Clear Search
-          </button>
+          {ctx.appsSearchQuery.value ? (
+            <>
+              <div style="font-size:1rem;font-weight:600;color:var(--text-primary);margin-bottom:0.35rem;">
+                No apps found
+              </div>
+              <div style="font-size:0.8125rem;color:var(--text-secondary);margin-bottom:1rem;">
+                No apps matching "{ctx.appsSearchQuery.value}"
+              </div>
+              <button
+                type="button"
+                onClick$={() => { ctx.appsSearchQuery.value = ""; }}
+                style="display:inline-flex;align-items:center;gap:0.35rem;padding:0.4rem 0.85rem;border-radius:0.375rem;font-size:0.78rem;font-weight:600;background:var(--surface-3);color:var(--text-primary);border:1px solid var(--border);cursor:pointer;"
+              >
+                Clear Search
+              </button>
+            </>
+          ) : (
+            <>
+              <div style="font-size:1rem;font-weight:600;color:var(--text-primary);margin-bottom:0.35rem;">
+                All apps are hidden
+              </div>
+              <div style="font-size:0.8125rem;color:var(--text-secondary);margin-bottom:1rem;">
+                Switch to Grid View to unhide apps.
+              </div>
+              <button
+                type="button"
+                onClick$={() => { ctx.viewMode.value = "grid"; }}
+                style="display:inline-flex;align-items:center;gap:0.35rem;padding:0.4rem 0.85rem;border-radius:0.375rem;font-size:0.78rem;font-weight:600;background:var(--surface-3);color:var(--text-primary);border:1px solid var(--border);cursor:pointer;"
+              >
+                Switch to Grid View
+              </button>
+            </>
+          )}
         </div>
       ) : viewMode === "grid" ? (
         <div class="apps-grid-wrap">
@@ -942,7 +1078,7 @@ export default component$(() => {
       ) : (
         <div class="apps-grid-wrap">
           {CATEGORIES.map((category) => {
-            const categoryApps = filteredApps.value.filter((a) => a.category === category);
+            const categoryApps = visibleListApps.value.filter((a) => a.category === category);
             if (categoryApps.length === 0) return null;
 
             return (

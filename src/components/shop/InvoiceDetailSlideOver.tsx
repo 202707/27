@@ -14,7 +14,7 @@ import {
 import { LuPrinter, LuDownload, LuCreditCard, LuHistory, LuSparkles, LuPencil, LuImage, LuExternalLink } from "@qwikest/icons/lucide";
 import { WhatsAppIcon } from "./InvoicePrintModal";
 import { SlideOver } from "~/components/SlideOver";
-import { fmtMoney } from "~/lib/fin-format";
+import { fmtMoney, paymentDateInputToUnix, toLocalDateStr } from "~/lib/fin-format";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { safeInvoke } from "~/lib/ipc";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
@@ -182,6 +182,7 @@ export interface InvoiceDetailSlideOverProps {
   detail: Signal<InvoiceDetail | null>;
   loading: Signal<boolean>;
   error: Signal<string | null>;
+  zIndex?: number;
   onEdit$?: PropFunction<(detail: InvoiceDetail) => void>;
   onEditInPos$?: PropFunction<(detail: InvoiceDetail) => void>;
   onEditInCustom$?: PropFunction<(detail: InvoiceDetail) => void>;
@@ -196,10 +197,10 @@ export interface InvoiceDetailSlideOverProps {
 const fmt = (n: number, currency?: string) => fmtMoney(n, currency);
 
 const fmtDate = (ts: number) =>
-  new Date(ts * 1000).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  new Date(ts > 20000000000 ? ts : ts * 1000).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
 const fmtDateTime = (ts: number) =>
-  new Date(ts * 1000).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(ts > 20000000000 ? ts : ts * 1000).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const PAY_ICON: Record<string, string> = {
   cash: "💵",
@@ -310,7 +311,7 @@ const STYLES = `
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
-  ({ open, invoice, detail, loading, error, onEdit$, onEditInPos$, onEditInCustom$, onPrint$, onDownload$, onWhatsApp$, onPaymentRecorded$ }) => {
+  ({ open, invoice, detail, loading, error, zIndex, onEdit$, onEditInPos$, onEditInCustom$, onPrint$, onDownload$, onWhatsApp$, onPaymentRecorded$ }) => {
     useStylesScoped$(STYLES);
     const inv = invoice.value;
 
@@ -362,6 +363,7 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
     const showCollect = useSignal(false);
     const collectAmount = useSignal("");
     const collectMode = useSignal("cash");
+    const collectDate = useSignal(toLocalDateStr());
     const collectRef = useSignal("");
     const collectNotes = useSignal("");
     const collecting = useSignal(false);
@@ -394,6 +396,7 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
     const handleOpenCollect = $(() => {
       collectAmount.value = inv ? String(inv.amount_due) : "";
       collectMode.value = "cash";
+      collectDate.value = toLocalDateStr();
       collectRef.value = "";
       collectNotes.value = "";
       collectError.value = null;
@@ -415,6 +418,7 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
             invoice_id: inv.id,
             amount: amt,
             payment_mode: collectMode.value,
+            payment_date: paymentDateInputToUnix(collectDate.value) ?? null,
             reference: collectRef.value.trim() || null,
             notes: collectNotes.value.trim() || null,
           },
@@ -446,6 +450,7 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
           title={inv?.doc_number ?? "Invoice"}
           subtitle={inv ? fmtDate(inv.doc_date) : ""}
           width="480px"
+          zIndex={zIndex}
         >
           {inv && (
             <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -572,6 +577,15 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
                     <div>
+                      <label style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Payment Date</label>
+                      <input
+                        type="date"
+                        value={collectDate.value}
+                        onInput$={(e) => { collectDate.value = (e.target as HTMLInputElement).value; }}
+                        style={inpStyle}
+                      />
+                    </div>
+                    <div>
                       <label style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Reference / Txn ID</label>
                       <input
                         type="text"
@@ -581,16 +595,16 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                         style={inpStyle}
                       />
                     </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Notes (Optional)</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Paid in cash at desk"
-                        value={collectNotes.value}
-                        onInput$={(e) => { collectNotes.value = (e.target as HTMLInputElement).value; }}
-                        style={inpStyle}
-                      />
-                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Notes (Optional)</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Paid in cash at desk"
+                      value={collectNotes.value}
+                      onInput$={(e) => { collectNotes.value = (e.target as HTMLInputElement).value; }}
+                      style={inpStyle}
+                    />
                   </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.25rem" }}>
                     <button
@@ -608,42 +622,6 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                     >
                       {collecting.value ? "Recording…" : `Confirm ${collectAmount.value ? fmt(parseFloat(collectAmount.value) || 0) : ""} Payment`}
                     </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ── Transaction History (if payments exist) ─────────────── */}
-              {detail.value?.payments && detail.value.payments.length > 0 && (
-                <div>
-                  <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                    <LuHistory style={{ width: "0.85rem", height: "0.85rem" }} />
-                    Transactions & Payments ({detail.value.payments.length})
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-                    {detail.value.payments.map((p) => (
-                      <div
-                        key={p.id}
-                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.5rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}
-                      >
-                        <div>
-                          <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.3rem" }}>
-                            <span>{PAY_ICON[p.payment_mode] ?? "💰"}</span>
-                            <span>{p.payment_mode.toUpperCase()}</span>
-                            {p.reference && (
-                              <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontFamily: "monospace", marginLeft: "0.25rem" }}>
-                                ({p.reference})
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
-                            {fmtDateTime(p.payment_date || inv.doc_date)} {p.notes ? `• ${p.notes}` : ""}
-                          </div>
-                        </div>
-                        <div style={{ fontSize: "0.875rem", fontWeight: "700", color: p.amount < 0 ? "#ef4444" : "#10b981", fontVariantNumeric: "tabular-nums" }}>
-                          {p.amount < 0 ? `−${fmt(Math.abs(p.amount))}` : `+${fmt(p.amount)}`}
-                        </div>
-                      </div>
-                    ))}
                   </div>
                 </div>
               )}
@@ -1071,8 +1049,49 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                 );
               })()}
 
+              {/* ── All Payments Collected with Dates (Bottom Section) ─── */}
+              {detail.value?.payments && detail.value.payments.length > 0 && (
+                <div>
+                  <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "0.5rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                      <LuHistory style={{ width: "0.85rem", height: "0.85rem" }} />
+                      Payments Collected ({detail.value.payments.length})
+                    </span>
+                    <span style={{ fontSize: "0.75rem", color: "#10b981", textTransform: "none", letterSpacing: "normal" }}>
+                      Total Paid: {fmt(inv.amount_paid)}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+                    {detail.value.payments.map((p) => (
+                      <div
+                        key={p.id}
+                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.5rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}
+                      >
+                        <div>
+                          <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.3rem" }}>
+                            <span>{PAY_ICON[p.payment_mode] ?? "💰"}</span>
+                            <span>{p.payment_mode.toUpperCase()}</span>
+                            {p.reference && (
+                              <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontFamily: "monospace", marginLeft: "0.25rem" }}>
+                                ({p.reference})
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                            {fmtDateTime(p.payment_date || inv.doc_date)} {p.notes ? `• ${p.notes}` : ""}
+                          </div>
+                        </div>
+                        <div style={{ fontSize: "0.875rem", fontWeight: "700", color: p.amount < 0 ? "#ef4444" : "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                          {p.amount < 0 ? `−${fmt(Math.abs(p.amount))}` : `+${fmt(p.amount)}`}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Modify Actions (Inside scrollable body at bottom to prevent accidental clicks) */}
-              {detail.value && inv && inv.status !== "cancelled" && (
+              {detail.value && inv && inv.status !== "cancelled" && (onEditInPos$ || onEditInCustom$ || onEdit$) && (
                 <div
                   style={{
                     marginTop: "0.25rem",
@@ -1081,62 +1100,66 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                     gap: "0.5rem",
                   }}
                 >
-                  <button
-                    type="button"
-                    onClick$={() => {
-                      if (onEditInPos$) onEditInPos$(detail.value!);
-                      else if (onEdit$) onEdit$(detail.value!);
-                    }}
-                    class="invoice-slideover-btn"
-                    style={{
-                      flex: 1,
-                      height: "2.125rem",
-                      padding: "0 0.6rem",
-                      borderRadius: "0.375rem",
-                      fontSize: "0.75rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "0.35rem",
-                      background: "transparent",
-                      border: "1px solid var(--border)",
-                      color: "var(--text-primary)",
-                      transition: "all 150ms ease",
-                    }}
-                  >
-                    <CreditCardReaderIcon style={{ width: "0.95rem", height: "0.95rem", color: "var(--accent)" }} />
-                    <span>Modify in POS</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick$={() => {
-                      if (onEditInCustom$) onEditInCustom$(detail.value!);
-                      else if (onEdit$) onEdit$(detail.value!);
-                    }}
-                    class="invoice-slideover-btn"
-                    style={{
-                      flex: 1,
-                      height: "2.125rem",
-                      padding: "0 0.6rem",
-                      borderRadius: "0.375rem",
-                      fontSize: "0.75rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "0.35rem",
-                      background: "transparent",
-                      border: "1px solid var(--border)",
-                      color: "var(--text-primary)",
-                      transition: "all 150ms ease",
-                    }}
-                  >
-                    <Columns3CogIcon style={{ width: "0.95rem", height: "0.95rem", color: "var(--accent)" }} />
-                    <span>Modify in Custom Bill</span>
-                  </button>
+                  {(onEditInPos$ || onEdit$) && (
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        if (onEditInPos$) onEditInPos$(detail.value!);
+                        else if (onEdit$) onEdit$(detail.value!);
+                      }}
+                      class="invoice-slideover-btn"
+                      style={{
+                        flex: 1,
+                        height: "2.125rem",
+                        padding: "0 0.6rem",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "0.35rem",
+                        background: "transparent",
+                        border: "1px solid var(--border)",
+                        color: "var(--text-primary)",
+                        transition: "all 150ms ease",
+                      }}
+                    >
+                      <CreditCardReaderIcon style={{ width: "0.95rem", height: "0.95rem", color: "var(--accent)" }} />
+                      <span>Modify in POS</span>
+                    </button>
+                  )}
+                  {(onEditInCustom$ || onEdit$) && (
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        if (onEditInCustom$) onEditInCustom$(detail.value!);
+                        else if (onEdit$) onEdit$(detail.value!);
+                      }}
+                      class="invoice-slideover-btn"
+                      style={{
+                        flex: 1,
+                        height: "2.125rem",
+                        padding: "0 0.6rem",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "0.35rem",
+                        background: "transparent",
+                        border: "1px solid var(--border)",
+                        color: "var(--text-primary)",
+                        transition: "all 150ms ease",
+                      }}
+                    >
+                      <Columns3CogIcon style={{ width: "0.95rem", height: "0.95rem", color: "var(--accent)" }} />
+                      <span>Modify in Custom Bill</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1147,6 +1170,7 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
         <DemoBillGenerator
           open={showFalseBillModal}
           invoiceDetail={detail.value}
+          zIndex={zIndex ? zIndex + 20 : 100020}
         />
       </>
     );

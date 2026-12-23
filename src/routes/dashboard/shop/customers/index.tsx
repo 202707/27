@@ -9,9 +9,12 @@ import {
   useSignal,
   useVisibleTask$,
   useComputed$,
+  useStylesScoped$,
   $,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
+import { safeInvoke } from "~/lib/ipc";
+import { LuRefreshCw } from "@qwikest/icons/lucide";
 import { CustomerDetailSlideOver } from "~/components/shop/CustomerDetailSlideOver";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 
@@ -42,9 +45,45 @@ const lbl = {
   color: "var(--text-secondary)", marginBottom: "0.375rem",
 };
 
+const STYLES = `
+  @keyframes cust-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .cust-refresh-btn {
+    height: 2.375rem;
+    width: 2.375rem;
+    padding: 0;
+    border-radius: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+  .cust-refresh-btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--text-primary);
+  }
+  .cust-refresh-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+  .cust-refresh-spinning {
+    animation: cust-spin 0.75s linear infinite;
+  }
+`;
+
 export default component$(() => {
+  useStylesScoped$(STYLES);
   const customers     = useSignal<Customer[]>([]);
   const loading       = useSignal(true);
+  const isRefreshing  = useSignal(false);
   const search        = useSignal("");
   const showAdd       = useSignal(false);
   const showDetail    = useSignal(false);        // controls CustomerDetailSlideOver open state
@@ -64,6 +103,7 @@ export default component$(() => {
   const fstate        = useSignal("");
   const fpincode      = useSignal("");
   const flimit        = useSignal("0");
+  const fpriorDues    = useSignal("0");
   const fstoreCredit  = useSignal("0");
   const fnotes        = useSignal("");
   const ftags         = useSignal("");
@@ -73,15 +113,15 @@ export default component$(() => {
   const fsmsMarketing = useSignal(false);
   const priceLists    = useSignal<{ id: string; name: string; discount_pct: number }[]>([]);
 
-  const load = $(async () => {
-    loading.value = true;
+  const load = $(async (silent = false) => {
+    if (!silent) loading.value = true;
     try {
       const [custs, pls] = await Promise.all([
-        invoke<Customer[]>("shop_list_customers", {}),
-        invoke<{ id: string; name: string; discount_pct: number }[]>("shop_list_price_lists", {}).catch(() => []),
+        safeInvoke<Customer[]>("shop_list_customers", {}, [], 15000),
+        safeInvoke<{ id: string; name: string; discount_pct: number }[]>("shop_list_price_lists", {}, [], 10000),
       ]);
-      customers.value = custs || [];
-      priceLists.value = pls || [];
+      customers.value = Array.isArray(custs) ? custs : [];
+      priceLists.value = Array.isArray(pls) ? pls : [];
     } catch (e) {
       console.error("[Customers]", e);
     } finally {
@@ -91,6 +131,21 @@ export default component$(() => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => { await load(); });
+
+  const handleRefresh = $(async () => {
+    if (isRefreshing.value) return;
+    isRefreshing.value = true;
+    const started = Date.now();
+    try {
+      await load(true);
+      const elapsed = Date.now() - started;
+      if (elapsed < 300) {
+        await new Promise((r) => setTimeout(r, 300 - elapsed));
+      }
+    } finally {
+      isRefreshing.value = false;
+    }
+  });
 
   const filtered = useComputed$(() => {
     const q = search.value.toLowerCase();
@@ -133,6 +188,7 @@ export default component$(() => {
           state:        fstate.value.trim() || null,
           pincode:      fpincode.value.trim() || null,
           credit_limit: parseFloat(flimit.value) || 0,
+          credit_used: Math.max(0, parseFloat(fpriorDues.value) || 0),
           wallet_balance: parseFloat(fstoreCredit.value) || 0,
           price_list_id: fpriceList.value || null,
           notes:        fnotes.value.trim() || null,
@@ -147,7 +203,7 @@ export default component$(() => {
       fname.value = ""; fphone.value = ""; femail.value = "";
       fgstin.value = ""; fdl_no.value = ""; fpan.value = "";
       fbilling_addr.value = ""; fcity.value = ""; fstate.value = ""; fpincode.value = "";
-      flimit.value = "0"; fstoreCredit.value = "0"; fnotes.value = ""; ftags.value = ""; fpriceList.value = "";
+      flimit.value = "0"; fpriorDues.value = "0"; fstoreCredit.value = "0"; fnotes.value = ""; ftags.value = ""; fpriceList.value = "";
       fcollectTaxes.value = true; femailMarketing.value = false; fsmsMarketing.value = false;
       await load();
     } catch (e) { error.value = String(e); }
@@ -159,13 +215,26 @@ export default component$(() => {
   return (
     <>
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
-        <div style={{ position: "relative", flex: 1, maxWidth: "22rem" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem", flexWrap: "wrap" }}>
+        <div style={{ position: "relative", flex: 1, minWidth: "12rem", maxWidth: "22rem" }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)" }}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           <input type="search" placeholder="Search name, phone, GSTIN, tags, city…" value={search.value}
             onInput$={(e) => { search.value = (e.target as HTMLInputElement).value; }}
             style={{ ...inp, paddingLeft: "2rem" }} />
         </div>
+        <button
+          type="button"
+          onClick$={handleRefresh}
+          disabled={isRefreshing.value}
+          class="cust-refresh-btn"
+          title="Refresh customers"
+          aria-label="Refresh customers"
+        >
+          <LuRefreshCw
+            style={{ width: "0.9375rem", height: "0.9375rem" }}
+            class={isRefreshing.value ? "cust-refresh-spinning" : ""}
+          />
+        </button>
         <button type="button" onClick$={() => { showAdd.value = !showAdd.value; error.value = null; }}
           style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1rem", height: "2.375rem", fontSize: "0.875rem", fontWeight: "600", cursor: "pointer" }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -226,6 +295,10 @@ export default component$(() => {
             <div>
               <label style={lbl}>Credit Limit (₹)</label>
               <input type="number" min="0" value={flimit.value} onInput$={(e) => { flimit.value = (e.target as HTMLInputElement).value; }} placeholder="0" style={inp} />
+            </div>
+            <div>
+              <label style={lbl}>Prior Dues (₹)</label>
+              <input type="number" min="0" step="0.01" value={fpriorDues.value} onInput$={(e) => { fpriorDues.value = (e.target as HTMLInputElement).value; }} placeholder="0" style={inp} />
             </div>
             <div>
               <label style={lbl}>Store Credit / Wallet (₹)</label>
@@ -355,8 +428,22 @@ export default component$(() => {
                       {c.wallet_balance && c.wallet_balance > 0 ? (
                         <div style={{ fontWeight: "600", color: "#10b981" }}>Wallet: {fmtMoney(c.wallet_balance)}</div>
                       ) : null}
-                      {c.credit_limit > 0 && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>Limit: {fmtMoney(c.credit_limit)}</div>}
-                      {!c.wallet_balance && !c.credit_limit && <div>{c.loyalty_pts.toFixed(0)} pts</div>}
+                      {c.credit_used > 0 && <div style={{ fontSize: "0.725rem", color: "var(--error, #ef4444)", fontWeight: "600" }}>Prior Dues: {fmtMoney(c.credit_used)}</div>}
+                      {c.credit_limit > 0 && (
+                        <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>
+                          {c.credit_used > 0 ? (
+                            <>
+                              Limit: {fmtMoney(Math.max(0, c.credit_limit - c.credit_used))}
+                              <span style={{ textDecoration: "line-through", opacity: 0.6, marginLeft: "0.35rem" }}>
+                                {fmtMoney(c.credit_limit)}
+                              </span>
+                            </>
+                          ) : (
+                            <>Limit: {fmtMoney(c.credit_limit)}</>
+                          )}
+                        </div>
+                      )}
+                      {!c.wallet_balance && !c.credit_limit && !c.credit_used && <div>{c.loyalty_pts.toFixed(0)} pts</div>}
                     </td>
                   </tr>
                 );

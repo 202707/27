@@ -12,7 +12,7 @@
 //   answers = JSON.parse(sub.answers) → { questionId: answer }
 //   display first 5 question columns, "+N more" header if there are more
 
-import { component$, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, useContext, $ } from "@builder.io/qwik";
 import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
 
 export const onStaticGenerate: StaticGenerateHandler = () => ({
@@ -22,8 +22,12 @@ import {
   LuSearch, LuChevronLeft, LuChevronRight,
 } from "@qwikest/icons/lucide";
 import { listFormQuestionsIPC, listSubmissionsIPC, listFormsIPC } from "~/lib/ipc";
-import type { QuestionRow, SubmissionRow } from "~/lib/types";
+import type { QuestionRow } from "~/lib/types";
 import { FormsBuilderCtx } from "~/lib/forms-builder-context";
+import {
+  SubmissionDetailSlideOver,
+  type ParsedSubmission,
+} from "~/components/forms/SubmissionDetailSlideOver";
 
 const PAGE_SIZE = 25;
 
@@ -69,11 +73,13 @@ export default component$(() => {
 
   const formTitle  = useSignal("Form");
   const questions  = useSignal<QuestionRow[]>([]);
-  const allSubs    = useSignal<(SubmissionRow & { parsedAnswers: Record<string, unknown> })[]>([]);
+  const allSubs    = useSignal<ParsedSubmission[]>([]);
   const search     = useSignal("");
   const page       = useSignal(0);
   const loading    = useSignal(true);
   const error      = useSignal("");
+  const detailOpen = useSignal(false);
+  const selectedSubIdx = useSignal<number>(-1);
 
   // Sync form title into AppTopbar via root context
   const rootBuilder = useContext(FormsBuilderCtx);
@@ -116,6 +122,12 @@ export default component$(() => {
 
   const visibleQs = questions.value.slice(0, 5);
   const extraQs   = questions.value.length - 5;
+  const activeSub =
+    selectedSubIdx.value >= 0 && selectedSubIdx.value < filteredSubs.length
+      ? filteredSubs[selectedSubIdx.value]
+      : null;
+  const activeSubNumber =
+    activeSub ? filteredSubs.length - selectedSubIdx.value : null;
 
   return (
     <>
@@ -126,12 +138,29 @@ export default component$(() => {
         .sub-table th { font-weight:600;color:var(--text-primary);border-bottom:1px solid var(--border);background:var(--surface-3); }
         .sub-table td { color:var(--text-primary);border-bottom:1px solid var(--border); }
         .sub-table tr:last-child td { border-bottom:none; }
+        .sub-table tbody tr.sub-row { cursor:pointer;transition:background-color 120ms ease; }
+        .sub-table tbody tr.sub-row:hover td { background:var(--surface-3); }
         .sub-table td.overflow { max-width:200px;overflow:hidden;text-overflow:ellipsis; }
         @media (max-width:768px) {
           .sub-table { min-width:600px; }
           .sub-table th, .sub-table td { padding:0.5rem 0.75rem;font-size:0.8125rem; }
         }
       `}</style>
+
+      <SubmissionDetailSlideOver
+        open={detailOpen}
+        submission={activeSub}
+        submissionNumber={activeSubNumber}
+        questions={questions.value}
+        hasPrev={selectedSubIdx.value > 0}
+        hasNext={selectedSubIdx.value >= 0 && selectedSubIdx.value < filteredSubs.length - 1}
+        onPrev$={$(() => {
+          if (selectedSubIdx.value > 0) selectedSubIdx.value -= 1;
+        })}
+        onNext$={$(() => {
+          if (selectedSubIdx.value < filteredSubs.length - 1) selectedSubIdx.value += 1;
+        })}
+      />
 
       {loading.value ? (
         <div style="display:flex;align-items:center;justify-content:center;padding:4rem;color:var(--text-secondary);">
@@ -194,26 +223,36 @@ export default component$(() => {
                   ) : (
                     filteredSubs
                       .slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE)
-                      .map((sub, idx) => (
-                        <tr key={sub.id}>
-                          <td style="color:var(--text-secondary);">
-                            {filteredSubs.length - (page.value * PAGE_SIZE + idx)}
-                          </td>
-                          <td>{formatDate(sub.created_at)}</td>
-                          <td>
-                            <span style={`padding:0.25rem 0.5rem;border-radius:1rem;font-size:0.75rem;font-weight:500;${statusStyle(sub.status)}`}>
-                              {sub.status}
-                            </span>
-                          </td>
-                          {visibleQs.map((q) => (
-                            <td key={q.id} class="overflow">
-                              {displayAnswer(sub.parsedAnswers[q.id])}
+                      .map((sub, idx) => {
+                        const globalIdx = page.value * PAGE_SIZE + idx;
+                        return (
+                          <tr
+                            key={sub.id}
+                            class="sub-row"
+                            onClick$={() => {
+                              selectedSubIdx.value = globalIdx;
+                              detailOpen.value = true;
+                            }}
+                          >
+                            <td style="color:var(--text-secondary);">
+                              {filteredSubs.length - globalIdx}
                             </td>
-                          ))}
-                          {extraQs > 0 && <td style="color:var(--text-secondary);">…</td>}
-                          <td style="color:var(--text-secondary);">{sub.country ?? "–"}</td>
-                        </tr>
-                      ))
+                            <td>{formatDate(sub.created_at)}</td>
+                            <td>
+                              <span style={`padding:0.25rem 0.5rem;border-radius:1rem;font-size:0.75rem;font-weight:500;${statusStyle(sub.status)}`}>
+                                {sub.status}
+                              </span>
+                            </td>
+                            {visibleQs.map((q) => (
+                              <td key={q.id} class="overflow">
+                                {displayAnswer(sub.parsedAnswers[q.id])}
+                              </td>
+                            ))}
+                            {extraQs > 0 && <td style="color:var(--text-secondary);">…</td>}
+                            <td style="color:var(--text-secondary);">{sub.country ?? "–"}</td>
+                          </tr>
+                        );
+                      })
                   )}
                 </tbody>
               </table>
