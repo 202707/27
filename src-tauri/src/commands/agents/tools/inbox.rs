@@ -541,6 +541,22 @@ pub async fn inbox_tool_draft_reply(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
 // ── inbox_tool_schedule_send ──────────────────────────────────────────────────
 
 pub async fn inbox_tool_schedule_send(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    inbox_tool_schedule_send_inner(args, ctx, false).await
+}
+
+/// Rust-only entrypoint invoked exclusively after a human approves an `inbox_schedule_send` task.
+pub(crate) async fn inbox_schedule_send_human_approved(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+) -> Result<Value, String> {
+    inbox_tool_schedule_send_inner(args, ctx, true).await
+}
+
+async fn inbox_tool_schedule_send_inner(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+    human_approved: bool,
+) -> Result<Value, String> {
     let message_id = args
         .get("message_id")
         .and_then(Value::as_str)
@@ -551,7 +567,6 @@ pub async fn inbox_tool_schedule_send(args: Value, ctx: &ToolCtx<'_>) -> Result<
         .get("send_after")
         .and_then(Value::as_i64)
         .ok_or("Missing required field: send_after (Unix timestamp)")?;
-    let approved = args.get("approved").and_then(Value::as_bool).unwrap_or(false);
 
     let mut rows = ctx
         .user_db
@@ -588,7 +603,7 @@ pub async fn inbox_tool_schedule_send(args: Value, ctx: &ToolCtx<'_>) -> Result<
 
     // Hard gate: general mailboxes NEVER schedule agent drafts for autonomous sending without explicit approval.
     let can_schedule_directly =
-        approved || author == "human" || (mb_purpose == "agent" && mb_access == "send_auto");
+        human_approved || author == "human" || (mb_purpose == "agent" && mb_access == "send_auto");
 
     if !can_schedule_directly {
         let task_id = format!("task_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
@@ -1973,13 +1988,28 @@ pub async fn inbox_tool_add_address_rule(args: Value, ctx: &ToolCtx<'_>) -> Resu
 }
 
 pub async fn inbox_tool_release_held(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    inbox_tool_release_held_inner(args, ctx, false).await
+}
+
+/// Rust-only entrypoint invoked exclusively after a human approves an `inbox_release_held` task.
+pub(crate) async fn inbox_release_held_human_approved(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+) -> Result<Value, String> {
+    inbox_tool_release_held_inner(args, ctx, true).await
+}
+
+async fn inbox_tool_release_held_inner(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+    human_approved: bool,
+) -> Result<Value, String> {
     let message_id = args
         .get("message_id")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or("Missing required field: message_id")?;
-    let approved = args.get("approved").and_then(Value::as_bool).unwrap_or(false);
 
     let mut rows = ctx
         .user_db
@@ -2007,7 +2037,7 @@ pub async fn inbox_tool_release_held(args: Value, ctx: &ToolCtx<'_>) -> Result<V
         }));
     }
 
-    if !approved {
+    if !human_approved {
         let task_id = format!("task_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
         let now = chrono::Utc::now().timestamp();
         let payload = json!({
@@ -2062,6 +2092,22 @@ pub async fn inbox_tool_release_held(args: Value, ctx: &ToolCtx<'_>) -> Result<V
 }
 
 pub async fn inbox_tool_create_mailbox(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    inbox_tool_create_mailbox_inner(args, ctx, false).await
+}
+
+/// Rust-only entrypoint invoked exclusively after a human approves an `inbox_create_mailbox` task.
+pub(crate) async fn inbox_create_mailbox_human_approved(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+) -> Result<Value, String> {
+    inbox_tool_create_mailbox_inner(args, ctx, true).await
+}
+
+async fn inbox_tool_create_mailbox_inner(
+    args: Value,
+    ctx: &ToolCtx<'_>,
+    human_approved: bool,
+) -> Result<Value, String> {
     // Interactive chat only (hard-blocked in execute_background_inbox).
     let address = args
         .get("address")
@@ -2092,7 +2138,6 @@ pub async fn inbox_tool_create_mailbox(args: Value, ctx: &ToolCtx<'_>) -> Result
         .filter(|s| !s.is_empty())
         .map(String::from);
     let setup_cf_routing = args.get("setup_cf_routing").and_then(Value::as_bool).unwrap_or(false);
-    let approved = args.get("approved").and_then(Value::as_bool).unwrap_or(false);
     let connection_id = args
         .get("connection_id")
         .and_then(Value::as_str)
@@ -2131,7 +2176,7 @@ pub async fn inbox_tool_create_mailbox(args: Value, ctx: &ToolCtx<'_>) -> Result
     };
 
     // High-impact gate: send_auto OR DNS/Cloudflare routing changes require explicit approval
-    if !approved && (agent_access == "send_auto" || setup_cf_routing) {
+    if !human_approved && (agent_access == "send_auto" || setup_cf_routing) {
         let task_id = format!("task_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
         let now = chrono::Utc::now().timestamp();
         let payload = json!({
@@ -2522,11 +2567,33 @@ srv.serve_forever()
         let dig = inbox_tool_get_digest(json!({}), &ctx).await.unwrap();
         assert!(dig["counts"]["held"].as_i64().unwrap() >= 1);
 
-        // release_held approval gate + approved release
+        // release_held: agent/MCP approved=true must still queue awaiting_approval; only Rust human-approved path releases
         let rel_wait = inbox_tool_release_held(json!({"message_id": "msg_in_held"}), &ctx).await.unwrap();
         assert_eq!(rel_wait["status"], "awaiting_approval");
-        let rel_ok = inbox_tool_release_held(json!({"message_id": "msg_in_held", "approved": true}), &ctx).await.unwrap();
+        let rel_bypass = crate::commands::agents::tools::execute(
+            "inbox_tool_release_held",
+            json!({"message_id": "msg_in_held", "approved": true}),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(rel_bypass["status"], "awaiting_approval");
+        let mut held_chk = conn.query("SELECT screen_status FROM inbox_messages WHERE id = 'msg_in_held'", vec![]).await.unwrap();
+        let held_status = held_chk.next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(held_status, "blocked");
+        let rel_ok = inbox_release_held_human_approved(json!({"message_id": "msg_in_held"}), &ctx).await.unwrap();
         assert_eq!(rel_ok["screen_status"], "clean");
+
+        // schedule_send: agent/MCP approved=true on general mailbox must still queue awaiting_approval; only Rust human-approved path schedules
+        let sched_bypass = crate::commands::agents::tools::execute(
+            "inbox_tool_schedule_send",
+            json!({"message_id": draft_id, "send_after": now + 600, "approved": true}),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(sched_bypass["status"], "awaiting_approval");
+        let mut dr_chk = conn.query("SELECT send_status FROM inbox_messages WHERE id = ?1", turso_params![draft_id.clone()]).await.unwrap();
+        let dr_status = dr_chk.next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(dr_status, "draft");
+        let sched_human = inbox_schedule_send_human_approved(json!({"message_id": draft_id, "send_after": now + 600}), &ctx).await.unwrap();
+        assert_eq!(sched_human["status"], "scheduled");
 
         // create_mailbox requires existing connection; general draft works directly, send_auto requires approval
         assert!(inbox_tool_create_mailbox(json!({"address": "help@acme.com", "kind": "hosted"}), &ctx).await.is_err());
@@ -2536,7 +2603,29 @@ srv.serve_forever()
         ).await.unwrap();
         let mk_wait = inbox_tool_create_mailbox(json!({"address": "bot@acme.com", "kind": "hosted", "agent_access": "send_auto"}), &ctx).await.unwrap();
         assert_eq!(mk_wait["status"], "awaiting_approval");
+        let mk_bypass = crate::commands::agents::tools::execute(
+            "inbox_tool_create_mailbox",
+            json!({"address": "bot-bypass@acme.com", "kind": "hosted", "agent_access": "send_auto", "approved": true}),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(mk_bypass["status"], "awaiting_approval");
+        let mut mb_chk = conn.query("SELECT COUNT(*) FROM inbox_mailboxes WHERE address = 'bot-bypass@acme.com'", vec![]).await.unwrap();
+        let mb_cnt = mb_chk.next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+        assert_eq!(mb_cnt, 0);
+        let mk_human = inbox_create_mailbox_human_approved(json!({"address": "bot@acme.com", "kind": "hosted", "agent_access": "send_auto"}), &ctx).await.unwrap();
+        assert_eq!(mk_human["status"], "created");
         let mk_ok = inbox_tool_create_mailbox(json!({"address": "support@acme.com", "kind": "hosted", "display_name": "Support"}), &ctx).await.unwrap();
         assert_eq!(mk_ok["status"], "created");
+
+        // Verify registry schemas expose no 'approved' property on any inbox approval tool
+        for tool in crate::commands::agents::tools::registry() {
+            if matches!(tool.name, "inbox_tool_schedule_send" | "inbox_tool_release_held" | "inbox_tool_create_mailbox") {
+                assert!(
+                    tool.input_schema.pointer("/properties/approved").is_none(),
+                    "Tool '{}' must not expose 'approved' in input_schema",
+                    tool.name
+                );
+            }
+        }
     }
 }

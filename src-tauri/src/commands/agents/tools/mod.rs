@@ -1443,12 +1443,11 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inbox_tool_release_held",
             domain: "inbox",
-            description: "Request release of a suspicious/blocked message (queues human approval unless approved=true).",
+            description: "Request release of a suspicious/blocked message (always queues human approval in the app).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "message_id": { "type": "string" },
-                    "approved": { "type": "boolean" }
+                    "message_id": { "type": "string" }
                 },
                 "required": ["message_id"]
             }),
@@ -1467,8 +1466,7 @@ pub fn registry() -> Vec<ToolSpec> {
                     "display_name": { "type": "string" },
                     "connection_id": { "type": "string" },
                     "send_provider": { "type": "string", "enum": ["provider", "ses", "cf_email", "smtp"] },
-                    "setup_cf_routing": { "type": "boolean" },
-                    "approved": { "type": "boolean" }
+                    "setup_cf_routing": { "type": "boolean" }
                 },
                 "required": ["address"]
             }),

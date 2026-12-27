@@ -14,8 +14,8 @@ use crate::commands::agents::tools::crm::{
     get_crm_config_val, is_in_rejection_cooldown, record_rejection_cooldown, set_crm_config_val,
 };
 use crate::commands::agents::tools::inbox::{
-    inbox_tool_create_mailbox, inbox_tool_draft_reply, inbox_tool_release_held,
-    inbox_tool_schedule_send, wrap_untrusted_email_data,
+    inbox_create_mailbox_human_approved, inbox_release_held_human_approved,
+    inbox_schedule_send_human_approved, inbox_tool_draft_reply, wrap_untrusted_email_data,
 };
 use crate::commands::agents::tools::{execute_background_inbox, ToolCtx};
 use crate::commands::inbox::provider::{
@@ -364,9 +364,9 @@ pub(crate) async fn resolve_inbox_approval_internal(
         media_attachment_url: None,
     };
 
-    let mut args_approved = parsed.clone();
-    if let Some(obj) = args_approved.as_object_mut() {
-        obj.insert("approved".to_string(), json!(true));
+    let mut args_for_human_exec = parsed.clone();
+    if let Some(obj) = args_for_human_exec.as_object_mut() {
+        obj.remove("approved");
         if obj.get("message_id").is_none() {
             if let Some(sid) = &source_id {
                 obj.insert("message_id".to_string(), json!(sid));
@@ -375,9 +375,9 @@ pub(crate) async fn resolve_inbox_approval_internal(
     }
 
     let exec_res = match task_type.as_str() {
-        "inbox_release_held" => inbox_tool_release_held(args_approved, &ctx).await?,
-        "inbox_schedule_send" => inbox_tool_schedule_send(args_approved, &ctx).await?,
-        "inbox_create_mailbox" => inbox_tool_create_mailbox(args_approved, &ctx).await?,
+        "inbox_release_held" => inbox_release_held_human_approved(args_for_human_exec, &ctx).await?,
+        "inbox_schedule_send" => inbox_schedule_send_human_approved(args_for_human_exec, &ctx).await?,
+        "inbox_create_mailbox" => inbox_create_mailbox_human_approved(args_for_human_exec, &ctx).await?,
         "inbox_propose_send" => {
             let msg_id = parsed
                 .get("message_id")
@@ -6328,5 +6328,136 @@ mod tests {
         assert!(get_crm_config_val(&conn, profile, "inbox.xdom_watermark").await.is_some());
         let x3 = extract_cross_domain_proposals(&conn, profile, None).await.unwrap();
         assert_eq!(x3["scanned"].as_i64(), Some(0));
+    }
+
+    #[tokio::test]
+    async fn test_approval_button_approve_and_reject_for_all_three_inbox_tools() {
+        use crate::commands::agents::tools::{self, ToolCtx};
+
+        let srv = start_sqlite_pipeline_server();
+        let conn = setup_provisioned_conn(&srv).await;
+        let profile = "prof_appr_btn";
+        let now = Utc::now().timestamp();
+
+        // Seed general mailbox + Cloudflare connection
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, purpose, agent_access, inbound_policy, outbound_policy, address, is_active, created_at, updated_at)
+             VALUES ('mb_gen', ?1, 'gmail', 'general', 'draft', 'open', 'open', 'owner@acme.test', 1, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, name, service, is_active, created_at, updated_at)
+             VALUES ('conn_cf', ?1, 'CF', 'cloudflare', 1, ?2, ?2)",
+            turso_params![profile.to_string(), now],
+        ).await.unwrap();
+
+        // Seed two held messages (one to reject, one to approve) and two outbound agent drafts
+        for (mid, tid) in [("m_held_rej", "t_hr"), ("m_held_app", "t_ha")] {
+            conn.execute(
+                "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, state, is_unread, last_message_at, created_at, updated_at)
+                 VALUES (?1, ?2, 'mb_gen', ?1, 'Suspicious', 'none', 1, ?3, ?3, ?3)",
+                turso_params![tid.to_string(), profile.to_string(), now],
+            ).await.unwrap();
+            conn.execute(
+                "INSERT INTO inbox_messages (id, profile_id, thread_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, screen_status, is_read, received_at, created_at)
+                 VALUES (?1, ?2, ?3, 'mb_gen', 'mb_gen', ?1, 'in', 'external', 'evil@bad.test', '[\"owner@acme.test\"]', 'Suspicious', 'Phish', 'ready', 'blocked', 1, ?4, ?4)",
+                turso_params![mid.to_string(), profile.to_string(), tid.to_string(), now],
+            ).await.unwrap();
+        }
+        for (mid, tid) in [("m_dr_rej", "t_dr"), ("m_dr_app", "t_da")] {
+            conn.execute(
+                "INSERT INTO inbox_threads (id, profile_id, mailbox_id, thread_key, subject, state, is_unread, last_message_at, created_at, updated_at)
+                 VALUES (?1, ?2, 'mb_gen', ?1, 'Follow up', 'needs_reply', 0, ?3, ?3, ?3)",
+                turso_params![tid.to_string(), profile.to_string(), now],
+            ).await.unwrap();
+            conn.execute(
+                "INSERT INTO inbox_messages (id, profile_id, thread_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, screen_status, is_read, received_at, created_at)
+                 VALUES (?1, ?2, ?3, 'mb_gen', 'mb_gen', ?1, 'out', 'agent', 'owner@acme.test', '[\"client@ok.test\"]', 'Follow up', 'Hello', 'ready', 'draft', 'clean', 0, ?4, ?4)",
+                turso_params![mid.to_string(), profile.to_string(), tid.to_string(), now],
+            ).await.unwrap();
+        }
+
+        let ctx = ToolCtx {
+            user_db: &conn,
+            profile_id: profile.to_string(),
+            agent_user_id: "agent_test".into(),
+            agent_name: "Agent".into(),
+            media_attachment_id: None,
+            media_attachment_url: None,
+        };
+
+        // --- REJECT path (even when agent originally passed approved: true) ---
+        let rel_rej = tools::execute(
+            "inbox_tool_release_held",
+            json!({ "message_id": "m_held_rej", "approved": true }),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(rel_rej["status"], "awaiting_approval");
+        let r1 = resolve_inbox_approval_internal(&conn, profile, rel_rej["task_id"].as_str().unwrap(), false, Some("No".into())).await.unwrap();
+        assert_eq!(r1["status"], "rejected");
+        let s1 = conn.query("SELECT screen_status FROM inbox_messages WHERE id = 'm_held_rej'", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(s1, "blocked");
+
+        let sched_rej = tools::execute(
+            "inbox_tool_schedule_send",
+            json!({ "message_id": "m_dr_rej", "send_after": now + 3600, "approved": true }),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(sched_rej["status"], "awaiting_approval");
+        let r2 = resolve_inbox_approval_internal(&conn, profile, sched_rej["task_id"].as_str().unwrap(), false, Some("No".into())).await.unwrap();
+        assert_eq!(r2["status"], "rejected");
+        let s2 = conn.query("SELECT send_status FROM inbox_messages WHERE id = 'm_dr_rej'", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(s2, "draft");
+
+        let mk_rej = tools::execute(
+            "inbox_tool_create_mailbox",
+            json!({ "address": "rej@acme.test", "kind": "hosted", "agent_access": "send_auto", "approved": true }),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(mk_rej["status"], "awaiting_approval");
+        let r3 = resolve_inbox_approval_internal(&conn, profile, mk_rej["task_id"].as_str().unwrap(), false, Some("No".into())).await.unwrap();
+        assert_eq!(r3["status"], "rejected");
+        let c3 = conn.query("SELECT COUNT(*) FROM inbox_mailboxes WHERE address = 'rej@acme.test'", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+        assert_eq!(c3, 0);
+
+        // --- APPROVE path through resolve_inbox_approval_internal (same fn as inbox_resolve_approval button) ---
+        let rel_app = tools::execute(
+            "inbox_tool_release_held",
+            json!({ "message_id": "m_held_app", "approved": true }),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(rel_app["status"], "awaiting_approval");
+        let a1 = resolve_inbox_approval_internal(&conn, profile, rel_app["task_id"].as_str().unwrap(), true, None).await.unwrap();
+        assert_eq!(a1["result"]["screen_status"], "clean");
+        let s1_ok = conn.query("SELECT screen_status FROM inbox_messages WHERE id = 'm_held_app'", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(s1_ok, "clean");
+
+        let sched_app = tools::execute(
+            "inbox_tool_schedule_send",
+            json!({ "message_id": "m_dr_app", "send_after": now + 3600, "approved": true }),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(sched_app["status"], "awaiting_approval");
+        let a2 = resolve_inbox_approval_internal(&conn, profile, sched_app["task_id"].as_str().unwrap(), true, None).await.unwrap();
+        assert_eq!(a2["result"]["status"], "scheduled");
+        let s2_ok = conn.query("SELECT send_status FROM inbox_messages WHERE id = 'm_dr_app'", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(s2_ok, "scheduled");
+
+        let mk_app = tools::execute(
+            "inbox_tool_create_mailbox",
+            json!({ "address": "ok@acme.test", "kind": "hosted", "agent_access": "send_auto", "approved": true }),
+            &ctx,
+        ).await.unwrap();
+        assert_eq!(mk_app["status"], "awaiting_approval");
+        let a3 = resolve_inbox_approval_internal(&conn, profile, mk_app["task_id"].as_str().unwrap(), true, None).await.unwrap();
+        assert_eq!(a3["result"]["status"], "created");
+        let mut mb_row = conn.query("SELECT agent_access FROM inbox_mailboxes WHERE address = 'ok@acme.test'", vec![]).await.unwrap();
+        let mb_access = mb_row.next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(mb_access, "send_auto");
     }
 }
