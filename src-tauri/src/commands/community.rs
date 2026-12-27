@@ -238,11 +238,12 @@ fn event_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityEventRow,
 /// List all community spaces for the active profile.
 #[tauri::command]
 pub async fn list_communities(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CommunityRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
@@ -267,11 +268,12 @@ pub async fn list_communities(
 #[tauri::command]
 pub async fn create_community(
     data: CreateCommunityData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CommunityRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
@@ -451,11 +453,12 @@ pub async fn get_community_members(
     community_id: String,
     status: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CommunityMemberRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -487,11 +490,12 @@ pub async fn update_community_member_profile(
     member_id: String,
     display_name: String,
     avatar_url: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -508,11 +512,12 @@ pub async fn update_community_member_profile(
 #[tauri::command]
 pub async fn approve_member(
     member_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE community_members SET status = 'active' WHERE id = ?1",
@@ -525,10 +530,10 @@ pub async fn approve_member(
 
 /// Ban a member from a community.
 #[tauri::command]
-pub async fn ban_member(member_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn ban_member(member_id: String, window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE community_members SET status = 'banned' WHERE id = ?1",
@@ -546,11 +551,12 @@ pub async fn list_community_posts(
     post_type: Option<String>,
     pinned_only: Option<bool>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CommunityPostRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let pin_filter = if pinned_only.unwrap_or(false) {
@@ -592,11 +598,12 @@ pub async fn list_community_posts(
 pub async fn get_community_leaderboard(
     community_id: String,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<LeaderboardRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -629,11 +636,12 @@ pub async fn get_community_leaderboard(
 pub async fn list_community_events(
     community_id: String,
     include_past: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CommunityEventRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let time_filter = if include_past.unwrap_or(false) {
@@ -761,11 +769,12 @@ fn analytics_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityAnaly
 #[tauri::command]
 pub async fn get_community(
     community_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CommunityRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
@@ -803,11 +812,12 @@ pub struct UpdateCommunityData {
 pub async fn update_community(
     community_id: String,
     data: UpdateCommunityData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut updates = Vec::new();
@@ -870,11 +880,12 @@ pub async fn update_community(
 #[tauri::command]
 pub async fn delete_community(
     community_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -888,11 +899,12 @@ pub async fn delete_community(
 #[tauri::command]
 pub async fn publish_community(
     community_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -906,10 +918,11 @@ pub async fn publish_community(
 #[tauri::command]
 pub async fn get_community_analytics(
     community_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CommunityAnalyticsRow, String> {
-    state.require_license().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
@@ -934,11 +947,12 @@ pub async fn get_community_analytics(
 pub async fn aggregate_community_analytics(
     community_id: String,
     _force: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // In a real implementation this would perform complex rollup aggregations.
@@ -966,11 +980,12 @@ pub async fn create_community_category(
     description: Option<String>,
     icon: Option<String>,
     color: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
@@ -1001,10 +1016,11 @@ pub async fn create_community_category(
 #[tauri::command]
 pub async fn list_community_categories(
     community_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CommunityCategoryRow>, String> {
-    state.require_license().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1041,11 +1057,12 @@ pub struct CreatePostData {
 #[tauri::command]
 pub async fn create_post(
     data: CreatePostData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
@@ -1070,10 +1087,11 @@ pub async fn create_post(
 pub async fn delete_post(
     post_id: String,
     community_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1089,10 +1107,11 @@ pub async fn pin_post(
     post_id: String,
     community_id: String,
     pinned: bool,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

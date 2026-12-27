@@ -19,11 +19,12 @@ use tauri::State;
 #[tauri::command]
 pub async fn list_contacts(
     opts: ListContactsOpts,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ContactRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_contacts(&profile_id, &opts)
         .await
@@ -34,11 +35,12 @@ pub async fn list_contacts(
 #[tauri::command]
 pub async fn get_contact(
     contact_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ContactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.get_contact(&profile_id, &contact_id)
         .await
@@ -49,11 +51,12 @@ pub async fn get_contact(
 #[tauri::command]
 pub async fn create_contact(
     data: CreateContactData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ContactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_contact(&profile_id, &data)
         .await
@@ -65,11 +68,12 @@ pub async fn create_contact(
 pub async fn update_contact(
     contact_id: String,
     data: UpdateContactData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ContactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.update_contact(&profile_id, &contact_id, &data)
         .await
@@ -80,11 +84,12 @@ pub async fn update_contact(
 #[tauri::command]
 pub async fn archive_contact(
     contact_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.archive_contact(&profile_id, &contact_id)
         .await
@@ -97,11 +102,12 @@ pub async fn archive_contact(
 #[tauri::command]
 pub async fn list_deals(
     contact_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<DealRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_deals(&profile_id, contact_id.as_deref())
         .await
@@ -112,11 +118,12 @@ pub async fn list_deals(
 #[tauri::command]
 pub async fn create_deal(
     data: CreateDealData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DealRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_deal(&profile_id, &data)
         .await
@@ -130,11 +137,12 @@ pub async fn update_deal_stage(
     deal_id: String,
     stage: String,
     lost_reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.update_deal_stage(&profile_id, &deal_id, &stage, lost_reason.as_deref())
         .await
@@ -148,11 +156,12 @@ pub async fn update_deal_stage(
 #[tauri::command]
 pub async fn log_activity(
     data: LogActivityData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ActivityRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.log_activity(&profile_id, &data)
         .await
@@ -164,11 +173,12 @@ pub async fn log_activity(
 pub async fn list_activities(
     contact_id: String,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ActivityRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_activities(&contact_id, limit)
         .await
@@ -179,11 +189,12 @@ pub async fn list_activities(
 /// Used to power the inbox / review queue.
 #[tauri::command]
 pub async fn list_pending_approvals(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ActivityRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_pending_approvals(&profile_id)
         .await
@@ -194,11 +205,12 @@ pub async fn list_pending_approvals(
 #[tauri::command]
 pub async fn approve_activity(
     activity_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.approve_activity(&profile_id, &activity_id)
         .await
@@ -209,11 +221,12 @@ pub async fn approve_activity(
 #[tauri::command]
 pub async fn reject_activity(
     activity_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.reject_activity(&profile_id, &activity_id)
         .await
@@ -224,11 +237,12 @@ pub async fn reject_activity(
 #[tauri::command]
 pub async fn mark_activity_read(
     activity_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.mark_activity_read(&profile_id, &activity_id)
         .await
@@ -242,11 +256,12 @@ pub async fn mark_activity_read(
 pub async fn list_tasks(
     contact_id: Option<String>,
     status: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<TaskRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_tasks(&profile_id, contact_id.as_deref(), status.as_deref())
         .await
@@ -257,11 +272,12 @@ pub async fn list_tasks(
 #[tauri::command]
 pub async fn create_task(
     data: CreateTaskData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<TaskRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_task(&profile_id, &data)
         .await
@@ -270,10 +286,10 @@ pub async fn create_task(
 
 /// Mark a task done.
 #[tauri::command]
-pub async fn complete_task(task_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn complete_task(task_id: String, window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.complete_task(&profile_id, &task_id)
         .await
@@ -286,11 +302,12 @@ pub async fn complete_task(task_id: String, state: State<'_, Arc<AppState>>) -> 
 #[tauri::command]
 pub async fn list_notes(
     contact_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<NoteRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_notes(&contact_id).await.map_err(|e| e.to_string())
 }
@@ -301,11 +318,12 @@ pub async fn create_note(
     contact_id: String,
     body: String,
     deal_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_note(&profile_id, &contact_id, &body, deal_id.as_deref())
         .await
@@ -314,10 +332,10 @@ pub async fn create_note(
 
 /// Delete a note.
 #[tauri::command]
-pub async fn delete_note(note_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn delete_note(note_id: String, window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.delete_note(&profile_id, &note_id)
         .await
@@ -328,10 +346,10 @@ pub async fn delete_note(note_id: String, state: State<'_, Arc<AppState>>) -> Re
 
 /// List all contact groups.
 #[tauri::command]
-pub async fn list_crm_groups(state: State<'_, Arc<AppState>>) -> Result<Vec<GroupRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn list_crm_groups(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<GroupRow>, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_groups(&profile_id)
         .await
@@ -344,11 +362,12 @@ pub async fn create_crm_group(
     name: String,
     icon: Option<String>,
     color: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<GroupRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_group(&profile_id, &name, icon.as_deref(), color.as_deref())
         .await
@@ -361,11 +380,12 @@ pub async fn create_crm_group(
 #[tauri::command]
 pub async fn list_crm_templates(
     template_type: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<TemplateRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_templates(&profile_id, template_type.as_deref())
         .await
@@ -376,11 +396,12 @@ pub async fn list_crm_templates(
 #[tauri::command]
 pub async fn create_crm_template(
     data: CreateTemplateData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<TemplateRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_template(&profile_id, &data)
         .await
@@ -391,11 +412,12 @@ pub async fn create_crm_template(
 #[tauri::command]
 pub async fn increment_template_use_count(
     template_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.increment_template_use_count(&template_id)
         .await
@@ -404,11 +426,12 @@ pub async fn increment_template_use_count(
 
 #[tauri::command]
 pub async fn get_crm_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.get_crm_analytics(&profile_id)
         .await
@@ -418,11 +441,12 @@ pub async fn get_crm_analytics(
 #[tauri::command]
 pub async fn aggregate_crm_analytics(
     force_refresh: bool,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.aggregate_crm_analytics(&profile_id, force_refresh)
         .await
@@ -434,11 +458,12 @@ pub async fn aggregate_crm_analytics(
 #[tauri::command]
 pub async fn list_crm_campaigns(
     status: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CampaignRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.list_campaigns(&profile_id, status.as_deref())
         .await
@@ -448,11 +473,12 @@ pub async fn list_crm_campaigns(
 #[tauri::command]
 pub async fn create_crm_campaign(
     data: CreateCampaignData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CampaignRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.create_campaign(&profile_id, &data)
         .await
@@ -465,11 +491,12 @@ pub async fn update_crm_campaign_status(
     status: String,
     sent_count: Option<i64>,
     failed_count: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let crm = CrmDb::new(&db);
     crm.update_campaign_status(&profile_id, &campaign_id, &status, sent_count, failed_count)
         .await

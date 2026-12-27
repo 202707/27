@@ -66,9 +66,9 @@ async fn ensure_profile_apps_hidden_column(conn: &crate::db::turso::TursoConn) {
 
 /// Return installed, pinned, and hidden app slugs for the active profile from `profile_apps`.
 #[tauri::command]
-pub async fn get_profile_apps(state: State<'_, Arc<AppState>>) -> Result<ProfileAppsRow, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn get_profile_apps(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<ProfileAppsRow, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = match conn
@@ -109,6 +109,7 @@ pub async fn get_profile_apps(state: State<'_, Arc<AppState>>) -> Result<Profile
 #[tauri::command]
 pub async fn toggle_hidden_app(
     app_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<String>, String> {
     let canonical = app_id.trim().to_string();
@@ -116,8 +117,8 @@ pub async fn toggle_hidden_app(
         return Err("app_id cannot be empty".to_string());
     }
 
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = match conn
@@ -173,9 +174,9 @@ pub async fn toggle_hidden_app(
 /// Return the list of installed app slugs for the active profile.
 /// Returns an empty Vec if the profile has no row in profile_apps yet.
 #[tauri::command]
-pub async fn get_installed_apps(state: State<'_, Arc<AppState>>) -> Result<Vec<String>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn get_installed_apps(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<String>, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -314,10 +315,11 @@ pub async fn provision_app_on_conn(
 #[tauri::command]
 pub async fn install_app(
     app_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<String>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let plan = {
@@ -351,10 +353,11 @@ pub async fn install_app(
 #[tauri::command]
 pub async fn uninstall_app(
     app_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<String>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn

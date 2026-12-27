@@ -269,10 +269,11 @@ async fn get_balance(conn: &crate::db::turso::TursoConn, item_id: &str, warehous
 /// Seed default preset warehouse ("Main Warehouse") for the active profile.
 #[tauri::command]
 pub async fn shop_seed_warehouses(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Warehouse>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     for wh in PRESET_SHOP_WAREHOUSES.iter() {
@@ -326,10 +327,11 @@ pub async fn shop_seed_warehouses(
 /// Auto-seeds "Main Warehouse" if no warehouses exist yet.
 #[tauri::command]
 pub async fn shop_list_warehouses(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Warehouse>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
@@ -352,7 +354,7 @@ pub async fn shop_list_warehouses(
     }
 
     if out.is_empty() {
-        return shop_seed_warehouses(state).await;
+        return shop_seed_warehouses(window.clone(), state).await;
     }
 
     Ok(out)
@@ -362,10 +364,11 @@ pub async fn shop_list_warehouses(
 #[tauri::command]
 pub async fn shop_create_warehouse(
     data: CreateWarehouseData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Warehouse, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = new_id("wh");
@@ -412,10 +415,11 @@ pub async fn shop_create_warehouse(
 pub async fn shop_update_warehouse(
     warehouse_id: String,
     data: UpdateWarehouseData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Warehouse, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let wh_type = data.warehouse_type.unwrap_or_else(|| "store".to_string());
@@ -462,10 +466,11 @@ pub async fn shop_update_warehouse(
 #[tauri::command]
 pub async fn shop_delete_warehouse(
     warehouse_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let active_count: i64 = {
@@ -524,10 +529,11 @@ pub async fn shop_delete_warehouse(
 /// Calculates live from the ledger — always correct.
 #[tauri::command]
 pub async fn shop_get_stock_position(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<StockPosition>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Resolve default warehouse first for any unledgred items
@@ -643,14 +649,15 @@ pub async fn shop_get_stock_position(
 #[tauri::command]
 pub async fn shop_receive_stock(
     data: ReceiveStockData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     if data.lines.is_empty() {
         return Err("No items to receive".into());
     }
 
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Step 1: resolve warehouse (scoped so Rows is dropped)
@@ -1037,10 +1044,11 @@ pub async fn shop_receive_stock(
 #[tauri::command]
 pub async fn shop_adjust_stock(
     data: AdjustStockData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let warehouse_id = match data.warehouse_id {
@@ -1119,10 +1127,11 @@ pub async fn shop_adjust_stock(
 #[tauri::command]
 pub async fn shop_transfer_stock(
     data: TransferStockData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let transfer_id = new_id("xfr");
@@ -1175,10 +1184,11 @@ pub async fn shop_transfer_stock(
 /// Get items where current stock is at or below their reorder min_qty.
 #[tauri::command]
 pub async fn shop_get_low_stock_items(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<LowStockItem>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1217,10 +1227,11 @@ pub async fn shop_get_low_stock_items(
 /// Get all configured reorder rules regardless of whether currently low stock or not.
 #[tauri::command]
 pub async fn shop_get_all_reorder_rules(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<LowStockItem>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1270,10 +1281,11 @@ pub struct ReorderRuleRecord {
 pub async fn shop_get_reorder_rule(
     item_id: String,
     warehouse_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<ReorderRuleRecord>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = if let Some(ref wid) = warehouse_id {
@@ -1316,10 +1328,11 @@ pub async fn shop_get_reorder_rule(
 pub async fn shop_delete_reorder_rule(
     item_id: String,
     warehouse_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1336,10 +1349,11 @@ pub async fn shop_delete_reorder_rule(
 #[tauri::command]
 pub async fn shop_set_reorder_rule(
     data: ReorderRuleData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if data.item_id.trim().is_empty() {
@@ -1432,10 +1446,11 @@ pub async fn shop_set_reorder_rule(
 #[tauri::command]
 pub async fn shop_find_item_by_barcode(
     barcode: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<FoundItem>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1493,10 +1508,11 @@ pub async fn shop_get_stock_ledger(
     warehouse_id: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<LedgerEntry>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let lim = limit.unwrap_or(80).min(500);
@@ -1673,10 +1689,11 @@ pub struct GoodsReceiptLineDetail {
 pub async fn shop_list_goods_receipts(
     limit: Option<i64>,
     offset: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<GoodsReceiptSummary>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let lim = limit.unwrap_or(50);
@@ -1769,10 +1786,11 @@ pub async fn shop_list_goods_receipts(
 #[tauri::command]
 pub async fn shop_get_goods_receipt(
     doc_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<GoodsReceiptDetail, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut doc_rows = conn
@@ -1930,14 +1948,15 @@ pub async fn shop_get_goods_receipt(
 pub async fn shop_update_receive_stock(
     doc_id: String,
     data: ReceiveStockData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     if data.lines.is_empty() {
         return Err("No items in receipt".into());
     }
 
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Step 1: Verify doc exists
@@ -2380,10 +2399,11 @@ pub struct B2BHoldStats {
 /// Get aggregated B2B stock reservation stats (units on hold across pending online sales orders)
 #[tauri::command]
 pub async fn shop_get_b2b_hold_stats(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<B2BHoldStats, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn

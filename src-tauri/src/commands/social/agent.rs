@@ -249,11 +249,12 @@ async fn current_human_user_label(conn: &TursoConn) -> String {
 
 #[tauri::command]
 pub async fn social_get_agent_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SocialAgentConfig, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     Ok(read_social_config_internal(&conn, &profile_id).await)
 }
@@ -265,11 +266,12 @@ pub async fn social_set_agent_config(
     auto_repurpose: Option<bool>,
     daily_llm_cap: Option<i64>,
     analytics_sync_hours: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SocialAgentConfig, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     set_crm_config_val(
@@ -315,11 +317,12 @@ pub async fn social_set_agent_config(
 
 #[tauri::command]
 pub async fn social_get_today(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SocialTodayPayload, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     social_get_today_internal(&conn, &profile_id).await
 }
@@ -579,11 +582,12 @@ pub async fn social_draft_post_with_agent(
     target_account_ids: Option<Vec<String>>,
     media_items: Option<Vec<String>>,
     scheduled_for: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if let Some(ts) = scheduled_for {
@@ -799,11 +803,12 @@ pub async fn social_approve_post_draft(
     mode: Option<String>,
     scheduled_for: Option<i64>,
     connection_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let effective_mode = mode
@@ -1013,11 +1018,12 @@ pub async fn social_approve_post_draft(
 pub async fn social_reject_post_draft(
     post_id: String,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1062,11 +1068,12 @@ pub async fn social_draft_reply_with_agent(
     conversation_id: String,
     message_id: Option<String>,
     instructions: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut conv_rows = conn
@@ -1192,11 +1199,12 @@ pub async fn social_draft_reply_with_agent(
 pub async fn social_approve_reply_draft(
     message_id: String,
     edited_text: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1318,11 +1326,12 @@ pub async fn social_approve_reply_draft(
 #[tauri::command]
 pub async fn social_reject_reply_draft(
     message_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1346,11 +1355,12 @@ pub async fn social_reject_reply_draft(
 
 #[tauri::command]
 pub async fn social_list_approvals(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SocialApprovalTaskItem>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     fetch_pending_social_tasks_internal(&conn, &profile_id).await
 }
@@ -1360,11 +1370,12 @@ pub async fn social_resolve_approval(
     approval_id: String,
     approve: bool,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     resolve_social_approval_internal(&conn, &profile_id, &approval_id, approve, reason).await
 }
@@ -1552,11 +1563,12 @@ pub async fn resolve_social_approval_internal(
 
 #[tauri::command]
 pub async fn social_list_queue_slots(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SocialQueueSlotRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1601,11 +1613,12 @@ pub async fn social_save_queue_slot(
     time_of_day: String,
     timezone: Option<String>,
     is_active: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if !(0..=6).contains(&day_of_week) {
@@ -1668,11 +1681,12 @@ pub async fn social_save_queue_slot(
 pub async fn social_list_repurpose_sources(
     source_type: String,
     search: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Value>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let clean_type = source_type.trim().to_ascii_lowercase();
     let pat = search
@@ -1723,11 +1737,12 @@ pub async fn social_list_repurpose_sources(
 
 #[tauri::command]
 pub async fn social_sync_queue_slots(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let api_key = resolve_zernio_api_key_for_account(&conn, &profile_id, None)
@@ -1818,11 +1833,12 @@ pub async fn social_sync_queue_slots(
 #[tauri::command]
 pub async fn social_delete_queue_slot(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "DELETE FROM social_queue WHERE id = ?1 AND profile_id = ?2",
@@ -1854,11 +1870,12 @@ fn is_low_value_social_reaction(text: &str) -> bool {
 #[tauri::command]
 pub async fn social_run_triage_now(
     conversation_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SocialTriageRunResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     run_social_triage_internal(&conn, &profile_id, conversation_id.as_deref()).await
 }

@@ -109,11 +109,12 @@ pub struct CreateConnectionData {
 #[tauri::command]
 pub async fn list_connections(
     service: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ConnectionRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = if service.is_some() {
@@ -157,11 +158,12 @@ pub async fn list_connections(
 #[tauri::command]
 pub async fn create_connection(
     data: CreateConnectionData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = Uuid::new_v4().to_string();
@@ -214,11 +216,12 @@ pub async fn create_connection(
 pub async fn update_connection(
     id: String,
     data: CreateConnectionData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let is_primary_opt: Option<i64> = data.is_primary.map(|b| if b { 1 } else { 0 });
 
@@ -267,10 +270,10 @@ pub async fn update_connection(
 }
 
 #[tauri::command]
-pub async fn delete_connection(id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn delete_connection(id: String, window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -408,13 +411,14 @@ pub struct OpenRouterModelInfo {
 #[tauri::command]
 pub async fn fetch_openrouter_models(
     api_key: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<OpenRouterModelInfo>, String> {
     let mut key = api_key.unwrap_or_default().trim().to_string();
 
     if key.is_empty() {
-        if let Ok(profile_id) = state.require_profile().await {
-            if let Ok(db) = state.require_user_db().await {
+        if let Ok(profile_id) = state.require_profile_for_window(window.label()).await {
+            if let Ok(db) = state.require_user_db_for_window(window.label()).await {
                 if let Ok(conn) = db.conn() {
                     let q = "SELECT client_secret, access_token, client_id FROM connections \
                              WHERE profile_id = ?1 AND service = 'openrouter' AND is_active = 1 \

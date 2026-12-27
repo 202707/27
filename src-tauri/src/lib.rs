@@ -343,8 +343,17 @@ pub struct UserDbCredentials {
 
 pub struct AppState {
     pub central_db: Arc<RwLock<Option<db::central::CentralDb>>>, // None until connected
-    pub user_db: Arc<RwLock<Option<db::user::UserDb>>>,
-    pub active_profile_id: Arc<RwLock<Option<String>>>,
+    /// Per-window active profile ID keyed by Tauri `window.label()`.
+    pub window_profiles: Arc<RwLock<std::collections::HashMap<String, String>>>,
+    /// Connected UserDB handles keyed by `profile_id` (shared across windows on the same client).
+    pub user_dbs: Arc<RwLock<std::collections::HashMap<String, db::user::UserDb>>>,
+    /// Organization resolved per `profile_id` (never overwritten across windows).
+    pub profile_orgs: Arc<RwLock<std::collections::HashMap<String, Organization>>>,
+    /// License status keyed by `org_id` (never overwritten across orgs/windows).
+    pub org_licenses: Arc<RwLock<std::collections::HashMap<String, LicenseStatus>>>,
+    /// Maps active chat/CLI `session_id` -> `profile_id` so streamed events target only that client's windows.
+    pub session_profiles: Arc<RwLock<std::collections::HashMap<String, String>>>,
+    /// Fallback auth-level license & organization (used only before a window binds a profile).
     pub license: Arc<RwLock<LicenseStatus>>,
     pub organization: Arc<RwLock<Option<Organization>>>,
     /// Profiles fully connected this session — skip guard queries on re-switch.
@@ -365,8 +374,11 @@ impl AppState {
         let now = chrono::Utc::now().timestamp();
         Self {
             central_db: Arc::new(RwLock::new(None)),
-            user_db: Arc::new(RwLock::new(None)),
-            active_profile_id: Arc::new(RwLock::new(None)),
+            window_profiles: Arc::new(RwLock::new(std::collections::HashMap::new())),
+            user_dbs: Arc::new(RwLock::new(std::collections::HashMap::new())),
+            profile_orgs: Arc::new(RwLock::new(std::collections::HashMap::new())),
+            org_licenses: Arc::new(RwLock::new(std::collections::HashMap::new())),
+            session_profiles: Arc::new(RwLock::new(std::collections::HashMap::new())),
             license: Arc::new(RwLock::new(LicenseStatus {
                 status: "active".to_string(),
                 plan: "FREE".to_string(),
@@ -383,43 +395,218 @@ impl AppState {
         }
     }
 
-    /// Returns Err if license is not active
-    pub async fn require_license(&self) -> std::result::Result<(), String> {
-        let lic = self.license.read().await;
-        if matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial") || lic.plan.to_uppercase() == "FREE" {
-            return Ok(());
-        }
+    /// Binds a specific Tauri window label to `profile_id` without disturbing other windows.
+    pub async fn bind_window_profile(&self, window_label: &str, profile_id: String) {
+        self.window_profiles
+            .write()
+            .await
+            .insert(window_label.to_string(), profile_id);
+    }
 
-        // Self-healing fallback 1: check if active profile has an allocated PRO plan
-        let active_prof = self.active_profile_id.read().await.clone();
-        if let Some(prof_id) = active_prof {
+    /// Stores a connected `UserDb` handle keyed by `profile_id` without disturbing other clients.
+    pub async fn set_profile_user_db(&self, profile_id: &str, db: db::user::UserDb) {
+        self.user_dbs
+            .write()
+            .await
+            .insert(profile_id.to_string(), db);
+    }
+
+    /// Records the organization (and optionally license) for `profile_id` without disturbing other profiles.
+    pub async fn set_profile_org(&self, profile_id: &str, org: Organization) {
+        self.profile_orgs
+            .write()
+            .await
+            .insert(profile_id.to_string(), org);
+    }
+
+    /// Records the license status keyed by `org_id` without disturbing other organizations.
+    pub async fn set_org_license(&self, org_id: &str, lic: LicenseStatus) {
+        self.org_licenses
+            .write()
+            .await
+            .insert(org_id.to_string(), lic);
+    }
+
+    /// Returns the organization bound to `profile_id`, if cached.
+    pub async fn get_org_for_profile(&self, profile_id: &str) -> Option<Organization> {
+        self.profile_orgs.read().await.get(profile_id).cloned()
+    }
+
+    /// Returns the organization for `window_label`'s bound profile (falling back to auth org only if unbound).
+    pub async fn get_org_for_window(&self, window_label: &str) -> Option<Organization> {
+        if let Some(pid) = self.get_profile_for_window(window_label).await {
+            if let Some(org) = self.get_org_for_profile(&pid).await {
+                return Some(org);
+            }
+        }
+        self.organization.read().await.clone()
+    }
+
+    /// Returns the license status for `profile_id`'s organization (if known).
+    pub async fn get_license_for_profile(&self, profile_id: &str) -> Option<LicenseStatus> {
+        if let Some(org) = self.get_org_for_profile(profile_id).await {
+            if let Some(lic) = self.org_licenses.read().await.get(&org.id).cloned() {
+                return Some(lic);
+            }
+        }
+        None
+    }
+
+    /// Returns the license status for `window_label`'s bound profile/org (falling back to auth license only if uncached).
+    pub async fn get_license_for_window(&self, window_label: &str) -> LicenseStatus {
+        if let Some(pid) = self.get_profile_for_window(window_label).await {
+            if let Some(lic) = self.get_license_for_profile(&pid).await {
+                return lic;
+            }
+        }
+        self.license.read().await.clone()
+    }
+
+    /// Returns true if `profile_id` is currently bound in any open window.
+    pub async fn is_profile_open(&self, profile_id: &str) -> bool {
+        self.window_profiles
+            .read()
+            .await
+            .values()
+            .any(|pid| pid == profile_id)
+    }
+
+    /// Records which client `profile_id` owns a chat/CLI `session_id` for scoped event delivery.
+    pub async fn bind_session_profile(&self, session_id: &str, profile_id: &str) {
+        self.session_profiles
+            .write()
+            .await
+            .insert(session_id.to_string(), profile_id.to_string());
+    }
+
+    /// Removes a closed window's profile binding so stale labels cannot leak.
+    pub async fn unbind_window(&self, window_label: &str) {
+        self.window_profiles.write().await.remove(window_label);
+    }
+
+    /// Returns the profile bound to `window_label`, or None (never falls back to another window).
+    pub async fn get_profile_for_window(&self, window_label: &str) -> Option<String> {
+        self.window_profiles
+            .read()
+            .await
+            .get(window_label)
+            .cloned()
+    }
+
+    /// Returns the active profile id for `window_label`, or Err if unbound (never falls back to another window).
+    pub async fn require_profile_for_window(
+        &self,
+        window_label: &str,
+    ) -> std::result::Result<String, String> {
+        self.get_profile_for_window(window_label)
+            .await
+            .ok_or_else(|| format!("No active project selected for window '{}'.", window_label))
+    }
+
+    /// Returns the `UserDb` for `profile_id`, lazily connecting from file cache if needed.
+    pub async fn require_user_db_for_profile(
+        &self,
+        profile_id: &str,
+    ) -> std::result::Result<db::user::UserDb, String> {
+        if let Some(db) = self.user_dbs.read().await.get(profile_id).cloned() {
+            return Ok(db);
+        }
+        if let Ok(creds) = commands::organization::load_from_keychain(profile_id) {
+            if let Ok(db) = db::user::UserDb::connect(&creds.0, &creds.1).await {
+                self.user_dbs
+                    .write()
+                    .await
+                    .insert(profile_id.to_string(), db.clone());
+                return Ok(db);
+            }
+        }
+        Err(format!("Not connected to project database for profile '{}'.", profile_id))
+    }
+
+    /// Returns the `UserDb` bound to `window_label` (strictly isolated to that window's profile).
+    pub async fn require_user_db_for_window(
+        &self,
+        window_label: &str,
+    ) -> std::result::Result<db::user::UserDb, String> {
+        let profile_id = self.require_profile_for_window(window_label).await?;
+        self.require_user_db_for_profile(&profile_id).await
+    }
+
+    /// License check scoped strictly to `window_label`'s bound profile & organization.
+    pub async fn require_license_for_window(
+        &self,
+        window_label: &str,
+    ) -> std::result::Result<(), String> {
+        let pid = self.get_profile_for_window(window_label).await;
+        if let Some(ref prof_id) = pid {
+            if let Some(lic) = self.get_license_for_profile(prof_id).await {
+                if matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial")
+                    || lic.plan.to_uppercase() == "FREE"
+                {
+                    return Ok(());
+                }
+            }
             if let Ok(cdb) = self.cdb().await {
-                if let Ok(profile) = cdb.get_profile_by_id(&prof_id).await {
+                if let Ok(profile) = cdb.get_profile_by_id(prof_id).await {
                     if let Some(ref plan) = profile.allocated_plan {
                         let p = plan.trim().to_uppercase();
                         if p == "PRO" || p == "BASIC" || p == "BUSINESS" || p == "ENTERPRISE" {
-                            drop(lic);
-                            *self.license.write().await = LicenseStatus {
-                                status: "active".to_string(),
-                                plan: p,
-                                expires_at: None,
-                                checked_at: chrono::Utc::now().timestamp(),
-                                grace_until: None,
-                            };
+                            if let Some(ref org_id) = profile.organization_id {
+                                self.set_org_license(
+                                    org_id,
+                                    LicenseStatus {
+                                        status: "active".to_string(),
+                                        plan: p,
+                                        expires_at: None,
+                                        checked_at: chrono::Utc::now().timestamp(),
+                                        grace_until: None,
+                                    },
+                                )
+                                .await;
+                            }
                             return Ok(());
                         }
                     }
                 }
             }
         }
+        self.require_license().await
+    }
 
-        // Self-healing fallback 2: if user has a valid cached session or user_id, re-check Central DB
+    /// Returns deduplicated `(profile_id, UserDb)` pairs for all profiles bound to open windows.
+    pub async fn all_bound_profile_dbs(&self) -> Vec<(String, db::user::UserDb)> {
+        let mut seen = std::collections::HashSet::new();
+        let pids: Vec<String> = self
+            .window_profiles
+            .read()
+            .await
+            .values()
+            .filter(|pid| !pid.trim().is_empty() && seen.insert((*pid).clone()))
+            .cloned()
+            .collect();
+        let mut out = Vec::new();
+        for pid in pids {
+            if let Ok(db) = self.require_user_db_for_profile(&pid).await {
+                out.push((pid, db));
+            }
+        }
+        out
+    }
+
+    /// Returns Err if auth-level license is not active (prefer `require_license_for_window`)
+    pub async fn require_license(&self) -> std::result::Result<(), String> {
+        let lic = self.license.read().await;
+        if matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial") || lic.plan.to_uppercase() == "FREE" {
+            return Ok(());
+        }
+        drop(lic);
+
+        // Self-healing fallback: if user has a valid cached session or user_id, re-check Central DB
         let user_id = self.get_current_user_id().await;
         if user_id != "owner" && !user_id.is_empty() {
             if let Ok(cdb) = self.cdb().await {
                 if let Ok(fresh) = cdb.get_license_status(&user_id).await {
                     if matches!(fresh.status.to_lowercase().as_str(), "active" | "grace" | "trial") || fresh.plan.to_uppercase() != "FREE" {
-                        drop(lic);
                         *self.license.write().await = fresh;
                         return Ok(());
                     }
@@ -428,15 +615,6 @@ impl AppState {
         }
 
         Err("License inactive. Please check your subscription.".to_string())
-    }
-
-    /// Returns active profile id or Err
-    pub async fn require_profile(&self) -> std::result::Result<String, String> {
-        self.active_profile_id
-            .read()
-            .await
-            .clone()
-            .ok_or_else(|| "No active project selected.".to_string())
     }
 
     /// Returns the currently logged in user ID, or cached user ID, or 'owner' as fallback
@@ -508,31 +686,6 @@ impl AppState {
         }
 
         org_opt.ok_or_else(|| "No organization loaded — please sign in".to_string())
-    }
-
-    /// Returns user db or Err, self-healing from file cache if user_db is None.
-    pub async fn require_user_db(&self) -> std::result::Result<db::user::UserDb, String> {
-        let guard = self.user_db.read().await.clone();
-        if let Some(db) = guard {
-            return Ok(db);
-        }
-
-        // Self-heal: attempt connecting from cached profile_id
-        let profile_id = self.active_profile_id.read().await.clone()
-            .or_else(|| license::load_cached_profile_id());
-
-        if let Some(pid) = profile_id {
-            log::info!("require_user_db: user_db is None, auto-connecting profile {}", pid);
-            if let Ok(creds) = commands::organization::load_from_keychain(&pid) {
-                if let Ok(db) = db::user::UserDb::connect(&creds.0, &creds.1).await {
-                    *self.active_profile_id.write().await = Some(pid);
-                    *self.user_db.write().await = Some(db.clone());
-                    return Ok(db);
-                }
-            }
-        }
-
-        Err("Not connected to project database.".to_string())
     }
 
     /// Returns true if Central DB is connected (after async setup)
@@ -616,6 +769,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_log::Builder::new().build())
         .setup(|app| {
@@ -849,6 +1003,16 @@ pub fn run() {
                     ) {
                         api.prevent_close();
                         let _ = window.hide();
+                    }
+                }
+                tauri::WindowEvent::Destroyed => {
+                    let app = window.app_handle();
+                    if let Some(state) = app.try_state::<Arc<AppState>>() {
+                        let label = window.label().to_string();
+                        let st = state.inner().clone();
+                        tauri::async_runtime::spawn(async move {
+                            st.unbind_window(&label).await;
+                        });
                     }
                 }
                 _ => {}
@@ -1484,7 +1648,9 @@ pub fn run() {
             commands::shop::billing::shop_delete_invoice,
             commands::shop::billing::shop_open_pdf,
             commands::shop::billing::shop_download_pdf,
+            commands::shop::billing::shop_download_file,
             commands::shop::billing::shop_open_url,
+            commands::shop::billing::shop_reveal_file,
             commands::shop::demo::shop_save_demo_bill,
             commands::shop::demo::shop_list_demo_bills,
             commands::shop::shop_analytics::shop_get_billing_analytics,
@@ -1790,7 +1956,7 @@ async fn setup_app(
         }
 
         if is_valid {
-            *state.active_profile_id.write().await = Some(profile_id.clone());
+            state.bind_window_profile("main", profile_id.clone()).await;
             match commands::organization::connect_from_keychain_pub(state.clone(), &profile_id).await {
                 Ok(()) => log::info!("User DB connected at boot for profile {}", profile_id),
                 Err(e) => log::warn!("Could not connect User DB at boot: {}", e),
@@ -1963,6 +2129,117 @@ pub struct PayoutAccount {
     pub updated_at: i64,
 }
 
+/// Returns the window labels bound to `profile_id` (pure helper for event routing & tests).
+pub fn window_labels_for_profile(
+    window_profiles: &std::collections::HashMap<String, String>,
+    profile_id: &str,
+) -> Vec<String> {
+    window_profiles
+        .iter()
+        .filter(|(_, pid)| pid.as_str() == profile_id)
+        .map(|(label, _)| label.clone())
+        .collect()
+}
+
+/// Emits an event strictly to one originating window label.
+pub fn emit_to_window<S: serde::Serialize + Clone>(
+    app: &tauri::AppHandle,
+    window_label: &str,
+    event: &str,
+    payload: S,
+) {
+    use tauri::Emitter;
+    let _ = app.emit_to(
+        tauri::EventTarget::webview_window(window_label.to_string()),
+        event,
+        payload,
+    );
+}
+
+/// Emits a client-specific event strictly to windows bound to `profile_id`.
+/// Uses `try_read` for in-order synchronous delivery; falls back to async spawn if locked.
+pub fn emit_to_profile_bg<S: serde::Serialize + Clone + Send + 'static>(
+    app: &tauri::AppHandle,
+    profile_id: &str,
+    event: &str,
+    payload: S,
+) {
+    use tauri::Emitter;
+    if let Some(state) = app.try_state::<Arc<AppState>>() {
+        if let Ok(map) = state.window_profiles.try_read() {
+            for label in window_labels_for_profile(&map, profile_id) {
+                let _ = app.emit_to(
+                    tauri::EventTarget::webview_window(label),
+                    event,
+                    payload.clone(),
+                );
+            }
+            return;
+        }
+    }
+    let app_c = app.clone();
+    let pid = profile_id.to_string();
+    let ev = event.to_string();
+    tauri::async_runtime::spawn(async move {
+        if let Some(state) = app_c.try_state::<Arc<AppState>>() {
+            let map = state.window_profiles.read().await;
+            for label in window_labels_for_profile(&map, &pid) {
+                let _ = app_c.emit_to(
+                    tauri::EventTarget::webview_window(label),
+                    &ev,
+                    payload.clone(),
+                );
+            }
+        }
+    });
+}
+
+/// Emits a chat/CLI event strictly to the window(s) viewing the profile that owns `session_id`.
+/// Drops silently if `session_id` has no bound profile (never broadcasts to other clients' windows).
+pub fn emit_to_session_bg<S: serde::Serialize + Clone + Send + 'static>(
+    app: &tauri::AppHandle,
+    session_id: &str,
+    event: &str,
+    payload: S,
+) {
+    use tauri::Emitter;
+    if let Some(state) = app.try_state::<Arc<AppState>>() {
+        if let (Ok(smap), Ok(wmap)) = (
+            state.session_profiles.try_read(),
+            state.window_profiles.try_read(),
+        ) {
+            if let Some(pid) = smap.get(session_id) {
+                for label in window_labels_for_profile(&wmap, pid) {
+                    let _ = app.emit_to(
+                        tauri::EventTarget::webview_window(label),
+                        event,
+                        payload.clone(),
+                    );
+                }
+            }
+            return;
+        }
+    }
+    let app_c = app.clone();
+    let sid = session_id.to_string();
+    let ev = event.to_string();
+    tauri::async_runtime::spawn(async move {
+        if let Some(state) = app_c.try_state::<Arc<AppState>>() {
+            let pid_opt = state.session_profiles.read().await.get(&sid).cloned();
+            if let Some(pid) = pid_opt {
+                let map = state.window_profiles.read().await;
+                for label in window_labels_for_profile(&map, &pid) {
+                    let _ = app_c.emit_to(
+                        tauri::EventTarget::webview_window(label),
+                        &ev,
+                        payload.clone(),
+                    );
+                }
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod bg_tray_tests {
     use super::should_hide_on_close;
@@ -1974,6 +2251,238 @@ mod bg_tray_tests {
         assert!(should_hide_on_close(true, false, 1));
         assert!(should_hide_on_close(true, false, 0));
         assert!(!should_hide_on_close(true, true, 1));
+    }
+}
+
+#[cfg(test)]
+mod multi_window_isolation_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_two_windows_switching_one_does_not_change_other() {
+        let state = AppState::new_empty();
+        let db_a = db::user::UserDb::connect("http://127.0.0.1:9", "tok_a").await.unwrap();
+        let db_b = db::user::UserDb::connect("http://127.0.0.1:9", "tok_b").await.unwrap();
+
+        // Bind Window A to Client A
+        state.bind_window_profile("win-a", "prof_a".to_string()).await;
+        state.set_profile_user_db("prof_a", db_a).await;
+
+        // Bind & switch Window B to Client B
+        state.bind_window_profile("win-b", "prof_b".to_string()).await;
+        state.set_profile_user_db("prof_b", db_b).await;
+
+        // Window A must remain strictly on prof_a, Window B on prof_b
+        assert_eq!(state.require_profile_for_window("win-a").await.unwrap(), "prof_a");
+        assert_eq!(state.require_profile_for_window("win-b").await.unwrap(), "prof_b");
+        assert!(state.require_user_db_for_window("win-a").await.is_ok());
+        assert!(state.require_user_db_for_window("win-b").await.is_ok());
+
+        // Switching Window B to Client C must not affect Window A
+        state.bind_window_profile("win-b", "prof_c".to_string()).await;
+        assert_eq!(state.require_profile_for_window("win-a").await.unwrap(), "prof_a");
+        assert_eq!(state.require_profile_for_window("win-b").await.unwrap(), "prof_c");
+
+        // An unbound window must fail closed instead of falling back to another window
+        assert!(state.require_profile_for_window("win-unbound").await.is_err());
+        assert!(state.require_user_db_for_window("win-unbound").await.is_err());
+
+        // Closing Window B unbinds only Window B
+        state.unbind_window("win-b").await;
+        assert!(state.get_profile_for_window("win-b").await.is_none());
+        assert_eq!(state.require_profile_for_window("win-a").await.unwrap(), "prof_a");
+
+        // all_bound_profile_dbs includes all open windows (deduplicated)
+        let db_c = db::user::UserDb::connect("http://127.0.0.1:9", "tok_c").await.unwrap();
+        state.bind_window_profile("win-b", "prof_c".to_string()).await;
+        state.set_profile_user_db("prof_c", db_c).await;
+        state.bind_window_profile("win-a2", "prof_a".to_string()).await;
+        let bound: std::collections::HashSet<String> = state
+            .all_bound_profile_dbs()
+            .await
+            .into_iter()
+            .map(|(pid, _)| pid)
+            .collect();
+        assert_eq!(bound.len(), 2);
+        assert!(bound.contains("prof_a"));
+        assert!(bound.contains("prof_c"));
+    }
+
+    #[tokio::test]
+    async fn test_two_windows_deploy_social_rbac_org_license_and_single_window_switch() {
+        use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+        use crate::db::turso::TursoConn;
+
+        let srv_a = start_sqlite_pipeline_server();
+        let srv_b = start_sqlite_pipeline_server();
+        let url_a = format!("http://127.0.0.1:{}", srv_a.port);
+        let url_b = format!("http://127.0.0.1:{}", srv_b.port);
+        let db_a = db::user::UserDb::connect(&url_a, "tok_a").await.unwrap();
+        let db_b = db::user::UserDb::connect(&url_b, "tok_b").await.unwrap();
+
+        // Seed distinct fake Cloudflare accounts and RBAC roles per client DB
+        let conn_a = TursoConn::new(&url_a, "tok_a");
+        let conn_b = TursoConn::new(&url_b, "tok_b");
+        for conn in [&conn_a, &conn_b] {
+            conn.execute("CREATE TABLE social_posts (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, content TEXT NOT NULL)", vec![]).await.unwrap();
+            conn.execute("CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, service TEXT NOT NULL, extra TEXT)", vec![]).await.unwrap();
+            conn.execute("CREATE TABLE team_access (profile_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, app_access TEXT NOT NULL)", vec![]).await.unwrap();
+        }
+        conn_a.execute(
+            "INSERT INTO connections (id, profile_id, service, extra) VALUES ('c_a', 'prof_a', 'cloudflare', 'acc_a')",
+            vec![],
+        ).await.unwrap();
+        conn_b.execute(
+            "INSERT INTO connections (id, profile_id, service, extra) VALUES ('c_b', 'prof_b', 'cloudflare', 'acc_b')",
+            vec![],
+        ).await.unwrap();
+        conn_a.execute(
+            "INSERT INTO team_access (profile_id, user_id, role, app_access) VALUES ('prof_a', 'u_1', 'editor', '[\"shop\"]')",
+            vec![],
+        ).await.unwrap();
+        conn_b.execute(
+            "INSERT INTO team_access (profile_id, user_id, role, app_access) VALUES ('prof_b', 'u_1', 'viewer', '[]')",
+            vec![],
+        ).await.unwrap();
+
+        let state = AppState::new_empty();
+        let org_a = Organization {
+            id: "org_a".into(),
+            name: "Org A".into(),
+            slug: Some("org-a".into()),
+            owner_user_id: "owner_a".into(),
+            cf_account_id: Some("acc_a".into()),
+            cf_api_token: None,
+            plan: Some("PRO".into()),
+            subscription_status: Some("active".into()),
+            subscription_expires_at: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let org_b = Organization {
+            id: "org_b".into(),
+            name: "Org B".into(),
+            slug: Some("org-b".into()),
+            owner_user_id: "owner_b".into(),
+            cf_account_id: Some("acc_b".into()),
+            cf_api_token: None,
+            plan: Some("FREE".into()),
+            subscription_status: Some("active".into()),
+            subscription_expires_at: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let lic_a = LicenseStatus {
+            status: "active".into(),
+            plan: "PRO".into(),
+            expires_at: None,
+            checked_at: 0,
+            grace_until: None,
+        };
+        let lic_b = LicenseStatus {
+            status: "active".into(),
+            plan: "FREE".into(),
+            expires_at: None,
+            checked_at: 0,
+            grace_until: None,
+        };
+
+        // Window A -> Client A (Org A / PRO), Window B -> Client B (Org B / FREE)
+        state.bind_window_profile("win-a", "prof_a".into()).await;
+        state.set_profile_user_db("prof_a", db_a).await;
+        state.set_profile_org("prof_a", org_a).await;
+        state.set_org_license("org_a", lic_a).await;
+
+        state.bind_window_profile("win-b", "prof_b".into()).await;
+        state.set_profile_user_db("prof_b", db_b).await;
+        state.set_profile_org("prof_b", org_b).await;
+        state.set_org_license("org_b", lic_b).await;
+
+        // 1. Organization & License isolation per window
+        assert_eq!(state.get_org_for_window("win-a").await.unwrap().id, "org_a");
+        assert_eq!(state.get_org_for_window("win-b").await.unwrap().id, "org_b");
+        assert_eq!(state.get_license_for_window("win-a").await.plan, "PRO");
+        assert_eq!(state.get_license_for_window("win-b").await.plan, "FREE");
+
+        // 2. Social post isolation (fake DB write via window A never touches client B)
+        let pid_a = state.require_profile_for_window("win-a").await.unwrap();
+        let wdb_a = state.require_user_db_for_window("win-a").await.unwrap();
+        wdb_a.conn().unwrap().execute(
+            "INSERT INTO social_posts (id, profile_id, content) VALUES ('sp_1', ?1, 'Hello A')",
+            turso_params![pid_a],
+        ).await.unwrap();
+        let cnt_a = conn_a.query("SELECT COUNT(*) FROM social_posts", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+        let cnt_b = conn_b.query("SELECT COUNT(*) FROM social_posts", vec![]).await.unwrap()
+            .next().await.unwrap().unwrap().get::<i64>(0).unwrap();
+        assert_eq!(cnt_a, 1);
+        assert_eq!(cnt_b, 0);
+
+        // 3. Deploy target isolation (fake Cloudflare account ID per window)
+        let dep_acc_a = state.require_user_db_for_window("win-a").await.unwrap()
+            .conn().unwrap()
+            .query("SELECT extra FROM connections WHERE service = 'cloudflare' LIMIT 1", vec![])
+            .await.unwrap().next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        let dep_acc_b = state.require_user_db_for_window("win-b").await.unwrap()
+            .conn().unwrap()
+            .query("SELECT extra FROM connections WHERE service = 'cloudflare' LIMIT 1", vec![])
+            .await.unwrap().next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(dep_acc_a, "acc_a");
+        assert_eq!(dep_acc_b, "acc_b");
+
+        // 4. RBAC isolation (reads each client's own team_access row via require_user_db_for_profile)
+        let role_a = state.require_user_db_for_profile("prof_a").await.unwrap()
+            .conn().unwrap()
+            .query("SELECT role FROM team_access WHERE profile_id = 'prof_a' AND user_id = 'u_1'", vec![])
+            .await.unwrap().next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        let role_b = state.require_user_db_for_profile("prof_b").await.unwrap()
+            .conn().unwrap()
+            .query("SELECT role FROM team_access WHERE profile_id = 'prof_b' AND user_id = 'u_1'", vec![])
+            .await.unwrap().next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(role_a, "editor");
+        assert_eq!(role_b, "viewer");
+
+        // 5. Single window switching from Client A -> Client B leaves no stale Client A state
+        state.bind_window_profile("main", "prof_a".into()).await;
+        assert_eq!(state.require_profile_for_window("main").await.unwrap(), "prof_a");
+        assert_eq!(state.get_org_for_window("main").await.unwrap().id, "org_a");
+        assert_eq!(state.get_license_for_window("main").await.plan, "PRO");
+
+        state.bind_window_profile("main", "prof_b".into()).await;
+        assert_eq!(state.require_profile_for_window("main").await.unwrap(), "prof_b");
+        assert_eq!(state.get_org_for_window("main").await.unwrap().id, "org_b");
+        assert_eq!(state.get_license_for_window("main").await.plan, "FREE");
+        let switched_acc = state.require_user_db_for_window("main").await.unwrap()
+            .conn().unwrap()
+            .query("SELECT extra FROM connections WHERE service = 'cloudflare' LIMIT 1", vec![])
+            .await.unwrap().next().await.unwrap().unwrap().get::<String>(0).unwrap();
+        assert_eq!(switched_acc, "acc_b");
+    }
+
+    #[test]
+    fn test_window_labels_for_profile_event_routing() {
+        let mut map = std::collections::HashMap::new();
+        map.insert("win-a1".to_string(), "prof_a".to_string());
+        map.insert("win-a2".to_string(), "prof_a".to_string());
+        map.insert("win-b".to_string(), "prof_b".to_string());
+
+        let mut a_labels = window_labels_for_profile(&map, "prof_a");
+        a_labels.sort();
+        assert_eq!(a_labels, vec!["win-a1", "win-a2"]);
+
+        let b_labels = window_labels_for_profile(&map, "prof_b");
+        assert_eq!(b_labels, vec!["win-b"]);
+
+        // Unknown / closed profile receives zero targets (never broadcasts to other clients)
+        assert!(window_labels_for_profile(&map, "prof_c").is_empty());
+
+        // Switching win-b to prof_c removes it from prof_b and never includes prof_a
+        map.insert("win-b".to_string(), "prof_c".to_string());
+        assert!(window_labels_for_profile(&map, "prof_b").is_empty());
+        assert_eq!(window_labels_for_profile(&map, "prof_c"), vec!["win-b"]);
+        let mut a_after = window_labels_for_profile(&map, "prof_a");
+        a_after.sort();
+        assert_eq!(a_after, vec!["win-a1", "win-a2"]);
     }
 }
 // force rebuild lib.rs

@@ -593,14 +593,15 @@ export default component$(() => {
       }, 240);
     };
 
-    import("@tauri-apps/api/event")
-      .then(async ({ listen }) => {
-        unlistenAgentTool = await listen<{ tool_name?: string; status?: string }>("chat-tool-call", (ev) => {
+    import("@tauri-apps/api/webviewWindow")
+      .then(async ({ getCurrentWebviewWindow }) => {
+        const currentWin = getCurrentWebviewWindow();
+        unlistenAgentTool = await currentWin.listen<{ tool_name?: string; status?: string }>("chat-tool-call", (ev) => {
           const st = (ev.payload?.status || "").toLowerCase();
           if (st === "running" || st === "pending") return;
           queueInvalidation(inferSwrPrefixesFromToolName(ev.payload?.tool_name));
         });
-        unlistenAgentDone = await listen("chat-done", () => {
+        unlistenAgentDone = await currentWin.listen("chat-done", () => {
           if (pendingPrefixes.size > 0) {
             if (flushTimer !== null) {
               clearTimeout(flushTimer);
@@ -611,10 +612,10 @@ export default component$(() => {
             markSwrStale(list.includes("*") ? undefined : list);
           }
         });
-        unlistenPtyExit = await listen("pty-exit", () => {
+        unlistenPtyExit = await currentWin.listen("pty-exit", () => {
           queueInvalidation(["*"]);
         });
-        unlistenNewMail = await listen("inbox-new-mail", () => {
+        unlistenNewMail = await currentWin.listen("inbox-new-mail", () => {
           queueInvalidation(["inbox", "crm"]);
         });
       })
@@ -702,8 +703,10 @@ export default component$(() => {
         let rustActiveId: string | null = null;
         try { rustActiveId = await getActiveProfileId(); } catch { /* ignore */ }
 
-        let preSwitched = Boolean(requestedId && rustActiveId === requestedId);
-        if (requestedId && !preSwitched) {
+        // Always run switchProject when ?switch= / ?profile= is explicitly passed so
+        // open_profile_window's pre-bound window label also gets org, license, and UserDB loaded.
+        let preSwitched = Boolean(!switchParam && requestedId && rustActiveId === requestedId);
+        if (requestedId && (switchParam || !preSwitched)) {
           bootStep.value = "Connecting to workspace...";
           try {
             await Promise.race([

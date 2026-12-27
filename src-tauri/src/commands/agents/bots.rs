@@ -1912,11 +1912,12 @@ pub(crate) async fn queue_bot_approval_task_with_parent(
 #[tauri::command]
 pub async fn list_bots(
     include_paused: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<BotRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -1994,11 +1995,12 @@ pub async fn list_bots(
 #[tauri::command]
 pub async fn create_bot(
     data: CreateBotInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BotRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2165,11 +2167,12 @@ pub async fn create_bot(
 #[tauri::command]
 pub async fn update_bot(
     data: UpdateBotInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BotRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2403,11 +2406,12 @@ pub async fn update_bot(
 
 #[tauri::command]
 pub async fn check_worker_bot_publish_ready(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let worker_url = super::automations::verify_worker_supports_bot_routines(
         state.inner(),
@@ -2425,11 +2429,12 @@ pub async fn check_worker_bot_publish_ready(
 #[tauri::command]
 pub async fn clear_bot_memory(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BotRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2450,11 +2455,12 @@ pub async fn clear_bot_memory(
 #[tauri::command]
 pub async fn mark_bot_routines_read(
     bot_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
     mark_bot_routines_read_internal(&conn, &profile_id, &bot_id).await
@@ -2478,11 +2484,12 @@ pub(crate) async fn mark_bot_routines_read_internal(
 #[tauri::command]
 pub async fn delete_bot(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -2684,11 +2691,12 @@ pub(crate) async fn open_or_create_routine_run_session(
 #[tauri::command]
 pub async fn open_bot_session(
     bot_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2702,11 +2710,12 @@ pub async fn open_bot_session(
 #[tauri::command]
 pub async fn new_bot_session(
     bot_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2752,11 +2761,12 @@ pub async fn new_bot_session(
 pub async fn update_chat_session_summary(
     session_id: String,
     summary: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2796,11 +2806,12 @@ pub async fn update_chat_session_summary(
 #[tauri::command]
 pub async fn list_bot_sessions(
     bot_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ChatSession>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2824,11 +2835,12 @@ pub async fn list_bot_sessions(
 
 #[tauri::command]
 pub async fn seed_starter_bots(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<BotRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -2888,7 +2900,7 @@ pub async fn seed_starter_bots(
             .await;
     }
 
-    list_bots(Some(false), state).await
+    list_bots(Some(false), window.clone(), state).await
 }
 
 // ── Bot Groups (`bot_groups` table) ───────────────────────────────────────────
@@ -3402,11 +3414,12 @@ pub(crate) async fn update_bot_group_internal(
 
 #[tauri::command]
 pub async fn list_bot_groups(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<BotGroupRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     list_bot_groups_internal(&conn, &profile_id).await
 }
@@ -3414,11 +3427,12 @@ pub async fn list_bot_groups(
 #[tauri::command]
 pub async fn create_bot_group(
     data: CreateBotGroupInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BotGroupRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     create_bot_group_internal(&conn, &profile_id, data).await
 }
@@ -3426,11 +3440,12 @@ pub async fn create_bot_group(
 #[tauri::command]
 pub async fn update_bot_group(
     data: UpdateBotGroupInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BotGroupRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     update_bot_group_internal(&conn, &profile_id, data).await
 }
@@ -3438,11 +3453,12 @@ pub async fn update_bot_group(
 #[tauri::command]
 pub async fn delete_bot_group(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
     conn.execute(
@@ -3457,11 +3473,12 @@ pub async fn delete_bot_group(
 #[tauri::command]
 pub async fn open_bot_group_session(
     group_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -3490,11 +3507,12 @@ pub async fn open_bot_group_session(
 #[tauri::command]
 pub async fn new_bot_group_session(
     group_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -3528,11 +3546,12 @@ pub async fn new_bot_group_session(
 #[tauri::command]
 pub async fn list_bot_group_sessions(
     group_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ChatSession>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
 
@@ -4120,8 +4139,9 @@ pub(crate) async fn execute_claimed_local_bot_routine(
                 pause_bot_routine_with_reason(conn, profile_id, agent, &reason, Some(task_id)).await;
             log::warn!("[routines] {}", paused_reason);
             if let Some(app_h) = app {
-                use tauri::Emitter;
-                let _ = app_h.emit(
+                crate::emit_to_profile_bg(
+                    app_h,
+                    profile_id,
                     "bot-routine-updated",
                     json!({
                         "agent_id": agent.id,
@@ -4307,8 +4327,9 @@ pub(crate) async fn execute_claimed_local_bot_routine(
                 }
             }
             if let Some(app_h) = app {
-                use tauri::Emitter;
-                let _ = app_h.emit(
+                crate::emit_to_profile_bg(
+                    app_h,
+                    profile_id,
                     "bot-routine-updated",
                     json!({
                         "agent_id": agent.id,
@@ -4343,8 +4364,9 @@ pub(crate) async fn execute_claimed_local_bot_routine(
                 apply_bot_routine_auto_pause_if_needed(conn, profile_id, agent, task_id, &err_trunc)
                     .await;
             if let Some(app_h) = app {
-                use tauri::Emitter;
-                let _ = app_h.emit(
+                crate::emit_to_profile_bg(
+                    app_h,
+                    profile_id,
                     "bot-routine-updated",
                     json!({
                         "agent_id": agent.id,

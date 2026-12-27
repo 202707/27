@@ -14,7 +14,8 @@ import {
   useStylesScoped$,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   LuSparkles,
   LuLoader,
@@ -537,7 +538,7 @@ export const ArtifactAgentChat = component$<ArtifactAgentChatProps>((props) => {
 
     (async () => {
       unlisteners.push(
-        await listen<ChatTokenPayload>("chat-token", (ev) => {
+        await getCurrentWebviewWindow().listen<ChatTokenPayload>("chat-token", (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeSessionId.value) return;
           const list = [...messages.value];
@@ -550,7 +551,7 @@ export const ArtifactAgentChat = component$<ArtifactAgentChatProps>((props) => {
       );
 
       unlisteners.push(
-        await listen<ChatToolCallPayload>("chat-tool-call", (ev) => {
+        await getCurrentWebviewWindow().listen<ChatToolCallPayload>("chat-tool-call", (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeSessionId.value) return;
           const list = [...messages.value];
@@ -589,7 +590,7 @@ export const ArtifactAgentChat = component$<ArtifactAgentChatProps>((props) => {
       );
 
       unlisteners.push(
-        await listen<ChatDonePayload>("chat-done", (ev) => {
+        await getCurrentWebviewWindow().listen<ChatDonePayload>("chat-done", (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeSessionId.value) return;
           isStreaming.value = false;
@@ -601,7 +602,7 @@ export const ArtifactAgentChat = component$<ArtifactAgentChatProps>((props) => {
       );
 
       unlisteners.push(
-        await listen<ChatErrorPayload>("chat-error", (ev) => {
+        await getCurrentWebviewWindow().listen<ChatErrorPayload>("chat-error", (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeSessionId.value) return;
           isStreaming.value = false;

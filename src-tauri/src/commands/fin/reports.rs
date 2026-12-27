@@ -164,12 +164,13 @@ async fn sum_asset_liability(
 
 #[tauri::command]
 pub async fn fin_get_profit_and_loss(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     from_ts: i64,
     to_ts: i64,
 ) -> Result<ProfitAndLoss, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let revenue = sum_by_account_type(&conn, &profile_id, "'income'", from_ts, to_ts).await?;
@@ -223,11 +224,12 @@ pub async fn fin_get_profit_and_loss(
 
 #[tauri::command]
 pub async fn fin_get_balance_sheet(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     as_of_ts: i64,
 ) -> Result<BalanceSheet, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let assets = sum_asset_liability(&conn, &profile_id, "asset", as_of_ts).await?;
@@ -253,11 +255,12 @@ pub async fn fin_get_balance_sheet(
 
 #[tauri::command]
 pub async fn fin_get_trial_balance(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     as_of_ts: i64,
 ) -> Result<TrialBalance, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -380,10 +383,11 @@ pub struct DailyPnlPoint {
 
 #[tauri::command]
 pub async fn fin_aggregate_accounts_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AccountsAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now();
@@ -916,10 +920,11 @@ pub async fn fin_aggregate_accounts_analytics(
 
 #[tauri::command]
 pub async fn fin_get_accounts_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AccountsAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -988,7 +993,7 @@ pub async fn fin_get_accounts_analytics(
         })
     } else {
         // Not aggregated yet — run aggregate on demand
-        fin_aggregate_accounts_analytics(state).await
+        fin_aggregate_accounts_analytics(window.clone(), state).await
     }
 }
 

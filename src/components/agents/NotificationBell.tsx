@@ -7,7 +7,8 @@
 
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LuBell, LuCheck, LuX, LuArrowRight, LuCheckCheck, LuLoader } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { safeInvoke } from "~/components/insights/types";
@@ -414,7 +415,7 @@ export const NotificationBell = component$(() => {
     document.addEventListener("keydown", onKeyDown);
 
     let unlistenInbox: UnlistenFn | undefined;
-    listen("inbox-new-mail", () => {
+    getCurrentWebviewWindow().listen("inbox-new-mail", () => {
       loadNotifications();
     }).then((fn) => { unlistenInbox = fn; }).catch(() => {});
 

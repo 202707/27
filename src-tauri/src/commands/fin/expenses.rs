@@ -84,11 +84,12 @@ pub struct CreateExpenseArgs {
 
 #[tauri::command]
 pub async fn fin_create_expense(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: CreateExpenseArgs,
 ) -> Result<Expense, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let expense_date = args.expense_date.unwrap_or(now);
@@ -207,13 +208,14 @@ pub async fn fin_create_expense(
 
 #[tauri::command]
 pub async fn fin_list_expenses(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     from_ts: Option<i64>,
     to_ts: Option<i64>,
     category: Option<String>,
 ) -> Result<Vec<Expense>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let from = from_ts.unwrap_or(0);

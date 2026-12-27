@@ -33,7 +33,8 @@ import {
   LuTerminal,
   LuAlertTriangle,
 } from "@qwikest/icons/lucide";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ProviderIcon } from "~/components/common/ProviderIcon";
 import {
   startChatSession,
@@ -459,14 +460,14 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
       window.addEventListener("resize", checkDesktop);
 
       const setupListeners = async () => {
-        unlistenToken = await listen<ChatTokenPayload>("chat-token", (event) => {
+        unlistenToken = await getCurrentWebviewWindow().listen<ChatTokenPayload>("chat-token", (event) => {
           if (event.payload.session_id === currentSessionId.value) {
             streamingText.value += event.payload.token;
             scrollToBottom();
           }
         });
 
-        unlistenTool = await listen<ChatToolCallPayload>("chat-tool-call", (event) => {
+        unlistenTool = await getCurrentWebviewWindow().listen<ChatToolCallPayload>("chat-tool-call", (event) => {
           if (event.payload.session_id === currentSessionId.value) {
             const payload = event.payload;
             const existingIdx = activeToolActions.value.findIndex((t) => t.id === payload.tool_id);
@@ -496,7 +497,7 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
           }
         });
 
-        unlistenDone = await listen<ChatDonePayload>("chat-done", (event) => {
+        unlistenDone = await getCurrentWebviewWindow().listen<ChatDonePayload>("chat-done", (event) => {
           if (event.payload.session_id === currentSessionId.value) {
             const finishedAssistantMessage: UiMessage = {
               id: "msg_" + Math.random().toString(36).substring(2, 9),
@@ -517,7 +518,7 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
           }
         });
 
-        unlistenError = await listen<ChatErrorPayload>("chat-error", (event) => {
+        unlistenError = await getCurrentWebviewWindow().listen<ChatErrorPayload>("chat-error", (event) => {
           if (event.payload.session_id === currentSessionId.value) {
             errorBanner.value = event.payload.error;
             isStreaming.value = false;

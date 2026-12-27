@@ -121,8 +121,8 @@ pub async fn get_stored_cf_token_from_conn(conn: &crate::db::turso::TursoConn) -
     None
 }
 
-async fn get_stored_cf_token(state: &State<'_, Arc<AppState>>) -> Option<String> {
-    if let Ok(db) = state.require_user_db().await {
+async fn get_stored_cf_token(state: &State<'_, Arc<AppState>>, window_label: &str) -> Option<String> {
+    if let Ok(db) = state.require_user_db_for_window(window_label).await {
         if let Ok(conn) = db.conn() {
             return get_stored_cf_token_from_conn(&conn).await;
         }
@@ -887,17 +887,18 @@ pub async fn upload_invoice_attachment(
 /// Get Cloudflare R2 config from the `connections` table for active profile.
 #[tauri::command]
 pub async fn media_get_r2_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<R2Config, String> {
-    let profile_id = state.require_profile().await.unwrap_or_default();
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await.unwrap_or_default();
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut cfg = get_r2_config_from_conn(&conn, &profile_id).await;
     if (cfg.public_url.as_deref().unwrap_or("").trim().is_empty() || cfg.public_url.as_deref() == Some("null")) && cfg.is_configured {
         if let (Some(ref acc), Some(ref bkt)) = (&cfg.account_id, &cfg.bucket_name) {
-            let api_tok = get_stored_cf_token(&state).await;
-            if let Ok(domains) = fetch_r2_bucket_domains(acc.clone(), bkt.clone(), api_tok, state.clone()).await {
+            let api_tok = get_stored_cf_token(&state, window.label()).await;
+            if let Ok(domains) = fetch_r2_bucket_domains(acc.clone(), bkt.clone(), api_tok, window.clone(), state.clone()).await {
                 if let Some(first_domain) = domains.first() {
                     cfg.public_url = Some(first_domain.clone());
                     let new_extra = serde_json::json!({
@@ -919,10 +920,11 @@ pub async fn media_get_r2_config(
 /// Get Webflow connection config from the `connections` table for active profile.
 #[tauri::command]
 pub async fn media_get_webflow_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<WebflowConfig, String> {
-    let profile_id = state.require_profile().await.unwrap_or_default();
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await.unwrap_or_default();
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     Ok(get_webflow_config_from_conn(&conn, &profile_id).await)
 }
@@ -982,6 +984,7 @@ pub async fn create_r2_bucket(
     _secret_access_key: String,
     bucket_name: String,
     api_token: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let acc_id = account_id.trim();
@@ -998,7 +1001,7 @@ pub async fn create_r2_bucket(
 
     let token = match api_token {
         Some(ref t) if !t.trim().is_empty() => Some(t.trim().to_string()),
-        _ => get_stored_cf_token(&state).await,
+        _ => get_stored_cf_token(&state, window.label()).await,
     };
 
     if let Some(ref t) = token {
@@ -1024,6 +1027,7 @@ pub async fn enable_r2_managed_domain(
     account_id: String,
     bucket_name: String,
     api_token: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let acc_id = account_id.trim();
@@ -1040,7 +1044,7 @@ pub async fn enable_r2_managed_domain(
 
     let token = match api_token {
         Some(ref t) if !t.trim().is_empty() => Some(t.trim().to_string()),
-        _ => get_stored_cf_token(&state).await,
+        _ => get_stored_cf_token(&state, window.label()).await,
     };
 
     if let Some(ref t) = token {
@@ -1082,6 +1086,7 @@ pub async fn attach_r2_custom_domain(
     custom_domain: String,
     zone_id: Option<String>,
     api_token: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let acc_id = account_id.trim();
@@ -1104,7 +1109,7 @@ pub async fn attach_r2_custom_domain(
 
     let token = match api_token {
         Some(ref t) if !t.trim().is_empty() => Some(t.trim().to_string()),
-        _ => get_stored_cf_token(&state).await,
+        _ => get_stored_cf_token(&state, window.label()).await,
     };
 
     let t = match token {
@@ -1173,6 +1178,7 @@ pub async fn fetch_r2_bucket_domains(
     account_id: String,
     bucket_name: String,
     api_token: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<String>, String> {
     let acc_id = account_id.trim();
@@ -1189,7 +1195,7 @@ pub async fn fetch_r2_bucket_domains(
 
     let token = match api_token {
         Some(ref t) if !t.trim().is_empty() => Some(t.trim().to_string()),
-        _ => get_stored_cf_token(&state).await,
+        _ => get_stored_cf_token(&state, window.label()).await,
     };
 
     let mut domains = Vec::new();
@@ -1228,10 +1234,11 @@ pub async fn fetch_r2_bucket_domains(
 pub async fn media_list(
     file_type: Option<String>,
     search: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<MediaRow>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut query = format!("SELECT {SELECT_COLS} FROM media WHERE profile_id = ?1");
@@ -1273,13 +1280,14 @@ pub async fn media_list(
 #[tauri::command]
 pub async fn media_create(
     data: CreateMediaData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<MediaRow, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let r2_cfg = media_get_r2_config(state.clone()).await.unwrap_or(R2Config {
+    let r2_cfg = media_get_r2_config(window.clone(), state.clone()).await.unwrap_or(R2Config {
         account_id: None,
         access_key_id: None,
         secret_access_key: None,
@@ -1288,13 +1296,13 @@ pub async fn media_create(
         is_configured: false,
     });
 
-    let webflow_cfg = media_get_webflow_config(state.clone()).await.unwrap_or(WebflowConfig {
+    let webflow_cfg = media_get_webflow_config(window.clone(), state.clone()).await.unwrap_or(WebflowConfig {
         api_token: None,
         site_id: None,
         is_configured: false,
     });
 
-    let cf_token = get_stored_cf_token(&state).await;
+    let cf_token = get_stored_cf_token(&state, window.label()).await;
 
     let id = new_id("media");
     let file_type = data.file_type.unwrap_or_else(|| "image".to_string());
@@ -1383,10 +1391,11 @@ pub async fn media_create(
 pub async fn media_update(
     media_id: String,
     data: UpdateMediaData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<MediaRow, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1426,10 +1435,11 @@ pub async fn media_update(
 #[tauri::command]
 pub async fn media_get(
     media_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<MediaRow, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1451,10 +1461,11 @@ pub async fn media_get(
 #[tauri::command]
 pub async fn media_delete(
     media_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Retrieve item URL, filename, storage_provider, and asset_id from DB
@@ -1475,7 +1486,7 @@ pub async fn media_delete(
             // External URL link: only database record deletion needed
         } else if prov_lower == "webflow" || (asset_id.is_some() && asset_id.as_deref().unwrap_or("").len() > 8) {
             if let Some(ref aid) = asset_id {
-                let wf_cfg = media_get_webflow_config(state.clone()).await.unwrap_or(WebflowConfig {
+                let wf_cfg = media_get_webflow_config(window.clone(), state.clone()).await.unwrap_or(WebflowConfig {
                     api_token: None,
                     site_id: None,
                     is_configured: false,
@@ -1490,7 +1501,7 @@ pub async fn media_delete(
             };
 
             if !object_key.is_empty() {
-                let r2_cfg = media_get_r2_config(state.clone()).await.unwrap_or(R2Config {
+                let r2_cfg = media_get_r2_config(window.clone(), state.clone()).await.unwrap_or(R2Config {
                     account_id: None,
                     access_key_id: None,
                     secret_access_key: None,
@@ -1498,7 +1509,7 @@ pub async fn media_delete(
                     public_url: None,
                     is_configured: false,
                 });
-                let cf_token = get_stored_cf_token(&state).await;
+                let cf_token = get_stored_cf_token(&state, window.label()).await;
 
                 delete_object_from_r2(&r2_cfg, &object_key, cf_token.as_deref()).await;
             }

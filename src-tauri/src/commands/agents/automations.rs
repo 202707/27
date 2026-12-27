@@ -499,7 +499,7 @@ pub async fn notify_worker_approval(
     approve: bool,
     reason: Option<String>,
 ) -> Result<Option<serde_json::Value>, String> {
-    let user_db = state.require_user_db().await?;
+    let user_db = state.require_user_db_for_profile(profile_id).await?;
     let conn = user_db.conn().map_err(|e| e.to_string())?;
 
     if let Some(ref worker_url) = resolve_worker_base_url(state, profile_id).await {
@@ -570,7 +570,7 @@ pub async fn dispatch_event_trigger(
 ) -> Result<usize, String> {
     let user_db = match crate::commands::onboarding::connect_profile_user_db_background(state, profile_id).await {
         Ok(db) => db,
-        Err(_) => state.require_user_db().await?,
+        Err(_) => state.require_user_db_for_profile(profile_id).await?,
     };
     let conn = user_db.conn().map_err(|e| e.to_string())?;
     crate::commands::agents::tasks::ensure_agents_bot_schema(&conn).await;
@@ -694,7 +694,7 @@ pub fn spawn_low_stock_check(
         return;
     }
     tokio::spawn(async move {
-        let Ok(user_db) = state.require_user_db().await else {
+        let Ok(user_db) = state.require_user_db_for_profile(&profile_id).await else {
             return;
         };
         let Ok(conn) = user_db.conn() else {
@@ -747,11 +747,12 @@ pub fn spawn_low_stock_check(
 
 #[tauri::command]
 pub async fn check_automation_cf_status(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AutomationCfStatus, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let user_db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let user_db = state.require_user_db_for_window(window.label()).await?;
     let conn = user_db.conn().map_err(|e| e.to_string())?;
 
     let org_id_opt = {
@@ -888,11 +889,12 @@ pub async fn check_automation_cf_status(
 
 #[tauri::command]
 pub async fn list_automations(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<AgentRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     crate::commands::agents::tasks::ensure_agents_bot_schema(&conn).await;
 
@@ -920,11 +922,12 @@ pub async fn list_automations(
 #[tauri::command]
 pub async fn create_automation(
     data: CreateAutomationInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AgentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let name = data.name.trim().to_string();
@@ -1014,11 +1017,12 @@ pub async fn create_automation(
 #[tauri::command]
 pub async fn update_automation(
     data: UpdateAutomationInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AgentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if let Some(ref fs) = data.flow_steps {
@@ -1128,11 +1132,12 @@ pub async fn activate_automation(
     id: String,
     active: bool,
     publish_cloud: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AgentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     crate::commands::agents::tasks::ensure_agents_bot_schema(&conn).await;
 
@@ -1241,11 +1246,12 @@ pub async fn activate_automation(
 #[tauri::command]
 pub async fn delete_automation(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1262,11 +1268,12 @@ pub async fn delete_automation(
 pub async fn list_automation_runs(
     agent_id: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<AgentTaskRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1297,11 +1304,12 @@ pub async fn trigger_automation_run(
     agent_id: String,
     trigger_payload: Option<serde_json::Value>,
     target: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let agent = crate::commands::agents::bots::resolve_agent_or_bot_by_id(&conn, &profile_id, &agent_id)
@@ -1384,10 +1392,11 @@ pub async fn trigger_automation_run(
 pub async fn fire_automation_event(
     event_name: String,
     payload: Option<serde_json::Value>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     let fired = dispatch_event_trigger(
         state.inner(),
         &profile_id,
@@ -1410,11 +1419,12 @@ pub fn hash_webhook_token_hex(token: &str) -> String {
 #[tauri::command]
 pub async fn generate_automation_webhook_token(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1466,11 +1476,12 @@ pub async fn generate_automation_webhook_token(
 #[tauri::command]
 pub async fn revoke_automation_webhook_token(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1510,11 +1521,12 @@ pub async fn revoke_automation_webhook_token(
 #[tauri::command]
 pub async fn describe_automation_flow(
     prompt: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let trimmed = prompt.trim();

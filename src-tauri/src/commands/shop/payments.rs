@@ -101,10 +101,11 @@ pub struct RecordVendorPaymentData {
 #[tauri::command]
 pub async fn shop_record_payment(
     data: RecordPaymentData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<PaymentStatus, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Read current document totals and customer_id
@@ -607,10 +608,11 @@ pub(crate) async fn record_vendor_payment_inner(
 #[tauri::command]
 pub async fn shop_record_vendor_payment(
     data: RecordVendorPaymentData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<PaymentStatus, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     record_vendor_payment_inner(&conn, &profile_id, data).await
 }
@@ -619,10 +621,11 @@ pub async fn shop_record_vendor_payment(
 #[tauri::command]
 pub async fn shop_get_payment_status(
     invoice_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<PaymentStatus, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn

@@ -407,11 +407,12 @@ pub async fn composio_create_link(
     connection_id: String,
     toolkit_slug: String,
     callback_url: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ComposioLinkResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let slug = normalize_composio_toolkit(&toolkit_slug);
@@ -523,11 +524,12 @@ async fn fetch_composio_account_identity(
 pub async fn composio_sync_connections(
     connection_id: String,
     toolkits: Option<Vec<String>>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ComposioSyncResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let api_key = resolve_composio_api_key(&conn, &profile_id, &connection_id).await?;

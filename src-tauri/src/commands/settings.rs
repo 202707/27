@@ -86,9 +86,9 @@ pub struct CentralCredentialsResponse {
 
 /// Get profile settings (auto-creates defaults if missing).
 #[tauri::command]
-pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSettings, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn get_settings(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<ProfileSettings, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Auto-insert defaults
@@ -140,10 +140,11 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
 #[tauri::command]
 pub async fn update_settings(
     data: UpdateSettingsData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ProfileSettings, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -183,7 +184,7 @@ pub async fn update_settings(
     .await
     .map_err(|e| e.to_string())?;
 
-    get_settings(state).await
+    get_settings(window.clone(), state).await
 }
 
 /// Store a named API key in the OS keychain.
@@ -219,10 +220,11 @@ pub(crate) fn get_secret() -> String {
 pub async fn save_api_key(
     key_name: String,
     key_value: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     let keychain_key = format!("{}.{}", key_name, profile_id);
     let encrypted = crate::vault::encrypt(&key_value, &get_secret(), &keychain_key)
@@ -250,10 +252,11 @@ pub async fn save_api_key(
 #[tauri::command]
 pub async fn get_api_key(
     key_name: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<String>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     let keychain_key = format!("{}.{}", key_name, profile_id);
     for dir in get_settings_cache_dirs() {
@@ -274,10 +277,11 @@ pub async fn get_api_key(
 #[tauri::command]
 pub async fn delete_api_key(
     key_name: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     let keychain_key = format!("{}.{}", key_name, profile_id);
     for dir in get_settings_cache_dirs() {
@@ -316,10 +320,11 @@ fn mask(value: &str) -> String {
 
 #[tauri::command]
 pub async fn get_central_credentials(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CentralCredentialsResponse, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
 
     let secret = option_env!("ENCRYPTION_SECRET");
@@ -373,10 +378,11 @@ pub async fn get_central_credentials(
 pub async fn update_turso_creds(
     turso_url: String,
     turso_token: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
 
     let raw_url = turso_url.trim().to_string();
@@ -411,9 +417,9 @@ pub async fn update_turso_creds(
     // Also update local file cache
     let _ = crate::commands::organization::store_in_keychain(&profile_id, &raw_url, &clean_token);
 
-    // Reconnect active UserDb
+    // Reconnect this profile's UserDb in the per-profile pool without disturbing other windows
     if let Ok(user_db) = crate::db::user::UserDb::connect(&raw_url, &clean_token).await {
-        *state.user_db.write().await = Some(user_db);
+        state.set_profile_user_db(&profile_id, user_db).await;
     }
 
     Ok(())
@@ -424,10 +430,11 @@ pub async fn update_workos_creds(
     client_id: String,
     api_key: String,
     redirect_uri: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
 
     let secret = get_secret();
@@ -475,6 +482,7 @@ pub struct UpdateUserSettingsData {
 /// Fetch user profile settings for the currently logged-in user
 #[tauri::command]
 pub async fn get_user_settings(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<UserSettingsDto, String> {
     let user_id = state.get_current_user_id().await;
@@ -513,7 +521,7 @@ pub async fn get_user_settings(
     }
 
     // 2. Try UserDB
-    if let Ok(db) = state.require_user_db().await {
+    if let Ok(db) = state.require_user_db_for_window(window.label()).await {
         if let Ok(conn) = db.conn() {
             if let Ok(mut rows) = conn
                 .query(
@@ -587,6 +595,7 @@ pub async fn get_user_settings(
 #[tauri::command]
 pub async fn update_user_settings(
     data: UpdateUserSettingsData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
     let user_id = state.get_current_user_id().await;
@@ -633,7 +642,7 @@ pub async fn update_user_settings(
     }
 
     // 2. Update/Upsert UserDB
-    if let Ok(db) = state.require_user_db().await {
+    if let Ok(db) = state.require_user_db_for_window(window.label()).await {
         if let Ok(conn) = db.conn() {
             let _ = conn
                 .execute(

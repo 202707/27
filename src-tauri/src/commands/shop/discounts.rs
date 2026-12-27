@@ -92,10 +92,11 @@ pub struct ValidateDiscountResult {
 /// List all discount codes for the current active profile.
 #[tauri::command]
 pub async fn shop_list_discount_codes(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopDiscountCode>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -147,6 +148,7 @@ pub async fn shop_list_discount_codes(
 #[tauri::command]
 pub async fn shop_create_discount_code(
     data: CreateDiscountCodeData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopDiscountCode, String> {
     let normalized_code = data.code.trim().to_uppercase();
@@ -154,8 +156,8 @@ pub async fn shop_create_discount_code(
         return Err("Discount code cannot be empty".into());
     }
 
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Check duplicate code within profile
@@ -248,10 +250,11 @@ pub async fn shop_create_discount_code(
 #[tauri::command]
 pub async fn shop_update_discount_code(
     data: UpdateDiscountCodeData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopDiscountCode, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Check duplicate code if code was changed
@@ -391,10 +394,11 @@ pub async fn shop_update_discount_code(
 #[tauri::command]
 pub async fn shop_delete_discount_code(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -412,6 +416,7 @@ pub async fn shop_delete_discount_code(
 pub async fn shop_validate_discount_code(
     code: String,
     order_subtotal: f64,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ValidateDiscountResult, String> {
     let normalized = code.trim().to_uppercase();
@@ -424,8 +429,8 @@ pub async fn shop_validate_discount_code(
         });
     }
 
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -564,10 +569,11 @@ pub async fn shop_validate_discount_code(
 #[tauri::command]
 pub async fn shop_redeem_discount_code(
     code: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let normalized = code.trim().to_uppercase();
 

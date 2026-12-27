@@ -22,7 +22,8 @@ import {
 } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   beginSwrSync,
   getSwrActiveProfileId,
@@ -1014,7 +1015,7 @@ export default component$(() => {
 
     let unlisten: UnlistenFn | undefined;
     try {
-      unlisten = await listen("inbox-new-mail", () => {
+      unlisten = await getCurrentWebviewWindow().listen("inbox-new-mail", () => {
         inboxSessionCache.threads.clear();
         inboxSessionCache.contacts = null;
         const curMb = selectedMailboxId.value;

@@ -41,7 +41,7 @@ use crate::deploy::cloudflare::{
 use crate::AppState;
 use serde::Serialize;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 // ── Progress event payload ────────────────────────────────────────────────────
 
@@ -115,8 +115,19 @@ pub async fn validate_cloudflare_connection(
 /// Query the GitHub releases API for the latest BusinessKit frontend bundle.
 /// Returns { latest_version, current_version, update_available, download_url }.
 /// Current version is read from the Central DB deployments table for this profile.
-pub async fn check_for_updates_with_state(state: &Arc<AppState>) -> Result<UpdateInfo, String> {
-    state.require_license().await?;
+pub async fn check_for_updates_with_state(
+    state: &Arc<AppState>,
+    profile_id: &str,
+) -> Result<UpdateInfo, String> {
+    if let Some(lic) = state.get_license_for_profile(profile_id).await {
+        if !(matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial")
+            || lic.plan.to_uppercase() == "FREE")
+        {
+            return Err("License inactive. Please check your subscription.".to_string());
+        }
+    } else {
+        state.require_license().await?;
+    }
 
     let http = reqwest::Client::builder()
         .user_agent("BusinessKit-Desktop/1.0")
@@ -126,10 +137,16 @@ pub async fn check_for_updates_with_state(state: &Arc<AppState>) -> Result<Updat
     let (latest_tag, download_url, release_notes) =
         get_latest_release(&http).await.map_err(|e| e.to_string())?;
 
-    // Get current deployed version from Central DB
-    let org_id = {
-        let org = state.organization.read().await;
-        org.as_ref().map(|o| o.id.clone()).unwrap_or_default()
+    // Get current deployed version from Central DB scoped strictly to profile_id's org
+    let org_id = match state.get_org_for_profile(profile_id).await {
+        Some(o) => o.id,
+        None => state
+            .organization
+            .read()
+            .await
+            .as_ref()
+            .map(|o| o.id.clone())
+            .unwrap_or_default(),
     };
 
     let current_version = if !org_id.is_empty() {
@@ -140,10 +157,9 @@ pub async fn check_for_updates_with_state(state: &Arc<AppState>) -> Result<Updat
             .await
             .unwrap_or_default();
 
-        let profile_id = state.active_profile_id.read().await.clone();
         deployments
             .into_iter()
-            .find(|d| profile_id.as_deref() == Some(&d.profile_id))
+            .find(|d| d.profile_id == profile_id)
             .and_then(|d| d.current_version)
     } else {
         None
@@ -169,8 +185,12 @@ pub async fn check_for_updates_with_state(state: &Arc<AppState>) -> Result<Updat
 }
 
 #[tauri::command]
-pub async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo, String> {
-    check_for_updates_with_state(&state).await
+pub async fn check_for_updates(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<UpdateInfo, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    check_for_updates_with_state(&state, &profile_id).await
 }
 
 // ── get_deployment_status ─────────────────────────────────────────────────────
@@ -198,15 +218,27 @@ pub async fn get_org_deployments(
 /// Reads the Central DB deployments table and checks live CF Worker status.
 pub async fn get_deployment_status_with_state(
     state: &Arc<AppState>,
+    profile_id: &str,
 ) -> Result<DeploymentStatus, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    if let Some(lic) = state.get_license_for_profile(profile_id).await {
+        if !(matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial")
+            || lic.plan.to_uppercase() == "FREE")
+        {
+            return Err("License inactive. Please check your subscription.".to_string());
+        }
+    } else {
+        state.require_license().await?;
+    }
 
-    let org_id = {
-        let org = state.organization.read().await;
-        org.as_ref()
+    let org_id = match state.get_org_for_profile(profile_id).await {
+        Some(o) => o.id,
+        None => state
+            .organization
+            .read()
+            .await
+            .as_ref()
             .map(|o| o.id.clone())
-            .ok_or_else(|| "No organization loaded".to_string())?
+            .ok_or_else(|| "No organization loaded".to_string())?,
     };
 
     let deployments = state
@@ -246,9 +278,11 @@ pub async fn get_deployment_status_with_state(
 
 #[tauri::command]
 pub async fn get_deployment_status(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DeploymentStatus, String> {
-    get_deployment_status_with_state(&state).await
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    get_deployment_status_with_state(&state, &profile_id).await
 }
 
 /// Ensures the `businesskit-inbox` R2 bucket exists on the Cloudflare account.
@@ -592,10 +626,21 @@ pub async fn deploy_frontend(
     cf_api_token: String,
     deploy_mode: String,
     deployment_id: Option<String>,
+    window: tauri::WebviewWindow,
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DeploymentStatus, String> {
-    deploy_frontend_with_state(cf_account_id, cf_api_token, deploy_mode, deployment_id, app, &state).await
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    deploy_frontend_with_state(
+        cf_account_id,
+        cf_api_token,
+        deploy_mode,
+        deployment_id,
+        &profile_id,
+        app,
+        &state,
+    )
+    .await
 }
 
 pub async fn deploy_frontend_with_state(
@@ -603,25 +648,37 @@ pub async fn deploy_frontend_with_state(
     cf_api_token: String,
     deploy_mode: String,
     deployment_id: Option<String>,
+    profile_id: &str,
     app: AppHandle,
     state: &Arc<AppState>,
 ) -> Result<DeploymentStatus, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    if let Some(lic) = state.get_license_for_profile(profile_id).await {
+        if !(matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial")
+            || lic.plan.to_uppercase() == "FREE")
+        {
+            return Err("License inactive. Please check your subscription.".to_string());
+        }
+    } else {
+        state.require_license().await?;
+    }
+    let profile_id = profile_id.to_string();
 
     // ── Step 1: Initialize CF Client ──────────────────────────────────────────
-    emit_progress(&app, "initializing", 5, "Initializing Cloudflare client…");
+    emit_progress(&app, &profile_id, "initializing", 5, "Initializing Cloudflare client…");
 
-    let org = {
-        let org_guard = state.organization.read().await;
-        org_guard
+    let org = match state.get_org_for_profile(&profile_id).await {
+        Some(o) => o,
+        None => state
+            .organization
+            .read()
+            .await
             .clone()
-            .ok_or_else(|| "No organization loaded".to_string())?
+            .ok_or_else(|| "No organization loaded".to_string())?,
     };
 
     // ── ATTACH TO EXISTING DEPLOYMENT ─────────────────────────────────────────
     if let Some(parent_id) = deployment_id {
-        emit_progress(&app, "attaching", 10, "Attaching to existing deployment…");
+        emit_progress(&app, &profile_id, "attaching", 10, "Attaching to existing deployment…");
         let existing = state
             .cdb()
             .await?
@@ -755,8 +812,13 @@ pub async fn deploy_frontend_with_state(
         // Artificial delay so the UI progress bar is visible to the user
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
 
-        emit_progress(&app, "done", 100, "Attached successfully!");
-        let _ = app.emit("deploy:done", serde_json::json!({ "url": target.cf_deployment_url, "version": target.current_version }));
+        emit_progress(&app, &profile_id, "done", 100, "Attached successfully!");
+        crate::emit_to_profile_bg(
+            &app,
+            &profile_id,
+            "deploy:done",
+            serde_json::json!({ "url": target.cf_deployment_url, "version": target.current_version }),
+        );
 
         return Ok(DeploymentStatus {
             worker_name: target.cf_worker_name.unwrap_or_default(),
@@ -847,7 +909,7 @@ pub async fn deploy_frontend_with_state(
             let server_dir = web_dir.join("server");
             let dist_dir = web_dir.join("dist");
             if server_dir.join("entry.cloudflare-pages.js").exists() && dist_dir.exists() {
-                emit_progress(&app, "extracting", 40, "Packaging local businesskit-web bundle…");
+                emit_progress(&app, &profile_id, "extracting", 40, "Packaging local businesskit-web bundle…");
                 copy_dir_all(&server_dir, &temp_dir.join("server"))?;
                 copy_dir_all(&dist_dir, &temp_dir.join("dist"))?;
                 let resolved_tag = match get_latest_release(&http).await {
@@ -867,7 +929,7 @@ pub async fn deploy_frontend_with_state(
         Some(tag) => tag,
         None => {
             // ── Step 4: Fetch latest release from GitHub ──────────────────────
-            emit_progress(&app, "checking_update", 15, "Checking for latest release…");
+            emit_progress(&app, &profile_id, "checking_update", 15, "Checking for latest release…");
 
             let (tag, download_url, _) =
                 get_latest_release(&http).await.map_err(|e| e.to_string())?;
@@ -875,6 +937,7 @@ pub async fn deploy_frontend_with_state(
             // ── Step 5: Download the Worker bundle ────────────────────────────
             emit_progress(
                 &app,
+                &profile_id,
                 "downloading",
                 30,
                 &format!("Downloading bundle {}…", tag),
@@ -885,7 +948,7 @@ pub async fn deploy_frontend_with_state(
                 .map_err(|e| e.to_string())?;
 
             // ── Step 6: Extract ZIP ───────────────────────────────────────────
-            emit_progress(&app, "extracting", 40, "Extracting Worker bundle…");
+            emit_progress(&app, &profile_id, "extracting", 40, "Extracting Worker bundle…");
 
             let cursor = std::io::Cursor::new(bundle_bytes);
             #[allow(deprecated)]
@@ -903,6 +966,7 @@ pub async fn deploy_frontend_with_state(
 
     emit_progress(
         &app,
+        &profile_id,
         "configuring",
         50,
         "Configuring Cloudflare environment…",
@@ -946,7 +1010,7 @@ pub async fn deploy_frontend_with_state(
     .map_err(|e| format!("Failed to write wrangler.json: {}", e))?;
 
     // ── Step 7: Upload to Cloudflare via Wrangler ──────────────────────────────
-    emit_progress(&app, "uploading", 60, "Uploading Worker via Wrangler…");
+    emit_progress(&app, &profile_id, "uploading", 60, "Uploading Worker via Wrangler…");
 
     let output = std::process::Command::new("npx")
         .arg("wrangler")
@@ -966,7 +1030,7 @@ pub async fn deploy_frontend_with_state(
     }
 
     // ── Step 8: Upload encrypted secrets via Cloudflare Secrets API ────────────
-    emit_progress(&app, "secrets", 75, "Encrypting and uploading Worker secrets…");
+    emit_progress(&app, &profile_id, "secrets", 75, "Encrypting and uploading Worker secrets…");
 
     cf.put_worker_secret(&worker_name, "TURSO_AUTH_TOKEN", &turso_token)
         .await
@@ -976,7 +1040,7 @@ pub async fn deploy_frontend_with_state(
         .await
         .map_err(|e| format!("Failed to set ENCRYPTION_SECRET secret: {}", e))?;
 
-    if let Ok(user_db) = state.require_user_db().await {
+    if let Ok(user_db) = state.require_user_db_for_profile(&profile_id).await {
         if let Ok(uconn) = user_db.conn() {
             if let Ok(signing_secret) =
                 get_or_create_automation_signing_secret(&uconn, &profile_id).await
@@ -994,7 +1058,7 @@ pub async fn deploy_frontend_with_state(
     // URL and Host are already determined above before generating wrangler.json
 
     // ── Step 7: Register / update in Central DB ───────────────────────────────
-    emit_progress(&app, "registering", 85, "Registering deployment…");
+    emit_progress(&app, &profile_id, "registering", 85, "Registering deployment…");
 
     let _deployment_id = if let Some(ref dep) = existing_dep {
         // Update existing
@@ -1064,9 +1128,11 @@ pub async fn deploy_frontend_with_state(
     };
 
     // ── Step 8: Done ──────────────────────────────────────────────────────────
-    emit_progress(&app, "done", 100, "Deployment complete!");
+    emit_progress(&app, &profile_id, "done", 100, "Deployment complete!");
 
-    let _ = app.emit(
+    crate::emit_to_profile_bg(
+        &app,
+        &profile_id,
         "deploy:done",
         serde_json::json!({ "url": deploy_url, "version": version_tag }),
     );
@@ -1123,17 +1189,20 @@ pub async fn execute_agent_deploy_tool(
         }
     }
 
-    let (lic_plan, lic_status) = {
-        let lic = state.license.read().await;
-        (lic.plan.trim().to_uppercase(), lic.status.trim().to_lowercase())
+    let (lic_plan, lic_status) = match state.get_license_for_profile(profile_id).await {
+        Some(lic) => (lic.plan.trim().to_uppercase(), lic.status.trim().to_lowercase()),
+        None => {
+            let lic = state.license.read().await;
+            (lic.plan.trim().to_uppercase(), lic.status.trim().to_lowercase())
+        }
     };
     let is_lic_active = matches!(lic_status.as_str(), "active" | "grace" | "trial");
     let upgrade_required = !is_lic_active || lic_plan.is_empty() || lic_plan == "FREE";
 
-    let status = get_deployment_status_with_state(state).await?;
+    let status = get_deployment_status_with_state(state, profile_id).await?;
 
     if tool_name == "system_get_deploy_status" {
-        let update_info = check_for_updates_with_state(state).await.ok();
+        let update_info = check_for_updates_with_state(state, profile_id).await.ok();
         let raw_latest = update_info
             .as_ref()
             .map(|u| u.latest_version.clone())
@@ -1206,6 +1275,7 @@ pub async fn execute_agent_deploy_tool(
         if is_attaching { String::new() } else { cf_api_token },
         deploy_mode,
         requested_dep_id,
+        profile_id,
         app.clone(),
         state,
     )
@@ -1286,11 +1356,12 @@ fn validate_and_normalize_release_layout(root: &std::path::Path) -> Result<(), S
 pub async fn rotate_automation_signing_secret(
     cf_account_id: Option<String>,
     cf_api_token: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let user_db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let user_db = state.require_user_db_for_window(window.label()).await?;
     let user_conn = user_db.conn().map_err(|e| e.to_string())?;
 
     let (resolved_acc, resolved_tok) = match (cf_account_id, cf_api_token) {
@@ -1336,8 +1407,10 @@ pub async fn rotate_automation_signing_secret(
 
 // ── Helper: emit deploy progress event ───────────────────────────────────────
 
-fn emit_progress(app: &AppHandle, step: &str, pct: u8, message: &str) {
-    let _ = app.emit(
+fn emit_progress(app: &AppHandle, profile_id: &str, step: &str, pct: u8, message: &str) {
+    crate::emit_to_profile_bg(
+        app,
+        profile_id,
         "deploy:progress",
         DeployProgress {
             step: step.to_string(),
@@ -1391,10 +1464,11 @@ pub async fn add_custom_domain(
     domain: String,
     cf_account_id: String,
     cf_api_token: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CustomDomain, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     // Get the active deployment to find the correct worker name (in case it's a shared worker)
     let org_id = state
@@ -1526,10 +1600,11 @@ pub async fn delete_custom_domain(
     domain: String,
     cf_account_id: String,
     cf_api_token: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let _ = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let _ = state.require_profile_for_window(window.label()).await?;
 
     let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_account_id, cf_api_token);
     let _ = cf.delete_worker_domain(&domain).await; // Best effort deletion
@@ -1635,10 +1710,11 @@ pub async fn add_external_custom_domain(
     zone_id: String,
     cf_account_id: String,
     cf_api_token: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::deploy::cloudflare::CfSaaSVerification, String> {
-    state.require_license().await?;
-    let _ = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let _ = state.require_profile_for_window(window.label()).await?;
 
     let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_account_id, cf_api_token);
     let verify = cf
@@ -1770,10 +1846,11 @@ pub struct ParentCfConnection {
 #[tauri::command]
 pub async fn get_parent_cf_connection(
     parent_deployment_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ParentCfConnection, String> {
-    state.require_license().await?;
-    let _ = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let _ = state.require_profile_for_window(window.label()).await?;
     let org_id = state
         .organization
         .read()
@@ -1830,10 +1907,11 @@ pub async fn get_parent_cf_connection(
 #[tauri::command]
 pub async fn delete_deployment(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let _ = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let _ = state.require_profile_for_window(window.label()).await?;
     let org_id = state
         .organization
         .read()

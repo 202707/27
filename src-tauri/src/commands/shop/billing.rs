@@ -348,14 +348,15 @@ pub(crate) async fn fetch_items_catalog_meta(
 #[tauri::command]
 pub async fn shop_create_invoice(
     data: CreateInvoiceData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InvoiceWithLines, String> {
     if data.lines.is_empty() {
         return Err("Cannot create an invoice with no lines".to_string());
     }
 
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let doc_type = data.doc_type.clone().unwrap_or_else(|| "invoice".to_string());
@@ -1148,10 +1149,11 @@ pub async fn shop_create_invoice(
 #[tauri::command]
 pub async fn shop_delete_invoice(
     invoice_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Guard: only drafts may be deleted
@@ -1384,10 +1386,11 @@ pub(crate) async fn list_invoice_headers_for_profile(
 #[tauri::command]
 pub async fn shop_get_invoice(
     invoice_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InvoiceWithLines, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let invoice = fetch_invoice_header_by_id(&conn, &profile_id, &invoice_id).await?;
@@ -1519,9 +1522,9 @@ pub async fn shop_get_invoice(
 /// Return today's profit: SUM((unit_price - unit_cost) * qty)
 /// for all confirmed/paid/partial invoices created today where unit_cost was captured.
 #[tauri::command]
-pub async fn shop_today_profit(state: State<'_, Arc<AppState>>) -> Result<f64, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn shop_today_profit(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<f64, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Unix timestamp for start of today in local timezone
@@ -1566,10 +1569,11 @@ pub async fn shop_list_invoices(
     customer_id: Option<String>,
     payment_filter: Option<String>,
     search: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Invoice>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let lim = limit.unwrap_or(30);
@@ -1593,10 +1597,11 @@ pub async fn shop_list_invoices(
 #[tauri::command]
 pub async fn shop_update_invoice(
     data: UpdateInvoiceData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InvoiceWithLines, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if data.lines.is_empty() {
@@ -2741,6 +2746,52 @@ pub struct DownloadPdfResult {
     pub directory: String,
 }
 
+fn resolve_download_dir() -> std::path::PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let primary = std::path::PathBuf::from("/storage/emulated/0/Download");
+        if primary.exists() && primary.is_dir() {
+            primary
+        } else {
+            let fallback = std::path::PathBuf::from("/sdcard/Download");
+            if fallback.exists() && fallback.is_dir() {
+                fallback
+            } else {
+                dirs::download_dir().unwrap_or_else(std::env::temp_dir)
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        dirs::download_dir().unwrap_or_else(std::env::temp_dir)
+    }
+}
+
+fn unique_download_path(download_dir: &std::path::Path, safe_name: &str) -> (String, std::path::PathBuf) {
+    let path_obj = std::path::Path::new(safe_name);
+    let stem = path_obj
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("file");
+    let ext = path_obj.extension().and_then(|s| s.to_str());
+
+    let mut final_name = safe_name.to_string();
+    let mut file_path = download_dir.join(&final_name);
+    let mut counter = 1;
+
+    while file_path.exists() {
+        final_name = match ext {
+            Some(e) if !e.is_empty() => format!("{} ({}).{}", stem, counter, e),
+            _ => format!("{} ({})", stem, counter),
+        };
+        file_path = download_dir.join(&final_name);
+        counter += 1;
+    }
+
+    (final_name, file_path)
+}
+
 #[tauri::command]
 pub async fn shop_download_pdf(file_name: String, base64_data: String) -> Result<DownloadPdfResult, String> {
     use base64::Engine;
@@ -2760,52 +2811,16 @@ pub async fn shop_download_pdf(file_name: String, base64_data: String) -> Result
         return Err("Decoded PDF data is empty (0 bytes)".to_string());
     }
 
-    let safe_name = if file_name.ends_with(".pdf") {
+    let safe_name = if file_name.to_lowercase().ends_with(".pdf") {
         file_name
     } else {
         format!("{}.pdf", file_name)
     };
 
-    // Find best download directory based on OS
-    let download_dir = {
-        #[cfg(target_os = "android")]
-        {
-            let primary = std::path::PathBuf::from("/storage/emulated/0/Download");
-            if primary.exists() && primary.is_dir() {
-                primary
-            } else {
-                let fallback = std::path::PathBuf::from("/sdcard/Download");
-                if fallback.exists() && fallback.is_dir() {
-                    fallback
-                } else {
-                    dirs::download_dir().unwrap_or_else(|| std::env::temp_dir())
-                }
-            }
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            dirs::download_dir().unwrap_or_else(|| std::env::temp_dir())
-        }
-    };
-
+    let download_dir = resolve_download_dir();
     let _ = std::fs::create_dir_all(&download_dir);
 
-    // Prevent overwriting existing files: auto-increment e.g. "INV-001 (1).pdf"
-    let base_stem = if let Some(stem) = safe_name.strip_suffix(".pdf") {
-        stem
-    } else {
-        &safe_name
-    };
-
-    let mut final_name = safe_name.clone();
-    let mut file_path = download_dir.join(&final_name);
-    let mut counter = 1;
-
-    while file_path.exists() {
-        final_name = format!("{} ({}).pdf", base_stem, counter);
-        file_path = download_dir.join(&final_name);
-        counter += 1;
-    }
+    let (final_name, file_path) = unique_download_path(&download_dir, &safe_name);
 
     let mut file = std::fs::File::create(&file_path)
         .map_err(|e| format!("Failed to save PDF to {}: {}", file_path.display(), e))?;
@@ -2822,9 +2837,204 @@ pub async fn shop_download_pdf(file_name: String, base64_data: String) -> Result
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadFileResult {
+    pub file_path: Option<String>,
+    pub file_name: String,
+    pub directory: Option<String>,
+    pub base64_data: Option<String>,
+    pub mime_type: String,
+}
+
+fn extension_for_mime(mime: &str) -> Option<&'static str> {
+    let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match base.as_str() {
+        "application/pdf" => Some("pdf"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        "image/avif" => Some("avif"),
+        "image/svg+xml" => Some("svg"),
+        _ => None,
+    }
+}
+
+fn sanitize_download_filename(raw_name: &str, mime_type: &str) -> String {
+    let cleaned: String = raw_name
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            _ => c,
+        })
+        .collect();
+    let base = if cleaned.is_empty() {
+        "attachment".to_string()
+    } else {
+        cleaned
+    };
+
+    let has_ext = std::path::Path::new(&base).extension().is_some();
+    if has_ext {
+        base
+    } else if let Some(ext) = extension_for_mime(mime_type) {
+        format!("{}.{}", base, ext)
+    } else {
+        base
+    }
+}
+
 #[tauri::command]
-pub async fn shop_open_url(url: String) -> Result<(), String> {
-    open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
+pub async fn shop_download_file(
+    url: Option<String>,
+    base64_data: Option<String>,
+    file_name: String,
+    save_to_disk: Option<bool>,
+) -> Result<DownloadFileResult, String> {
+    use base64::Engine;
+
+    let (bytes, detected_mime): (Vec<u8>, String) = if let Some(b64) = base64_data.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let mut mime = "application/octet-stream".to_string();
+        let clean_b64 = if let Some(stripped) = b64.strip_prefix("data:") {
+            if let Some((meta, payload)) = stripped.split_once(',') {
+                if let Some(m) = meta.split(';').next().map(str::trim).filter(|s| !s.is_empty()) {
+                    mime = m.to_string();
+                }
+                payload
+            } else {
+                b64
+            }
+        } else {
+            b64
+        };
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(clean_b64.trim())
+            .map_err(|e| format!("Base64 decode failed: {}", e))?;
+        (decoded, mime)
+    } else if let Some(target_url) = url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if target_url.starts_with("http://") || target_url.starts_with("https://") {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(45))
+                .build()
+                .map_err(|e| format!("HTTP client error: {}", e))?;
+            let resp = client
+                .get(target_url)
+                .header("User-Agent", "BusinessKit/1.0")
+                .send()
+                .await
+                .map_err(|e| format!("Failed to fetch attachment: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(format!("Attachment download failed with HTTP {}", resp.status()));
+            }
+            let header_mime = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split(';').next())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty() && s != "application/octet-stream");
+            let data = resp
+                .bytes()
+                .await
+                .map_err(|e| format!("Failed to read attachment bytes: {}", e))?
+                .to_vec();
+            let fallback_mime = mime_guess::from_path(target_url.split('?').next().unwrap_or(target_url))
+                .first_or_octet_stream()
+                .essence_str()
+                .to_string();
+            (data, header_mime.unwrap_or(fallback_mime))
+        } else {
+            let local_path = target_url.strip_prefix("file://").unwrap_or(target_url);
+            let data = tokio::fs::read(local_path)
+                .await
+                .map_err(|e| format!("Failed to read local attachment: {}", e))?;
+            let guessed = mime_guess::from_path(local_path)
+                .first_or_octet_stream()
+                .essence_str()
+                .to_string();
+            (data, guessed)
+        }
+    } else {
+        return Err("No URL or file data provided to download".to_string());
+    };
+
+    if bytes.is_empty() {
+        return Err("Downloaded attachment is empty (0 bytes)".to_string());
+    }
+
+    let safe_name = sanitize_download_filename(&file_name, &detected_mime);
+    let should_save = save_to_disk.unwrap_or(!cfg!(target_os = "ios"));
+
+    if should_save {
+        let download_dir = resolve_download_dir();
+        let _ = std::fs::create_dir_all(&download_dir);
+        let (final_name, file_path) = unique_download_path(&download_dir, &safe_name);
+        if tokio::fs::write(&file_path, &bytes).await.is_ok() {
+            return Ok(DownloadFileResult {
+                file_path: Some(file_path.to_string_lossy().to_string()),
+                file_name: final_name,
+                directory: Some(download_dir.to_string_lossy().to_string()),
+                base64_data: None,
+                mime_type: detected_mime,
+            });
+        }
+    }
+
+    // iOS (sandbox-isolated downloads) or Android scoped-storage fallback: return bytes for native Share Sheet
+    Ok(DownloadFileResult {
+        file_path: None,
+        file_name: safe_name,
+        directory: None,
+        base64_data: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+        mime_type: detected_mime,
+    })
+}
+
+#[tauri::command]
+pub async fn shop_open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| format!("Failed to open URL: {}", e))
+}
+
+#[tauri::command]
+pub async fn shop_reveal_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    #[cfg(desktop)]
+    {
+        return app
+            .opener()
+            .reveal_item_in_dir(&path)
+            .map_err(|e| format!("Failed to reveal file: {}", e));
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = &path;
+        if app
+            .opener()
+            .open_url(
+                "content://com.android.externalstorage.documents/document/primary%3ADownload",
+                None::<&str>,
+            )
+            .is_ok()
+        {
+            return Ok(());
+        }
+        return app
+            .opener()
+            .open_url(
+                "content://com.android.externalstorage.documents/root/downloads",
+                None::<&str>,
+            )
+            .map_err(|e| format!("Failed to open Downloads folder: {}", e));
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (&app, &path);
+        Err("share_fallback".to_string())
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -2836,10 +3046,11 @@ pub async fn shop_list_sales_orders(
     status_filter: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Invoice>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let lim = limit.unwrap_or(30);
@@ -2981,10 +3192,11 @@ pub struct ConvertSalesOrderData {
 #[tauri::command]
 pub async fn shop_convert_sales_order_to_invoice(
     data: ConvertSalesOrderData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InvoiceWithLines, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Verify order exists
@@ -3023,7 +3235,7 @@ pub async fn shop_convert_sales_order_to_invoice(
         payments: None,
     };
 
-    let invoice_res = shop_create_invoice(create_inv_data, state.clone()).await?;
+    let invoice_res = shop_create_invoice(create_inv_data, window.clone(), state.clone()).await?;
 
     // Mark sales order as invoiced
     let _ = conn.execute(
@@ -3038,10 +3250,11 @@ pub async fn shop_convert_sales_order_to_invoice(
 pub async fn shop_reject_sales_order(
     order_id: String,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let note_append = match reason {
@@ -3099,10 +3312,11 @@ pub async fn shop_get_item_rate_history(
     item_id: String,
     customer_id: Option<String>,
     limit: Option<u32>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ItemRateHistoryResult, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let fetch_limit = limit.unwrap_or(100).min(500);
 

@@ -10,9 +10,10 @@ pub struct TeamAccessRow {
 /// Expose to frontend to know current permissions
 #[tauri::command]
 pub async fn get_my_access(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<AppState>>,
 ) -> Result<TeamAccessRow, String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     get_user_access(&state, &profile_id).await
 }
 
@@ -49,8 +50,8 @@ pub async fn get_user_access(state: &AppState, profile_id: &str) -> Result<TeamA
         }
     }
 
-    // 3. User is not the owner, check team_access in UserDB
-    let user_db = state.require_user_db().await?;
+    // 3. User is not the owner, check team_access in UserDB scoped strictly to profile_id
+    let user_db = state.require_user_db_for_profile(profile_id).await?;
     let uconn = user_db.conn().map_err(|e| e.to_string())?;
 
     let mut urows = uconn
@@ -79,11 +80,11 @@ pub async fn get_user_access(state: &AppState, profile_id: &str) -> Result<TeamA
 
 /// Helper macro to enforce that the user has at least the required role
 /// AND has access to the specific app.
-/// Usage: `require_app_access!(state, "shop", "editor")`
+/// Usage: `require_app_access!(state, window.label(), "shop", "editor")`
 #[macro_export]
 macro_rules! require_app_access {
-    ($state:expr, $app_slug:expr, $min_role:expr) => {{
-        let profile_id = $state.require_profile().await?;
+    ($state:expr, $window_label:expr, $app_slug:expr, $min_role:expr) => {{
+        let profile_id = $state.require_profile_for_window($window_label).await?;
         let access = $crate::rbac::get_user_access($state, &profile_id).await?;
 
         if access.role == "none" {

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -330,6 +330,22 @@ async fn resolve_provider(
                 model,
                 is_openrouter: true,
             });
+        }
+        // Fallback: if model is empty or a Gemini model, use this profile's direct Google Gemini key (default: gemini-3.5-flash-lite)
+        let is_gemini_model = req_m.is_empty()
+            || req_m.starts_with("gemini-")
+            || req_m.starts_with("google/gemini-");
+        if is_gemini_model {
+            if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
+                let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.5-flash-lite" };
+                let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
+                return Ok(ResolvedProvider::OpenAICompatible {
+                    api_key: key,
+                    base_url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions".into(),
+                    model,
+                    is_openrouter: false,
+                });
+            }
         }
         return Err("OpenRouter connection not found. Please add your OpenRouter API Key in Settings → Connections.".into());
     }
@@ -909,7 +925,7 @@ async fn run_openai_compatible_turn(
                                     if !t.is_empty() {
                                         assistant_text.push_str(t);
                                         if let Some(a) = app {
-                                            let _ = a.emit(
+                                            crate::emit_to_session_bg(a, &session_id,
                                                 "chat-token",
                                                 TokenEvent {
                                                     request_id: request_id.to_string(),
@@ -1102,7 +1118,7 @@ async fn run_anthropic_turn(
                                     if let Some(t) = delta.get("text").and_then(Value::as_str) {
                                         assistant_text.push_str(t);
                                         if let Some(a) = app {
-                                            let _ = a.emit(
+                                            crate::emit_to_session_bg(a, &session_id,
                                                 "chat-token",
                                                 TokenEvent {
                                                     request_id: request_id.to_string(),
@@ -1163,11 +1179,12 @@ pub async fn start_chat_session(
     domain: Option<String>,
     mode: Option<String>,
     agent_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     super::tasks::ensure_agents_bot_schema(&conn).await;
 
@@ -1341,11 +1358,12 @@ pub async fn start_chat_session(
 
 #[tauri::command]
 pub async fn list_chat_sessions(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ChatSession>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Clean up abandoned 0-message sessions older than 5 minutes (exclude PTY sessions)
@@ -1429,11 +1447,12 @@ pub async fn list_chat_sessions(
 pub async fn rename_chat_session(
     session_id: String,
     title: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1445,16 +1464,58 @@ pub async fn rename_chat_session(
 
     Ok(())
 }
+#[cfg(test)]
+mod provider_resolution_tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::turso::TursoConn;
+
+    #[tokio::test]
+    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
+        let srv = start_sqlite_pipeline_server();
+        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
+        conn.execute(
+            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
+            vec![],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
+            vec![],
+        ).await.unwrap();
+
+        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
+            .await
+            .expect("should fall back to profile's direct Gemini key");
+        match res {
+            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
+                assert_eq!(api_key, "fake-gem-key");
+                assert!(base_url.contains("generativelanguage.googleapis.com"));
+                assert_eq!(model, "gemini-3.5-flash-lite");
+                assert!(!is_openrouter);
+            }
+            _ => panic!("expected OpenAICompatible Gemini provider"),
+        }
+
+        // Non-Gemini model must NOT silently fall back to Gemini
+        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
+        assert!(non_gemini.is_err());
+
+        // Different profile without a Gemini key must NOT see prof_1's key
+        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
+        assert!(other_prof.is_err());
+    }
+}
 
 #[tauri::command]
 pub async fn toggle_pin_chat_session(
     session_id: String,
     is_pinned: bool,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<bool, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let val: i64 = if is_pinned { 1 } else { 0 };
@@ -1472,11 +1533,12 @@ pub async fn toggle_pin_chat_session(
 pub async fn toggle_save_chat_session(
     session_id: String,
     is_saved: bool,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<bool, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let val: i64 = if is_saved { 1 } else { 0 };
@@ -1493,11 +1555,12 @@ pub async fn toggle_save_chat_session(
 #[tauri::command]
 pub async fn delete_chat_session(
     session_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1516,15 +1579,57 @@ pub async fn delete_chat_session(
 
     Ok(())
 }
+#[cfg(test)]
+mod provider_resolution_tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::turso::TursoConn;
+
+    #[tokio::test]
+    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
+        let srv = start_sqlite_pipeline_server();
+        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
+        conn.execute(
+            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
+            vec![],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
+            vec![],
+        ).await.unwrap();
+
+        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
+            .await
+            .expect("should fall back to profile's direct Gemini key");
+        match res {
+            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
+                assert_eq!(api_key, "fake-gem-key");
+                assert!(base_url.contains("generativelanguage.googleapis.com"));
+                assert_eq!(model, "gemini-3.5-flash-lite");
+                assert!(!is_openrouter);
+            }
+            _ => panic!("expected OpenAICompatible Gemini provider"),
+        }
+
+        // Non-Gemini model must NOT silently fall back to Gemini
+        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
+        assert!(non_gemini.is_err());
+
+        // Different profile without a Gemini key must NOT see prof_1's key
+        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
+        assert!(other_prof.is_err());
+    }
+}
 
 #[tauri::command]
 pub async fn get_chat_history(
     session_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ChatMessage>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Verify session belongs to active profile
@@ -1575,6 +1680,47 @@ pub async fn stop_chat_session(
     state.chat_cancels.cancel(&request_id).await;
     Ok(())
 }
+#[cfg(test)]
+mod provider_resolution_tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::turso::TursoConn;
+
+    #[tokio::test]
+    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
+        let srv = start_sqlite_pipeline_server();
+        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
+        conn.execute(
+            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
+            vec![],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
+            vec![],
+        ).await.unwrap();
+
+        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
+            .await
+            .expect("should fall back to profile's direct Gemini key");
+        match res {
+            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
+                assert_eq!(api_key, "fake-gem-key");
+                assert!(base_url.contains("generativelanguage.googleapis.com"));
+                assert_eq!(model, "gemini-3.5-flash-lite");
+                assert!(!is_openrouter);
+            }
+            _ => panic!("expected OpenAICompatible Gemini provider"),
+        }
+
+        // Non-Gemini model must NOT silently fall back to Gemini
+        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
+        assert!(non_gemini.is_err());
+
+        // Different profile without a Gemini key must NOT see prof_1's key
+        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
+        assert!(other_prof.is_err());
+    }
+}
 
 #[tauri::command]
 pub async fn send_chat_message(
@@ -1588,9 +1734,10 @@ pub async fn send_chat_message(
     reasoning_effort: Option<String>,
     source_command_id: Option<String>,
     app: AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
+    state.require_license_for_window(window.label()).await?;
     execute_chat_turn_internal(
         session_id,
         message,
@@ -1603,6 +1750,7 @@ pub async fn send_chat_message(
         source_command_id,
         app,
         state.inner(),
+        window.label(),
     )
     .await
 }
@@ -1619,9 +1767,10 @@ pub(crate) async fn execute_chat_turn_internal(
     source_command_id: Option<String>,
     app: AppHandle,
     state: &Arc<AppState>,
+    window_label: &str,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window_label).await?;
+    let db = state.require_user_db_for_window(window_label).await?;
     execute_chat_turn_for_profile(
         session_id,
         message,
@@ -1656,6 +1805,7 @@ pub(crate) async fn execute_chat_turn_for_profile(
     profile_id: String,
     db: crate::db::user::UserDb,
 ) -> Result<(), String> {
+    state.bind_session_profile(&session_id, &profile_id).await;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Check if CLI provider (e.g. cli:claude, cli:codex) and read session's stored domain & agent_id
@@ -2233,7 +2383,7 @@ pub(crate) async fn execute_chat_turn_core(
 
         if cancel_flag.load(Ordering::SeqCst) {
             if let Some(app_h) = app {
-                let _ = app_h.emit(
+                crate::emit_to_session_bg(app_h, &session_id,
                     "chat-error",
                     ErrorEvent {
                         request_id: request_id.clone(),
@@ -2291,7 +2441,7 @@ pub(crate) async fn execute_chat_turn_core(
             Ok(res) => res,
             Err(e) => {
                 if let Some(app_h) = app {
-                    let _ = app_h.emit(
+                    crate::emit_to_session_bg(app_h, &session_id,
                         "chat-error",
                         ErrorEvent {
                             request_id: request_id.clone(),
@@ -2421,7 +2571,7 @@ pub(crate) async fn execute_chat_turn_core(
                         total_delegated_cost += val.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
                     }
                     if let Some(app_h) = app {
-                        let _ = app_h.emit(
+                        crate::emit_to_session_bg(app_h, &session_id,
                             "chat-tool-call",
                             ToolCallEvent {
                                 request_id: request_id.clone(),
@@ -2463,7 +2613,7 @@ pub(crate) async fn execute_chat_turn_core(
                 }
                 Err(err) => {
                     if let Some(app_h) = app {
-                        let _ = app_h.emit(
+                        crate::emit_to_session_bg(app_h, &session_id,
                             "chat-tool-call",
                             ToolCallEvent {
                                 request_id: request_id.clone(),
@@ -2618,7 +2768,7 @@ pub(crate) async fn execute_chat_turn_core(
     let sender_slug = active_bot.as_ref().and_then(|b| b.slug.clone());
     // 5. Emit done event
     if let Some(app_h) = app {
-        let _ = app_h.emit(
+        crate::emit_to_session_bg(app_h, &session_id,
             "chat-done",
             DoneEvent {
                 request_id: request_id.clone(),
@@ -3071,7 +3221,7 @@ pub(crate) async fn execute_tool_batch_with_guards(
 
     for (idx, tb) in blocks.iter().enumerate() {
         if let Some(app_h) = app {
-            let _ = app_h.emit(
+            crate::emit_to_session_bg(app_h, &session_id,
                 "chat-tool-call",
                 ToolCallEvent {
                     request_id: request_id.to_string(),
@@ -4005,7 +4155,7 @@ pub(crate) async fn execute_group_chat_turn_core(
     if active_members.is_empty() {
         let err = "No active bots in this group. Activate or add at least one bot first.".to_string();
         if let Some(app_h) = app {
-            let _ = app_h.emit(
+            crate::emit_to_session_bg(app_h, &session_id,
                 "chat-error",
                 ErrorEvent {
                     request_id: request_id.to_string(),
@@ -4054,7 +4204,7 @@ pub(crate) async fn execute_group_chat_turn_core(
                 )
                 .await;
             if let Some(app_h) = app {
-                let _ = app_h.emit(
+                crate::emit_to_session_bg(app_h, &session_id,
                     "chat-done",
                     DoneEvent {
                         request_id: request_id.to_string(),
@@ -4070,7 +4220,7 @@ pub(crate) async fn execute_group_chat_turn_core(
                         delegated_cost: Some(0.0),
                     },
                 );
-                let _ = app_h.emit(
+                crate::emit_to_session_bg(app_h, &session_id,
                     "group-turn-complete",
                     GroupTurnCompleteEvent {
                         request_id: request_id.to_string(),
@@ -4152,7 +4302,7 @@ pub(crate) async fn execute_group_chat_turn_core(
         };
         if cancel_flag.load(Ordering::SeqCst) {
             if let Some(app_h) = app {
-                let _ = app_h.emit(
+                crate::emit_to_session_bg(app_h, &session_id,
                     "chat-error",
                     ErrorEvent {
                         request_id: request_id.to_string(),
@@ -4174,7 +4324,7 @@ pub(crate) async fn execute_group_chat_turn_core(
         turns_run += 1;
 
         if let Some(app_h) = app {
-            let _ = app_h.emit(
+            crate::emit_to_session_bg(app_h, &session_id,
                 "chat-bot-speaker",
                 BotSpeakerEvent {
                     request_id: request_id.to_string(),
@@ -4207,7 +4357,7 @@ pub(crate) async fn execute_group_chat_turn_core(
             Ok(p) => p,
             Err(err) => {
                 if let Some(app_h) = app {
-                    let _ = app_h.emit(
+                    crate::emit_to_session_bg(app_h, &session_id,
                         "chat-error",
                         ErrorEvent {
                             request_id: request_id.to_string(),
@@ -4364,7 +4514,7 @@ pub(crate) async fn execute_group_chat_turn_core(
                 Ok(tr) => tr,
                 Err(err) => {
                     if let Some(app_h) = app {
-                        let _ = app_h.emit(
+                        crate::emit_to_session_bg(app_h, &session_id,
                             "chat-error",
                             ErrorEvent {
                                 request_id: request_id.to_string(),
@@ -4434,7 +4584,7 @@ pub(crate) async fn execute_group_chat_turn_core(
                             turn_delegated_cost += val.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
                         }
                         if let Some(app_h) = app {
-                            let _ = app_h.emit(
+                            crate::emit_to_session_bg(app_h, &session_id,
                                 "chat-tool-call",
                                 ToolCallEvent {
                                     request_id: request_id.to_string(),
@@ -4469,7 +4619,7 @@ pub(crate) async fn execute_group_chat_turn_core(
                     }
                     Err(err) => {
                         if let Some(app_h) = app {
-                            let _ = app_h.emit(
+                            crate::emit_to_session_bg(app_h, &session_id,
                                 "chat-tool-call",
                                 ToolCallEvent {
                                     request_id: request_id.to_string(),
@@ -4618,7 +4768,7 @@ pub(crate) async fn execute_group_chat_turn_core(
         super::tasks::rollup_agent_totals(conn, profile_id, &bot.id).await;
 
         if let Some(app_h) = app {
-            let _ = app_h.emit(
+            crate::emit_to_session_bg(app_h, &session_id,
                 "chat-done",
                 DoneEvent {
                     request_id: request_id.to_string(),
@@ -4634,7 +4784,7 @@ pub(crate) async fn execute_group_chat_turn_core(
                     delegated_cost: Some(turn_delegated_cost),
                 },
             );
-            let _ = app_h.emit(
+            crate::emit_to_session_bg(app_h, &session_id,
                 "chat-bot-speaker",
                 BotSpeakerEvent {
                     request_id: request_id.to_string(),
@@ -4662,7 +4812,7 @@ pub(crate) async fn execute_group_chat_turn_core(
     let _ = aggregate_agent_analytics(conn, profile_id).await;
 
     if let Some(app_h) = app {
-        let _ = app_h.emit(
+        crate::emit_to_session_bg(app_h, &session_id,
             "group-turn-complete",
             GroupTurnCompleteEvent {
                 request_id: request_id.to_string(),
@@ -4676,4 +4826,46 @@ pub(crate) async fn execute_group_chat_turn_core(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod provider_resolution_tests {
+    use super::*;
+    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
+    use crate::db::turso::TursoConn;
+
+    #[tokio::test]
+    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
+        let srv = start_sqlite_pipeline_server();
+        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
+        conn.execute(
+            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
+            vec![],
+        ).await.unwrap();
+        conn.execute(
+            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
+            vec![],
+        ).await.unwrap();
+
+        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
+            .await
+            .expect("should fall back to profile's direct Gemini key");
+        match res {
+            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
+                assert_eq!(api_key, "fake-gem-key");
+                assert!(base_url.contains("generativelanguage.googleapis.com"));
+                assert_eq!(model, "gemini-3.5-flash-lite");
+                assert!(!is_openrouter);
+            }
+            _ => panic!("expected OpenAICompatible Gemini provider"),
+        }
+
+        // Non-Gemini model must NOT silently fall back to Gemini
+        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
+        assert!(non_gemini.is_err());
+
+        // Different profile without a Gemini key must NOT see prof_1's key
+        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
+        assert!(other_prof.is_err());
+    }
 }

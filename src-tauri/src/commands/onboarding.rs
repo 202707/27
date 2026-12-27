@@ -949,17 +949,15 @@ pub async fn inspect_userdb_schema_on_conn(
 
 #[tauri::command]
 pub async fn get_userdb_status(
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
     force: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
     const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300); // 5 min
 
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
     // ── Cache read (instant) ──────────────────────────────────────────────────
@@ -979,7 +977,7 @@ pub async fn get_userdb_status(
         .unwrap_or_default();
     drop(cdb);
 
-    let udb = state.user_db.read().await;
+    let udb = state.require_user_db_for_window(window.label()).await.ok();
     let Some(udb) = udb.as_ref() else {
         return Ok(json!({
             "profile_id": profile_id,
@@ -1031,14 +1029,12 @@ pub async fn get_userdb_status(
 /// Fast single-row read against Central DB profiles table.
 #[tauri::command]
 pub async fn get_provision_status(
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
     let db = state.cdb().await.map_err(|e| e.to_string())?;
     match db.get_provision_status_light(&profile_id).await {
@@ -1050,15 +1046,13 @@ pub async fn get_provision_status(
 /// Run full schema provision on active UserDB.
 /// Stamps last_provisioned_at in Central DB on success.
 #[tauri::command]
-pub async fn provision_user_db_now(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+pub async fn provision_user_db_now(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
 
     provision_user_database(udb)
@@ -1082,15 +1076,13 @@ pub async fn provision_user_db_now(state: State<'_, Arc<AppState>>) -> Result<St
 
 /// Run pending schema migrations manually on active UserDB.
 #[tauri::command]
-pub async fn provision_migrations_now(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+pub async fn provision_migrations_now(window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
 
     let (newly_added, already_existed) = crate::db::provision::run_migrations(udb)
@@ -1130,16 +1122,14 @@ pub async fn provision_migrations_now(state: State<'_, Arc<AppState>>) -> Result
 #[tauri::command]
 pub async fn recreate_user_table(
     table_name: String,
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
 
     crate::db::provision::provision_single_table(udb, &table_name)
@@ -1159,16 +1149,14 @@ pub async fn recreate_user_table(
 #[tauri::command]
 pub async fn recreate_user_triggers(
     group: Option<String>,
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
@@ -1219,16 +1207,14 @@ pub async fn recreate_user_triggers(
 #[tauri::command]
 pub async fn recreate_single_trigger(
     trigger_name: String,
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
@@ -1269,16 +1255,14 @@ pub async fn recreate_single_trigger(
 #[tauri::command]
 pub async fn recreate_user_indexes(
     module: Option<String>,
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
@@ -1432,16 +1416,14 @@ pub async fn recreate_user_indexes(
 #[tauri::command]
 pub async fn recreate_single_index(
     index_name: String,
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
@@ -1749,6 +1731,7 @@ pub async fn connect_user_db(
     turso_token: String,
     org_id: String,
     profile_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     use crate::db::user::UserDb;
@@ -1789,10 +1772,10 @@ pub async fn connect_user_db(
     let secret = crate::commands::settings::get_secret();
 
     // Determine target profile ID (must be a valid profile ID, never fallback to org_id)
-    let active_prof = state.active_profile_id.read().await.clone();
+    let win_prof = state.get_profile_for_window(window.label()).await;
     let target_id = profile_id
         .filter(|s| !s.trim().is_empty())
-        .or(active_prof)
+        .or(win_prof)
         .ok_or_else(|| "Profile ID is required to connect UserDB (cannot use Org ID)".to_string())?;
 
     // Verify target profile exists in Central DB
@@ -1811,8 +1794,8 @@ pub async fn connect_user_db(
     // Sync owner user, AI agents, profile row and home page into UserDB
     let _ = sync_profile_seed_to_userdb(&db_guard, &user_db, &target_id, true).await;
 
-    // Set active profile in state & persistent cache
-    *state.active_profile_id.write().await = Some(target_id.clone());
+    // Bind ONLY this window label & store DB handle in the per-profile pool
+    state.bind_window_profile(window.label(), target_id.clone()).await;
     crate::license::save_profile_id(&target_id);
 
     // Mark as ready in session cache
@@ -1820,7 +1803,9 @@ pub async fn connect_user_db(
 
     drop(db_guard);
 
-    *state.user_db.write().await = Some(user_db);
+    state.set_profile_user_db(&target_id, user_db).await;
+    state.set_profile_org(&target_id, org.clone()).await;
+    state.set_org_license(&org.id, license.clone()).await;
     *state.license.write().await = license;
     *state.organization.write().await = Some(org.clone());
 
@@ -1959,7 +1944,7 @@ pub async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> a
                 profile_id
             );
             let user_db = UserDb::connect(&creds.0, &creds.1).await?;
-            *state.user_db.write().await = Some(user_db);
+            state.set_profile_user_db(profile_id, user_db).await;
             return Ok(());
         }
     }
@@ -2082,7 +2067,7 @@ pub async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> a
         .await
         .insert(profile_id.to_string());
 
-    *state.user_db.write().await = Some(user_db);
+    state.set_profile_user_db(profile_id, user_db).await;
     Ok(())
 }
 
@@ -2140,7 +2125,7 @@ pub(crate) async fn should_sweep_bg_profile(
     profile_id: &str,
     inactive_cooldown_secs: i64,
 ) -> bool {
-    if state.active_profile_id.read().await.as_deref() == Some(profile_id) {
+    if state.is_profile_open(profile_id).await {
         return true;
     }
     let now = chrono::Utc::now().timestamp();
@@ -2164,10 +2149,8 @@ pub async fn connect_profile_user_db_background(
     state: &Arc<AppState>,
     profile_id: &str,
 ) -> anyhow::Result<crate::db::user::UserDb> {
-    if state.active_profile_id.read().await.as_deref() == Some(profile_id) {
-        if let Some(active_db) = state.user_db.read().await.clone() {
-            return Ok(active_db);
-        }
+    if let Some(active_db) = state.user_dbs.read().await.get(profile_id).cloned() {
+        return Ok(active_db);
     }
 
     let now = chrono::Utc::now().timestamp();
@@ -2196,7 +2179,7 @@ pub async fn connect_profile_user_db_background(
             return Err(anyhow::anyhow!(e));
         }
         bg_profile_access_cache().write().await.insert(access_key, now);
-    } else if state.active_profile_id.read().await.as_deref() != Some(profile_id) {
+    } else if !state.is_profile_open(profile_id).await {
         return Err(anyhow::anyhow!(
             "Central DB unavailable; cannot verify access to non-active profile {}",
             profile_id
@@ -2302,25 +2285,20 @@ pub async fn connect_profile_user_db_background(
 pub async fn resolve_active_profile_db(
     state: &Arc<AppState>,
 ) -> Vec<(String, crate::db::user::UserDb)> {
-    let active_pid = state.active_profile_id.read().await.clone();
-    let active_db = state.user_db.read().await.clone();
-    match (active_pid, active_db) {
-        (Some(pid), Some(db)) if !pid.trim().is_empty() => vec![(pid, db)],
-        _ => Vec::new(),
-    }
+    state.all_bound_profile_dbs().await
 }
 
 /// Resolves `(profile_id, UserDb)` for ALL projects (profiles) across ALL organizations
-/// accessible to the signed-in user (prioritizing the currently active profile first).
+/// accessible to the signed-in user (prioritizing all currently open window profiles first).
 pub async fn resolve_all_user_profile_dbs(
     state: &Arc<AppState>,
 ) -> Vec<(String, crate::db::user::UserDb)> {
     let mut ordered_ids: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    if let Ok(active_pid) = state.require_profile().await {
-        if seen.insert(active_pid.clone()) {
-            ordered_ids.push(active_pid);
+    for pid in state.window_profiles.read().await.values() {
+        if !pid.trim().is_empty() && seen.insert(pid.clone()) {
+            ordered_ids.push(pid.clone());
         }
     }
 
@@ -2470,13 +2448,11 @@ fn parse_cell_to_json_val(cell: &serde_json::Value) -> serde_json::Value {
 #[tauri::command]
 pub async fn execute_raw_sql(
     sql: String,
-    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>,
 ) -> Result<RawSqlResult, String> {
     let profile_id = state
-        .active_profile_id
-        .read()
+        .get_profile_for_window(window.label())
         .await
-        .clone()
         .ok_or("No active profile selected")?;
 
     let trimmed = sql.trim();
@@ -2484,7 +2460,7 @@ pub async fn execute_raw_sql(
         return Err("SQL query cannot be empty".to_string());
     }
 
-    let udb_guard = state.user_db.read().await;
+    let udb_guard = state.require_user_db_for_window(window.label()).await.ok();
     let udb = udb_guard
         .as_ref()
         .ok_or("UserDB not connected for active profile")?;

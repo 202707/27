@@ -37,7 +37,8 @@ import {
   LuUsers,
   LuX,
 } from "@qwikest/icons/lucide";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { invoke } from "@tauri-apps/api/core";
 import { AppContext } from "~/lib/app-context";
 import {
@@ -1809,13 +1810,13 @@ export const BotsPage = component$(() => {
     let unGroupDone: UnlistenFn | null = null;
     let unRoutine: UnlistenFn | null = null;
 
-    unToken = await listen<ChatTokenPayload>("chat-token", (ev) => {
+    unToken = await getCurrentWebviewWindow().listen<ChatTokenPayload>("chat-token", (ev) => {
       if (ev.payload.session_id === activeSession.value?.id) {
         streamingText.value += ev.payload.token;
       }
     });
 
-    unSpeaker = await listen<ChatBotSpeakerPayload>("chat-bot-speaker", (ev) => {
+    unSpeaker = await getCurrentWebviewWindow().listen<ChatBotSpeakerPayload>("chat-bot-speaker", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       if (ev.payload.status === "speaking") {
         activeSpeaker.value = {
@@ -1830,7 +1831,7 @@ export const BotsPage = component$(() => {
       }
     });
 
-    unTool = await listen<ChatToolCallPayload>("chat-tool-call", (ev) => {
+    unTool = await getCurrentWebviewWindow().listen<ChatToolCallPayload>("chat-tool-call", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       const p = ev.payload;
       const idx = activeToolActions.value.findIndex((t) => t.id === p.tool_id);
@@ -1850,7 +1851,7 @@ export const BotsPage = component$(() => {
       }
     });
 
-    unDone = await listen<ChatDonePayload>("chat-done", (ev) => {
+    unDone = await getCurrentWebviewWindow().listen<ChatDonePayload>("chat-done", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       const sid = ev.payload.session_id;
       const content = ev.payload.content || streamingText.value;
@@ -1893,7 +1894,7 @@ export const BotsPage = component$(() => {
       }
     });
 
-    unGroupDone = await listen<GroupTurnCompletePayload>("group-turn-complete", (ev) => {
+    unGroupDone = await getCurrentWebviewWindow().listen<GroupTurnCompletePayload>("group-turn-complete", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       activeSpeaker.value = null;
       streamingText.value = "";
@@ -1903,7 +1904,7 @@ export const BotsPage = component$(() => {
       void refreshBots$();
     });
 
-    unRoutine = await listen<{
+    unRoutine = await getCurrentWebviewWindow().listen<{
       agent_id: string;
       session_id?: string | null;
       task_id: string;
@@ -1920,7 +1921,7 @@ export const BotsPage = component$(() => {
       }
     });
 
-    unErr = await listen<ChatErrorPayload>("chat-error", (ev) => {
+    unErr = await getCurrentWebviewWindow().listen<ChatErrorPayload>("chat-error", (ev) => {
       if (ev.payload.session_id !== activeSession.value?.id) return;
       errorBanner.value = ev.payload.error || "Bot response failed";
       activeSpeaker.value = null;

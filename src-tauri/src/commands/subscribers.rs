@@ -46,11 +46,12 @@ use tauri::State;
 #[tauri::command]
 pub async fn list_subscribers(
     opts: ListSubscribersOpts,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SubscriberRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.list_subscribers(&profile_id, &opts)
         .await
@@ -61,11 +62,12 @@ pub async fn list_subscribers(
 #[tauri::command]
 pub async fn get_subscriber(
     subscriber_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SubscriberRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.get_subscriber(&profile_id, &subscriber_id)
         .await
@@ -78,11 +80,12 @@ pub async fn get_subscriber(
 #[tauri::command]
 pub async fn import_subscribers(
     items: Vec<ImportSubscriber>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ImportResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.import_subscribers(&profile_id, items)
         .await
@@ -97,11 +100,12 @@ pub async fn import_subscribers(
 pub async fn block_subscriber(
     subscriber_id: String,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.block_subscriber(&profile_id, &subscriber_id, reason.as_deref())
         .await
@@ -113,11 +117,12 @@ pub async fn block_subscriber(
 #[tauri::command]
 pub async fn unsubscribe_subscriber(
     subscriber_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.unsubscribe(&profile_id, &subscriber_id)
         .await
@@ -127,10 +132,10 @@ pub async fn unsubscribe_subscriber(
 /// Count of active (sendable) subscribers — not blocked and not unsubscribed.
 /// Useful for showing "You're about to send to N subscribers" before dispatch.
 #[tauri::command]
-pub async fn count_active_subscribers(state: State<'_, Arc<AppState>>) -> Result<i64, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn count_active_subscribers(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<i64, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.count_active(&profile_id)
         .await
@@ -143,11 +148,12 @@ pub async fn count_active_subscribers(state: State<'_, Arc<AppState>>) -> Result
 pub async fn get_subscriber_events(
     subscriber_id: String,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<EmailEventRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.get_subscriber_events(&subscriber_id, limit)
         .await
@@ -162,10 +168,10 @@ pub async fn get_subscriber_events(
 /// inserts — this command is a fast single-row read.
 /// If no row exists yet (fresh DB), an empty zeroed row is created.
 #[tauri::command]
-pub async fn get_email_health(state: State<'_, Arc<AppState>>) -> Result<EmailHealthRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn get_email_health(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<EmailHealthRow, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.get_email_health(&profile_id)
         .await
@@ -179,11 +185,12 @@ pub async fn get_email_health(state: State<'_, Arc<AppState>>) -> Result<EmailHe
 /// (e.g. "Weekly Digest", "Product Updates", "Deals").
 #[tauri::command]
 pub async fn list_newsletter_topics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<TopicRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.list_topics(&profile_id)
         .await
@@ -197,11 +204,12 @@ pub async fn create_newsletter_topic(
     name: String,
     slug: String,
     description: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<TopicRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.create_topic(&profile_id, &name, &slug, description.as_deref())
         .await
@@ -215,11 +223,12 @@ pub async fn create_newsletter_topic(
 /// Note: secret values stored as-is in local Turso DB — the user's own instance.
 #[tauri::command]
 pub async fn get_credentials(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<CredentialsRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.get_credentials(&profile_id)
         .await
@@ -232,11 +241,12 @@ pub async fn get_credentials(
 #[tauri::command]
 pub async fn save_credentials(
     data: SaveCredentialsData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CredentialsRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let sdb = SubscribersDb::new(&db);
     sdb.save_credentials(&profile_id, &data)
         .await

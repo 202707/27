@@ -30,17 +30,24 @@ pub async fn is_central_db_ready(state: State<'_, Arc<AppState>>) -> Result<bool
 /// Returns None if no profile has been selected yet this session.
 #[tauri::command]
 pub async fn get_active_profile_id(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<String>, String> {
-    Ok(state.active_profile_id.read().await.clone())
+    Ok(state.get_profile_for_window(window.label()).await)
 }
 
 /// Debug: returns current state of all three guards as a JSON-like string.
 /// Call from frontend console: invoke("get_app_debug") to diagnose boot issues.
 #[tauri::command]
-pub async fn get_app_debug(state: State<'_, Arc<AppState>>) -> Result<String, String> {
-    let profile_id = state.active_profile_id.read().await.clone();
-    let has_user_db = state.user_db.read().await.is_some();
+pub async fn get_app_debug(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state.get_profile_for_window(window.label()).await;
+    let has_user_db = match profile_id.as_deref() {
+        Some(pid) => state.user_dbs.read().await.contains_key(pid),
+        None => false,
+    };
     let has_central_db = state.central_db.read().await.is_some();
     let license_status = state.license.read().await.status.clone();
     let license_plan = state.license.read().await.plan.clone();
@@ -69,15 +76,15 @@ pub async fn get_app_debug(state: State<'_, Arc<AppState>>) -> Result<String, St
 /// License-exempt — needed to show org info even if license is queried.
 #[tauri::command]
 pub async fn get_organization(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<Organization>, String> {
-    // 1. If we have an active profile, always prioritize its organization
-    if let Some(ref prof_id) = *state.active_profile_id.read().await {
+    if let Some(ref prof_id) = state.get_profile_for_window(window.label()).await {
         if let Ok(db) = state.cdb().await {
             if let Ok(profile) = db.get_profile_by_id(prof_id).await {
                 if let Some(ref org_id) = profile.organization_id {
                     if let Ok(org) = db.get_organization_by_id(org_id).await {
-                        *state.organization.write().await = Some(org.clone());
+                        state.set_profile_org(prof_id, org.clone()).await;
                         return Ok(Some(org));
                     }
                 }
@@ -129,7 +136,10 @@ pub async fn get_organization(
 ///   2. load_cached_org_id() — org_id.txt or keychain session
 ///   3. DB lookup via users table + workos_id (handles old sessions with null org_id)
 #[tauri::command]
-pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile>, String> {
+pub async fn get_projects(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Profile>, String> {
     let db = state.cdb().await?;
 
     // 1. Get current authenticated session (or cached user_id)
@@ -164,8 +174,12 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         return Err("Not authenticated".to_string());
     }
 
-    // 3. Resolve active organization for user (self-healing)
-    let active_org = state.require_organization().await.ok();
+    // 3. Resolve active organization strictly for THIS window first (never clobber other windows)
+    let win_pid = state.get_profile_for_window(window.label()).await;
+    let active_org = match state.get_org_for_window(window.label()).await {
+        Some(o) => Some(o),
+        None => state.require_organization().await.ok(),
+    };
     let org_id = match active_org {
         Some(ref o) => o.id.clone(),
         None => "".to_string(),
@@ -184,12 +198,12 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         if let Ok(user_p_list) = db.get_profiles_for_user(&users_id).await {
             if !user_p_list.is_empty() {
                 profiles = user_p_list;
-                // Auto-sync active organization to the first profile's organization
+                // Auto-sync org strictly for this window's profile
                 if let Some(first_prof) = profiles.first() {
                     if let Some(ref prof_org_id) = first_prof.organization_id {
                         if prof_org_id != &org_id {
                             if let Ok(synced_org) = db.get_organization_by_id(prof_org_id).await {
-                                *state.organization.write().await = Some(synced_org);
+                                state.set_profile_org(&first_prof.id, synced_org).await;
                             }
                         }
                     }
@@ -198,13 +212,8 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         }
     }
 
-    // Validate active/cached profile: strictly verify it belongs to this authenticated user!
-    let cached_pid = state
-        .active_profile_id
-        .read()
-        .await
-        .clone()
-        .or_else(|| crate::license::load_cached_profile_id());
+    // Validate THIS window's bound profile (fallback to cached profile_id.txt only if unbound)
+    let cached_pid = win_pid.or_else(|| crate::license::load_cached_profile_id());
 
     if let Some(ref pid) = cached_pid {
         if let Ok(prof) = db.get_profile_by_id(pid).await {
@@ -221,7 +230,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
                 if !profiles.iter().any(|p| &p.id == pid) {
                     if let Some(ref prof_org_id) = prof.organization_id {
                         if let Ok(synced_org) = db.get_organization_by_id(prof_org_id).await {
-                            *state.organization.write().await = Some(synced_org);
+                            state.set_profile_org(pid, synced_org).await;
                         }
                     }
                     profiles.push(prof);
@@ -229,18 +238,20 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
             } else {
                 // Security: Profile belongs to another user account — purge from memory and disk!
                 log::warn!("Purging cached profile {} belonging to different user", pid);
-                *state.active_profile_id.write().await = None;
+                state.window_profiles.write().await.retain(|_, v| v != pid);
                 crate::license::clear_profile_id();
             }
         } else {
-            *state.active_profile_id.write().await = None;
+            state.window_profiles.write().await.retain(|_, v| v != pid);
             crate::license::clear_profile_id();
         }
     }
 
     if profiles.is_empty() {
-        *state.active_profile_id.write().await = None;
-        crate::license::clear_profile_id();
+        state.unbind_window(window.label()).await;
+        if state.window_profiles.read().await.is_empty() {
+            crate::license::clear_profile_id();
+        }
     } else {
         let curr_org = state.organization.read().await.clone();
         if let Some(ref o) = curr_org {
@@ -282,6 +293,7 @@ pub async fn get_user_organizations(
 #[tauri::command]
 pub async fn switch_organization(
     org_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     let auth_info =
@@ -317,9 +329,8 @@ pub async fn switch_organization(
     *state.organization.write().await = Some(org.clone());
     *state.license.write().await = license;
 
-    // Disconnect UserDB since we switched orgs (they need to connect to new DB)
-    *state.user_db.write().await = None;
-    *state.active_profile_id.write().await = None;
+    // Unbind ONLY this window — leave other windows' active profiles and pooled DBs untouched
+    state.unbind_window(window.label()).await;
 
     log::info!("Switched to organization: {}", org_id);
     Ok(())
@@ -437,14 +448,14 @@ pub async fn verify_profile_access(state: &AppState, profile_id: &str) -> Result
 #[tauri::command]
 pub async fn switch_project(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     // 0. Enforce authorization check before modifying active state or connecting
     verify_profile_access(&state, &profile_id).await?;
 
-    // Set active_profile_id immediately — never leave it as None
-    // even if the downstream verification or DB connect fails.
-    *state.active_profile_id.write().await = Some(profile_id.clone());
+    // Bind ONLY this window label to the target profile — never touch other windows
+    state.bind_window_profile(window.label(), profile_id.clone()).await;
     crate::license::save_profile_id(&profile_id);
 
     // Best-effort: verify profile exists in Central DB and synchronize organization & license.
@@ -453,7 +464,9 @@ pub async fn switch_project(
             // 1. Always synchronize active organization if profile has organization_id
             if let Some(ref org_id) = profile.organization_id {
                 if let Ok(org) = db.get_organization_by_id(org_id).await {
+                    state.set_profile_org(&profile_id, org.clone()).await;
                     if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
+                        state.set_org_license(org_id, license.clone()).await;
                         *state.license.write().await = license;
                     }
                     *state.organization.write().await = Some(org.clone());
@@ -497,14 +510,12 @@ pub async fn switch_project(
         }
     }
 
-    // Always reconnect UserDB for the new profile.
-    // Each profile has its own Turso DB — we must not reuse the previous profile's connection.
-    *state.user_db.write().await = None;
+    // Connect UserDB for this profile into the per-profile pool without disturbing other windows.
     if let Err(e) = connect_from_keychain(&state, &profile_id).await {
         log::warn!("Could not connect UserDB for profile {}: {}", profile_id, e);
     }
 
-    log::info!("Switched to project: {}", profile_id);
+    log::info!("Window '{}' switched to project: {}", window.label(), profile_id);
     Ok(())
 }
 
@@ -613,7 +624,7 @@ pub async fn auto_heal_first_profile_plan(
                         crate::turso_params![prof_id.clone()],
                     ).await;
                 }
-                if let Ok(user_db) = state.require_user_db().await {
+                if let Ok(user_db) = state.require_user_db_for_profile(&prof_id).await {
                     if let Ok(uconn) = user_db.conn() {
                         let _ = uconn.execute(
                             "UPDATE profiles SET allocated_plan = 'FREE', plan_allocated_at = 0 WHERE id = ?1",
@@ -665,7 +676,7 @@ pub async fn auto_heal_first_profile_plan(
                         crate::turso_params![effective_tier.clone(), now, prof_id.clone()],
                     ).await;
                 }
-                if let Ok(user_db) = state.require_user_db().await {
+                if let Ok(user_db) = state.require_user_db_for_profile(&prof_id).await {
                     if let Ok(uconn) = user_db.conn() {
                         let _ = uconn.execute(
                             "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
@@ -676,7 +687,19 @@ pub async fn auto_heal_first_profile_plan(
                 first_prof.allocated_plan = Some(effective_tier.clone());
                 first_prof.plan_allocated_at = Some(now);
 
-                if state.active_profile_id.read().await.as_deref() == Some(&prof_id) {
+                state
+                    .set_org_license(
+                        &org.id,
+                        crate::LicenseStatus {
+                            status: "active".to_string(),
+                            plan: effective_tier.clone(),
+                            expires_at: lic_opt.as_ref().and_then(|l| l.expires_at),
+                            checked_at: now,
+                            grace_until: None,
+                        },
+                    )
+                    .await;
+                if state.is_profile_open(&prof_id).await {
                     *state.license.write().await = crate::LicenseStatus {
                         status: "active".to_string(),
                         plan: effective_tier.clone(),
@@ -695,6 +718,7 @@ pub async fn auto_heal_first_profile_plan(
 pub async fn create_project(
     name: String,
     slug: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Profile, String> {
     // If license is still "inactive" (default cold-boot state), attempt a fresh check
@@ -780,18 +804,21 @@ pub async fn create_project(
             }
         })?;
 
-    // Set active profile in Rust backend AppState & persistent cache
-    *state.active_profile_id.write().await = Some(profile.id.clone());
+    // Bind ONLY this window label (plus org/license maps) — never overwrite other windows
+    state.bind_window_profile(window.label(), profile.id.clone()).await;
+    state.set_profile_org(&profile.id, org.clone()).await;
     crate::license::save_profile_id(&profile.id);
 
     if allocated_plan != "FREE" {
-        *state.license.write().await = crate::LicenseStatus {
+        let lic = crate::LicenseStatus {
             status: "active".to_string(),
             plan: allocated_plan.to_string(),
             expires_at: lic_opt.as_ref().and_then(|l| l.expires_at),
             checked_at: now,
             grace_until: None,
         };
+        state.set_org_license(&org.id, lic.clone()).await;
+        *state.license.write().await = lic;
     }
 
     Ok(profile)
@@ -979,10 +1006,11 @@ pub fn build_plan_allocations(
 
 #[tauri::command]
 pub async fn get_plan_allocations(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<PlanAllocations, String> {
     // Ensure active profile's organization is prioritized
-    if let Some(ref prof_id) = *state.active_profile_id.read().await {
+    if let Some(ref prof_id) = state.get_profile_for_window(window.label()).await {
         if let Ok(db) = state.cdb().await {
             if let Ok(profile) = db.get_profile_by_id(prof_id).await {
                 if let Some(ref org_id) = profile.organization_id {
@@ -1043,6 +1071,7 @@ pub async fn get_plan_allocations(
 pub async fn assign_profile_plan(
     profile_id: String,
     target_plan: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::Profile, String> {
     let cdb = state.cdb().await?;
@@ -1132,7 +1161,7 @@ pub async fn assign_profile_plan(
     .await
     .map_err(|e| e.to_string())?;
 
-    if let Ok(user_db) = state.require_user_db().await {
+    if let Ok(user_db) = state.require_user_db_for_window(window.label()).await {
         if let Ok(uconn) = user_db.conn() {
             let _ = uconn
                 .execute(
@@ -1143,8 +1172,9 @@ pub async fn assign_profile_plan(
         }
     }
 
-    if state.active_profile_id.read().await.as_deref() == Some(&profile_id) {
-        if let Ok(fresh_lic) = cdb.get_license_status(&org.owner_user_id).await {
+    if let Ok(fresh_lic) = cdb.get_license_status(&org.owner_user_id).await {
+        state.set_org_license(&org.id, fresh_lic.clone()).await;
+        if state.is_profile_open(&profile_id).await {
             *state.license.write().await = fresh_lic;
         }
     }

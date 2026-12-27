@@ -814,11 +814,12 @@ pub async fn post_document_to_journal(
 
 #[tauri::command]
 pub async fn fin_post_document(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     document_id: String,
 ) -> Result<String, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     post_document_to_journal(&conn, &profile_id, &document_id).await
@@ -892,11 +893,12 @@ pub async fn sync_shop_documents_to_journal(
 
 #[tauri::command]
 pub async fn fin_sync_shop_documents(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     force_all: Option<bool>,
 ) -> Result<usize, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     sync_shop_documents_to_journal(&conn, &profile_id, force_all.unwrap_or(true)).await
 }
@@ -905,11 +907,12 @@ pub async fn fin_sync_shop_documents(
 
 #[tauri::command]
 pub async fn fin_get_journal_entry(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     id: String,
 ) -> Result<JournalEntry, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -982,13 +985,14 @@ pub async fn fin_get_journal_entry(
 
 #[tauri::command]
 pub async fn fin_list_journal_entries(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     from_ts: Option<i64>,
     to_ts: Option<i64>,
     limit: Option<i64>,
 ) -> Result<Vec<JournalEntry>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let from = from_ts.unwrap_or(0);

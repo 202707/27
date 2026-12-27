@@ -133,11 +133,12 @@ const SELECT_RULE: &str =
 #[tauri::command]
 pub async fn inbox_list_rules(
     mailbox_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxRule>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = format!(
@@ -166,11 +167,12 @@ pub async fn inbox_list_rules(
 #[tauri::command]
 pub async fn inbox_create_rule(
     data: CreateRuleData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxRule, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     validate_rule_actions_json(&data.actions_json)?;
@@ -227,11 +229,12 @@ pub async fn inbox_create_rule(
 pub async fn inbox_update_rule(
     rule_id: String,
     data: UpdateRuleData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxRule, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if let Some(ref aj) = data.actions_json {
@@ -279,11 +282,12 @@ pub async fn inbox_update_rule(
 #[tauri::command]
 pub async fn inbox_delete_rule(
     rule_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -308,11 +312,12 @@ pub async fn inbox_delete_rule(
 pub async fn inbox_run_rule_agent(
     thread_id: String,
     rule_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<String, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Fetch the rule and verify it has a 'run_agent' action

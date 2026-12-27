@@ -819,10 +819,11 @@ pub async fn aggregate_agent_analytics(
 
 #[tauri::command]
 pub async fn aggregate_agent_analytics_cmd(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     aggregate_agent_analytics(&conn, &profile_id).await.map(|_| ())
 }
@@ -830,13 +831,14 @@ pub async fn aggregate_agent_analytics_cmd(
 #[tauri::command]
 pub async fn get_agent_analytics(
     _app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<AgentAnalyticsRow>, String> {
-    let profile_id = match state.require_profile().await {
+    let profile_id = match state.require_profile_for_window(window.label()).await {
         Ok(p) => p,
         Err(_) => return Ok(None),
     };
-    let db = match state.require_user_db().await {
+    let db = match state.require_user_db_for_window(window.label()).await {
         Ok(d) => d,
         Err(_) => return Ok(None),
     };

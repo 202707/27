@@ -28,11 +28,12 @@ pub struct SaveBrandFoundationData {
 
 #[tauri::command]
 pub async fn get_brand_foundation(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BrandFoundation, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -70,11 +71,12 @@ pub async fn get_brand_foundation(
 #[tauri::command]
 pub async fn save_brand_foundation(
     data: SaveBrandFoundationData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BrandFoundation, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -97,5 +99,5 @@ pub async fn save_brand_foundation(
     .await
     .map_err(|e| e.to_string())?;
 
-    get_brand_foundation(state).await
+    get_brand_foundation(window.clone(), state).await
 }

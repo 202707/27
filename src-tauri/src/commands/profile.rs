@@ -14,10 +14,10 @@ use tauri::State;
 
 /// Get the full profile record for the active project.
 #[tauri::command]
-pub async fn get_profile(state: State<'_, Arc<AppState>>) -> Result<ProfileRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn get_profile(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<ProfileRow, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.get_profile(&profile_id).await.map_err(|e| e.to_string())
 }
 
@@ -25,11 +25,12 @@ pub async fn get_profile(state: State<'_, Arc<AppState>>) -> Result<ProfileRow, 
 #[tauri::command]
 pub async fn update_profile(
     data: UpdateProfileData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ProfileRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.update_profile(&profile_id, &data)
         .await
         .map_err(|e| e.to_string())?;
@@ -51,11 +52,12 @@ pub async fn update_profile(
 /// Get page/SEO settings for the active profile.
 #[tauri::command]
 pub async fn get_page_settings(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<SettingsRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.get_settings(&profile_id)
         .await
         .map_err(|e| e.to_string())
@@ -65,12 +67,13 @@ pub async fn get_page_settings(
 #[tauri::command]
 pub async fn update_page_settings(
     mut data: UpsertSettingsData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SettingsRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     data.profile_id = profile_id;
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.upsert_settings(&data).await.map_err(|e| e.to_string())
 }
 
@@ -79,11 +82,12 @@ pub async fn update_page_settings(
 #[tauri::command]
 pub async fn get_link_page(
     category_slug: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<crate::db::user::LinkPageRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.get_link_page(&profile_id, &category_slug)
         .await
         .map_err(|e| e.to_string())
@@ -92,12 +96,13 @@ pub async fn get_link_page(
 #[tauri::command]
 pub async fn upsert_link_page(
     mut data: crate::db::user::UpsertLinkPageData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::db::user::LinkPageRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     data.profile_id = profile_id;
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.upsert_link_page(&data).await.map_err(|e| e.to_string())
 }
 
@@ -108,11 +113,12 @@ pub async fn upsert_link_page(
 #[tauri::command]
 pub async fn get_products(
     product_type: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ProductRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.get_products(&profile_id, product_type.as_deref())
         .await
         .map_err(|e| e.to_string())
@@ -122,11 +128,12 @@ pub async fn get_products(
 #[tauri::command]
 pub async fn get_product(
     product_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ProductRow, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.get_product(&product_id).await.map_err(|e| e.to_string())
 }
 
@@ -134,12 +141,13 @@ pub async fn get_product(
 #[tauri::command]
 pub async fn create_product(
     mut data: CreateProductData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ProductRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     data.profile_id = profile_id;
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.create_product(&data).await.map_err(|e| e.to_string())
 }
 
@@ -148,11 +156,12 @@ pub async fn create_product(
 pub async fn update_product(
     product_id: String,
     data: UpdateProductData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ProductRow, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.update_product(&product_id, &data)
         .await
         .map_err(|e| e.to_string())
@@ -164,11 +173,12 @@ pub async fn update_product(
 /// total views, clicks, sales, earnings, active link/product counts, and 7d/30d series.
 #[tauri::command]
 pub async fn get_analytics_summary(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AnalyticsSummary, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     db.get_analytics_summary(&profile_id)
         .await
         .map_err(|e| e.to_string())

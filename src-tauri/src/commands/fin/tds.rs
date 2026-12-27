@@ -34,11 +34,12 @@ pub struct LogTdsTcsArgs {
 
 #[tauri::command]
 pub async fn fin_log_tds_entry(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: LogTdsTcsArgs,
 ) -> Result<TdsTcsEntry, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let id = format!("tds-{:x}", now as u32 ^ profile_id.len() as u32);
@@ -75,20 +76,22 @@ pub async fn fin_log_tds_entry(
 
 #[tauri::command]
 pub async fn fin_log_tcs_entry(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: LogTdsTcsArgs,
 ) -> Result<TdsTcsEntry, String> {
     // Same logic — entry_type will be "TCS"
-    fin_log_tds_entry(state, args).await
+    fin_log_tds_entry(window.clone(), state, args).await
 }
 
 #[tauri::command]
 pub async fn fin_list_tds_entries(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     period: Option<String>,
 ) -> Result<Vec<TdsTcsEntry>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let (sql, param) = if let Some(ref p) = period {

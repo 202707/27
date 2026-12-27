@@ -65,10 +65,11 @@ pub struct BillingAnalytics {
 
 #[tauri::command]
 pub async fn shop_get_billing_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<BillingAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let analytics_id = format!("ba-{}", &profile_id[..profile_id.len().min(32)]);
 
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -201,12 +202,13 @@ pub async fn shop_get_billing_analytics(
 
 #[tauri::command]
 pub async fn shop_aggregate_billing_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     log::debug!("[BA-AGG] called");
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
     log::debug!("[BA-AGG] profile_id ok");
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     log::debug!("[BA-AGG] db ok");
 
     let now = Utc::now().timestamp();
@@ -406,10 +408,11 @@ pub struct ItemBillingAnalytics {
 #[tauri::command]
 pub async fn shop_get_item_billing_analytics(
     item_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ItemBillingAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let row_id = format!(
         "iba-{}-{}",
@@ -494,10 +497,11 @@ pub async fn shop_get_item_billing_analytics(
 
 #[tauri::command]
 pub async fn shop_aggregate_item_billing_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
@@ -708,10 +712,11 @@ pub struct DailyServiceModeAnalytics {
 #[tauri::command]
 pub async fn shop_aggregate_daily_analytics(
     snapshot_date: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
@@ -852,10 +857,11 @@ pub async fn shop_aggregate_daily_analytics(
 #[tauri::command]
 pub async fn shop_aggregate_monthly_analytics(
     snapshot_month: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
@@ -953,10 +959,11 @@ pub async fn shop_aggregate_monthly_analytics(
 pub async fn shop_get_service_mode_analytics(
     date: Option<i64>,
     range: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DailyServiceModeAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
@@ -987,7 +994,7 @@ pub async fn shop_get_service_mode_analytics(
     let range_str = range.as_deref().unwrap_or("today").to_lowercase();
 
     // Trigger on-demand daily aggregation for target date
-    shop_aggregate_daily_analytics(Some(start_of_day), state.clone()).await?;
+    shop_aggregate_daily_analytics(Some(start_of_day), window.clone(), state.clone()).await?;
 
     let mut segments = Vec::new();
     let mut total_orders = 0_i64;
@@ -1005,7 +1012,7 @@ pub async fn shop_get_service_mode_analytics(
             .unwrap_or(target_sec);
         
         // Trigger monthly aggregation for current month
-        shop_aggregate_monthly_analytics(Some(cur_month_start), state.clone()).await?;
+        shop_aggregate_monthly_analytics(Some(cur_month_start), window.clone(), state.clone()).await?;
 
         let start_12m = cur_month_start - (365 * 86400);
 

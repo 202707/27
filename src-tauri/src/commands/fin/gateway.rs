@@ -61,11 +61,12 @@ pub struct RecordGatewayTxnArgs {
 
 #[tauri::command]
 pub async fn fin_record_gateway_transaction(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: RecordGatewayTxnArgs,
 ) -> Result<GatewayTransaction, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
@@ -150,13 +151,14 @@ pub async fn fin_record_gateway_transaction(
 
 #[tauri::command]
 pub async fn fin_list_gateway_transactions(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     match_status: Option<String>,
     provider: Option<String>,
     limit: Option<i64>,
 ) -> Result<Vec<GatewayTransaction>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let lim = limit.unwrap_or(100);
@@ -217,11 +219,12 @@ pub struct ManualMatchArgs {
 
 #[tauri::command]
 pub async fn fin_match_gateway_transaction(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: ManualMatchArgs,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Look up gateway txn provider_txn_id
@@ -274,10 +277,11 @@ pub struct ReconcileResult {
 
 #[tauri::command]
 pub async fn fin_reconcile_gateway_transactions(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ReconcileResult, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
 

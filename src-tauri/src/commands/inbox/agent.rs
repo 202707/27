@@ -689,11 +689,12 @@ async fn cleanup_review_noise(conn: &TursoConn, profile_id: &str) {
 
 #[tauri::command]
 pub async fn inbox_get_today(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxTodayPayload, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     cleanup_review_noise(&conn, &profile_id).await;
@@ -849,11 +850,12 @@ pub async fn inbox_get_today(
 
 #[tauri::command]
 pub async fn inbox_get_agent_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxAgentConfig, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     Ok(read_agent_config_internal(&conn, &profile_id).await)
 }
@@ -862,11 +864,12 @@ pub async fn inbox_get_agent_config(
 pub async fn inbox_set_agent_config(
     jobs_enabled: bool,
     daily_llm_cap: i64,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxAgentConfig, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if daily_llm_cap < 0 || daily_llm_cap > 50000 {
@@ -893,11 +896,12 @@ pub async fn inbox_set_agent_config(
 
 #[tauri::command]
 pub async fn inbox_list_approvals(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxApprovalItem>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     fetch_pending_approvals_internal(&conn, &profile_id).await
 }
@@ -907,11 +911,12 @@ pub async fn inbox_resolve_approval(
     approval_id: String,
     approve: bool,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let res = {
         let conn = db.conn().map_err(|e| e.to_string())?;
         resolve_inbox_approval_internal(&conn, &profile_id, &approval_id, approve, reason).await?
@@ -926,7 +931,7 @@ pub async fn inbox_resolve_approval(
             .unwrap_or(false)
     {
         if let Some(msg_id) = res["result"]["message_id"].as_str() {
-            let sent = crate::commands::inbox::inbox_send(msg_id.to_string(), state).await?;
+            let sent = crate::commands::inbox::inbox_send(msg_id.to_string(), window.clone(), state).await?;
             return Ok(json!({
                 "status": "approved_and_sent",
                 "approval_id": approval_id,
@@ -940,11 +945,12 @@ pub async fn inbox_resolve_approval(
 
 #[tauri::command]
 pub async fn inbox_run_triage_now(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxTriageRunResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     if !is_inbox_jobs_enabled(&conn, &profile_id).await {
         return Err(
@@ -1174,11 +1180,12 @@ pub(crate) async fn run_triage_pass_internal(
 pub async fn inbox_draft_with_agent(
     thread_id: String,
     instructions: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     draft_reply_internal(&conn, &profile_id, &thread_id, instructions.as_deref()).await
 }
@@ -2294,11 +2301,12 @@ async fn evaluate_rule_prompt_on_thread(
 #[tauri::command]
 pub async fn inbox_test_rule_dry_run(
     rule_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxRuleExecution>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut r_rows = conn
@@ -2373,11 +2381,12 @@ pub async fn inbox_test_rule_dry_run(
 
 #[tauri::command]
 pub async fn inbox_test_all_rules_dry_run(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxRuleExecution>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut r_rows = conn
@@ -2460,11 +2469,12 @@ pub async fn inbox_test_all_rules_dry_run(
 pub async fn inbox_list_rule_executions(
     rule_id: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxRuleExecution>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let cap = limit.unwrap_or(60).min(200);
 
@@ -2524,11 +2534,12 @@ pub async fn inbox_fix_rule_execution(
     fix_note: String,
     pattern_scope: Option<String>, // "exclude_sender" | "exclude_domain" | "include_sender" | "include_domain"
     restore_to_inbox: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut ex_rows = conn
@@ -2798,11 +2809,12 @@ async fn archive_sender_threads_internal(
 pub async fn inbox_list_subscriptions(
     mailbox_id: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxSubscriptionSender>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut auto_archive_senders = std::collections::HashSet::<String>::new();
@@ -2978,11 +2990,12 @@ pub async fn inbox_unsubscribe_sender(
     sender_email: String,
     message_id: Option<String>,
     also_auto_archive: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let (norm_email, norm_domain) = extract_addr_domain(&sender_email);
@@ -3155,11 +3168,12 @@ pub async fn inbox_unsubscribe_sender(
 pub async fn inbox_set_sender_subscription_mode(
     sender_email: String,
     mode: String, // "auto_archive" | "keep" | "block"
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let (norm_email, _) = extract_addr_domain(&sender_email);
@@ -3234,11 +3248,12 @@ pub async fn inbox_set_sender_subscription_mode(
 
 #[tauri::command]
 pub async fn inbox_get_cold_blocker_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxColdBlockerConfig, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -3283,11 +3298,12 @@ pub async fn inbox_upsert_cold_blocker_config(
     archive_on_match: bool,
     prompt: String,
     mailbox_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxColdBlockerConfig, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let effective_prompt = if prompt.trim().is_empty() {
@@ -3336,11 +3352,12 @@ pub async fn inbox_upsert_cold_blocker_config(
 pub async fn inbox_mark_not_cold(
     thread_id: String,
     also_allow_sender: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     crate::commands::agents::tools::inbox::ensure_thread_not_held(&conn, &thread_id, &profile_id).await?;
@@ -3514,11 +3531,12 @@ pub(crate) async fn process_pending_rule_and_triage_tasks(conn: &TursoConn, prof
 #[tauri::command]
 pub async fn inbox_run_rule_now(
     rule_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxRuleRunResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if !is_inbox_jobs_enabled(&conn, &profile_id).await {
@@ -3625,11 +3643,12 @@ pub async fn inbox_run_rule_now(
 
 #[tauri::command]
 pub async fn inbox_list_rule_runs(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxRuleLastRun>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -3945,11 +3964,12 @@ pub struct InboxAgingReminder {
 
 #[tauri::command]
 pub async fn inbox_get_assistant_profile(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxAssistantProfile, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sensitive_data_mode = get_inbox_sensitive_mode(&conn, &profile_id).await;
@@ -4039,11 +4059,12 @@ pub async fn inbox_set_assistant_profile(
     knowledge_doc_ids: Vec<String>,
     digest_enabled: Option<bool>,
     digest_hour: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxAssistantProfile, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sdm = match sensitive_data_mode.trim().to_ascii_lowercase().as_str() {
@@ -4076,16 +4097,17 @@ pub async fn inbox_set_assistant_profile(
     )
     .await?;
 
-    inbox_get_assistant_profile(state).await
+    inbox_get_assistant_profile(window.clone(), state).await
 }
 
 #[tauri::command]
 pub async fn inbox_refresh_voice_style_card(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -4121,11 +4143,12 @@ pub async fn inbox_refresh_voice_style_card(
 pub async fn inbox_record_draft_edit(
     original_body: String,
     edited_body: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<i64, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let orig_len = original_body.trim().len();
@@ -4161,11 +4184,12 @@ pub async fn inbox_record_draft_edit(
 
 #[tauri::command]
 pub async fn inbox_list_aging_reminders(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxAgingReminder>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -4303,11 +4327,12 @@ async fn generate_daily_digest_if_due(conn: &TursoConn, profile_id: &str) -> Res
 
 #[tauri::command]
 pub async fn inbox_generate_digest_now(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxDigestItem, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     build_and_save_daily_digest_internal(&conn, &profile_id, true)
         .await?
@@ -4533,11 +4558,12 @@ pub(crate) async fn build_and_save_primary_brief_internal(
 #[tauri::command]
 pub async fn inbox_generate_primary_brief_now(
     hours: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxPrimaryBriefResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     build_and_save_primary_brief_internal(&conn, &profile_id, hours).await
 }
@@ -4669,11 +4695,12 @@ pub(crate) async fn tick_inbox_jobs_if_due(conn: &TursoConn, profile_id: &str) {
 #[tauri::command]
 pub async fn inbox_extract_verification_code(
     thread_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let ctx = ToolCtx {
         user_db: &conn,
@@ -4696,11 +4723,12 @@ pub async fn inbox_extract_verification_code(
 #[tauri::command]
 pub async fn inbox_extract_proposals_now(
     thread_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     if !is_inbox_jobs_enabled(&conn, &profile_id).await {
         return Err("Inbox automation jobs are disabled (inbox.jobs_enabled = false).".to_string());
@@ -5143,11 +5171,12 @@ async fn auto_file_clean_thread_attachments_internal(
 #[tauri::command]
 pub async fn inbox_auto_file_thread_attachments(
     thread_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     auto_file_clean_thread_attachments_internal(&conn, &profile_id, &thread_id).await
 }
@@ -5352,11 +5381,12 @@ async fn inbox_get_analytics_internal(
 #[tauri::command]
 pub async fn inbox_get_analytics(
     days: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxAnalytics, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     inbox_get_analytics_internal(&conn, &profile_id, days.unwrap_or(30)).await
 }
@@ -5655,22 +5685,24 @@ async fn generate_meeting_brief_internal(
 pub async fn inbox_generate_meeting_brief(
     thread_id: Option<String>,
     contact_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxMeetingBrief, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     generate_meeting_brief_internal(&conn, &profile_id, thread_id.as_deref(), contact_id.as_deref()).await
 }
 
 #[tauri::command]
 pub async fn inbox_list_meeting_briefs(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxMeetingBrief>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -5707,11 +5739,12 @@ pub async fn inbox_list_meeting_briefs(
 #[tauri::command]
 pub async fn inbox_get_warmup_status(
     mailbox_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxWarmupStatus, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let today_start = Utc::now().date_naive().and_hms_opt(0, 0, 0).map(|dt| dt.and_utc().timestamp()).unwrap_or(0);

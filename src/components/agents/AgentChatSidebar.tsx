@@ -34,7 +34,8 @@ import {
   LuCpu,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useAppContext } from "~/lib/app-context";
 import {
   getModelDisplayName,
@@ -454,12 +455,12 @@ export const AgentChatSidebar = component$(() => {
   const panelRef = useSignal<HTMLElement>();
 
   // Selected AI Provider & Model signals (persisted in localStorage)
-  const selectedProvider = useSignal<string>("openrouter");
-  const selectedModel = useSignal<string>("google/gemini-3.5-flash-lite");
+  const selectedProvider = useSignal<string>("gemini");
+  const selectedModel = useSignal<string>("gemini-3.5-flash-lite");
   const selectedDomain = useSignal<string>("all");
   const sourceCommandId = useSignal<string | null>(null);
   const domainDropdownOpen = useSignal(false);
-  const providerTab = useSignal<string>("openrouter");
+  const providerTab = useSignal<string>("gemini");
   const autoMode = useSignal<"auto" | "ask" | "off">("auto");
   const reasoningEffort = useSignal<"low" | "medium" | "high" | "extra" | "max">("low");
   const thinkingEnabled = useSignal<boolean>(false);
@@ -584,16 +585,16 @@ export const AgentChatSidebar = component$(() => {
         sidebarNewChatMode.value = "chat";
         if (sess.model) {
           selectedModel.value = sess.model;
-          selectedProvider.value = sess.provider || findProviderForModel(sess.model) || "openrouter";
+          selectedProvider.value = sess.provider || findProviderForModel(sess.model) || "gemini";
           providerTab.value = selectedProvider.value;
         } else if (sess.provider && !sess.provider.startsWith("cli")) {
           selectedProvider.value = sess.provider;
           providerTab.value = sess.provider;
           selectedModel.value = getDefaultModelForProvider(sess.provider);
         } else {
-          selectedProvider.value = "openrouter";
-          providerTab.value = "openrouter";
-          selectedModel.value = getDefaultModelForProvider("openrouter");
+          selectedProvider.value = "gemini";
+          providerTab.value = "gemini";
+          selectedModel.value = "gemini-3.5-flash-lite";
         }
       }
     }
@@ -676,12 +677,12 @@ export const AgentChatSidebar = component$(() => {
               prov = def.provider;
               mdl = def.model;
             } else {
-              prov = "openrouter";
-              mdl = "google/gemini-3.5-flash-lite";
+              prov = "gemini";
+              mdl = "gemini-3.5-flash-lite";
             }
           } catch {
-            prov = "openrouter";
-            mdl = "google/gemini-3.5-flash-lite";
+            prov = "gemini";
+            mdl = "gemini-3.5-flash-lite";
           }
           selectedProvider.value = prov;
           selectedModel.value = mdl;
@@ -744,11 +745,11 @@ export const AgentChatSidebar = component$(() => {
       if (!isCli) {
         sidebarNewChatMode.value = "chat";
         if (prov.startsWith("cli")) {
-          prov = "openrouter";
-          mdl = getDefaultModelForProvider("openrouter");
-          selectedProvider.value = "openrouter";
+          prov = "gemini";
+          mdl = "gemini-3.5-flash-lite";
+          selectedProvider.value = "gemini";
           selectedModel.value = mdl;
-          providerTab.value = "openrouter";
+          providerTab.value = "gemini";
         }
       }
 
@@ -1235,12 +1236,10 @@ export const AgentChatSidebar = component$(() => {
         return;
       }
 
-      // Fallback default for Chat mode
-      selectedProvider.value = "openrouter";
-      selectedModel.value = "google/gemini-3.5-flash-lite";
-      providerTab.value = "openrouter";
-      localStorage.setItem("bk-agent-provider", "openrouter");
-      localStorage.setItem("bk-agent-model", "google/gemini-3.5-flash-lite");
+      // Fallback default for Chat mode (do not overwrite localStorage on transient empty/failed loads)
+      selectedProvider.value = "gemini";
+      selectedModel.value = "gemini-3.5-flash-lite";
+      providerTab.value = "gemini";
     };
 
     syncConnectionDefaults();
@@ -1318,14 +1317,14 @@ export const AgentChatSidebar = component$(() => {
     window.addEventListener("pointerdown", handleDocumentPointerDown);
 
     const setupListeners = async () => {
-      unlistenToken = await listen<ChatTokenPayload>("chat-token", (event) => {
+      unlistenToken = await getCurrentWebviewWindow().listen<ChatTokenPayload>("chat-token", (event) => {
         if (event.payload.session_id === currentSessionId.value) {
           streamingText.value += event.payload.token;
           scrollToBottom();
         }
       });
 
-      unlistenTool = await listen<ChatToolCallPayload>("chat-tool-call", (event) => {
+      unlistenTool = await getCurrentWebviewWindow().listen<ChatToolCallPayload>("chat-tool-call", (event) => {
         if (event.payload.session_id === currentSessionId.value) {
           const payload = event.payload;
           const existingIdx = activeToolActions.value.findIndex((t) => t.id === payload.tool_id);
@@ -1355,7 +1354,7 @@ export const AgentChatSidebar = component$(() => {
         }
       });
 
-      unlistenDone = await listen<ChatDonePayload>("chat-done", (event) => {
+      unlistenDone = await getCurrentWebviewWindow().listen<ChatDonePayload>("chat-done", (event) => {
         if (event.payload.session_id === currentSessionId.value) {
           const finishedAssistantMessage: UiMessage = {
             id: "msg_" + Math.random().toString(36).substring(2, 9),
@@ -1383,7 +1382,7 @@ export const AgentChatSidebar = component$(() => {
         }
       });
 
-      unlistenError = await listen<ChatErrorPayload>("chat-error", (event) => {
+      unlistenError = await getCurrentWebviewWindow().listen<ChatErrorPayload>("chat-error", (event) => {
         if (event.payload.session_id === currentSessionId.value) {
           errorBanner.value = event.payload.error;
           isStreaming.value = false;

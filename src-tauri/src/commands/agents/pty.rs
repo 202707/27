@@ -23,7 +23,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use crate::AppState;
 use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown};
 use super::cli::{find_cli_binary, get_profile_workspace_dir, read_active_agy_model};
@@ -338,7 +338,10 @@ pub async fn sync_pty_session_stats(
     last_preview: Option<String>,
 ) -> Result<(), String> {
     let state = app.try_state::<Arc<AppState>>().ok_or("AppState not available")?;
-    let db = state.require_user_db().await.map_err(|e| e.to_string())?;
+    let db = state
+        .require_user_db_for_profile(profile_id)
+        .await
+        .map_err(|e| e.to_string())?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let prompt_tokens = ((prompt_chars as f64) / 3.8).ceil() as i64;
@@ -477,6 +480,7 @@ pub struct PtySessionInfo {
 #[tauri::command]
 pub async fn start_terminal_session(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     pty_manager: State<'_, PtySessionManager>,
     profile_id: String,
     session_id: String,
@@ -538,7 +542,7 @@ pub async fn start_terminal_session(
     let eff_profile_id = if !profile_id.trim().is_empty() {
         profile_id.clone()
     } else if let Some(state) = app.try_state::<Arc<AppState>>() {
-        state.require_profile().await.unwrap_or_default()
+        state.require_profile_for_window(window.label()).await.unwrap_or_default()
     } else {
         String::new()
     };
@@ -549,38 +553,40 @@ pub async fn start_terminal_session(
         .filter(|s| !s.is_empty())
         .map(String::from);
 
-    // Ensure session entry in agent_chat_sessions table
-    if let Some(state) = app.try_state::<Arc<AppState>>() {
-        if let Ok(db) = state.require_user_db().await {
-            if let Ok(conn) = db.conn() {
-                let _ = conn.execute(
-                    "INSERT INTO agent_chat_sessions \
-                     (id, profile_id, agent_id, title, model, provider, mode, message_count, created_at, updated_at) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pty', 0, strftime('%s','now'), strftime('%s','now')) \
-                     ON CONFLICT(id) DO UPDATE SET \
-                        mode = 'pty', \
-                        agent_id = COALESCE(agent_chat_sessions.agent_id, excluded.agent_id), \
-                        title = COALESCE(agent_chat_sessions.title, excluded.title), \
-                        model = COALESCE(agent_chat_sessions.model, excluded.model), \
-                        provider = COALESCE(agent_chat_sessions.provider, excluded.provider), \
-                        updated_at = strftime('%s','now')",
-                    crate::turso_params![
-                        session_id.clone(),
-                        eff_profile_id.clone(),
-                        eff_agent_id.clone(),
-                        default_title.clone(),
-                        model_name.clone(),
-                        provider.clone(),
-                    ],
-                ).await;
+    // Ensure session entry in agent_chat_sessions table scoped to eff_profile_id (never global DB)
+    if !eff_profile_id.is_empty() {
+        if let Some(state) = app.try_state::<Arc<AppState>>() {
+            if let Ok(db) = state.require_user_db_for_profile(&eff_profile_id).await {
+                if let Ok(conn) = db.conn() {
+                    let _ = conn.execute(
+                        "INSERT INTO agent_chat_sessions \
+                         (id, profile_id, agent_id, title, model, provider, mode, message_count, created_at, updated_at) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pty', 0, strftime('%s','now'), strftime('%s','now')) \
+                         ON CONFLICT(id) DO UPDATE SET \
+                            mode = 'pty', \
+                            agent_id = COALESCE(agent_chat_sessions.agent_id, excluded.agent_id), \
+                            title = COALESCE(agent_chat_sessions.title, excluded.title), \
+                            model = COALESCE(agent_chat_sessions.model, excluded.model), \
+                            provider = COALESCE(agent_chat_sessions.provider, excluded.provider), \
+                            updated_at = strftime('%s','now')",
+                        crate::turso_params![
+                            session_id.clone(),
+                            eff_profile_id.clone(),
+                            eff_agent_id.clone(),
+                            default_title.clone(),
+                            model_name.clone(),
+                            provider.clone(),
+                        ],
+                    ).await;
+                }
             }
         }
     }
 
     let mut eff_resume_id = resume_id;
-    if eff_resume_id.is_none() {
+    if eff_resume_id.is_none() && !eff_profile_id.is_empty() {
         if let Some(state) = app.try_state::<Arc<AppState>>() {
-            if let Ok(db) = state.require_user_db().await {
+            if let Ok(db) = state.require_user_db_for_profile(&eff_profile_id).await {
                 if let Ok(conn) = db.conn() {
                     if let Ok(mut rows) = conn
                         .query(
@@ -657,6 +663,8 @@ pub async fn start_terminal_session(
     let app_handle = app.clone();
     let sid = session_id.clone();
     let app_handle_exit = app_handle.clone();
+    let pty_win_label = window.label().to_string();
+    let pty_win_label_exit = pty_win_label.clone();
     let sid_exit = sid.clone();
     let profile_id_exit = profile_id.clone();
     let model_exit = model_name.clone();
@@ -683,7 +691,7 @@ pub async fn start_terminal_session(
                         }
                     }
                     let data = String::from_utf8_lossy(&buf[..n]).to_string();
-                    let _ = app_handle.emit("pty-output", PtyOutputEvent {
+                    crate::emit_to_window(&app_handle, &pty_win_label, "pty-output", PtyOutputEvent {
                         session_id: sid.clone(),
                         data,
                     });
@@ -712,7 +720,7 @@ pub async fn start_terminal_session(
             ).await;
         });
 
-        let _ = app_handle_exit.emit("pty-exit", PtyExitEvent { session_id: sid });
+        crate::emit_to_window(&app_handle_exit, &pty_win_label_exit, "pty-exit", PtyExitEvent { session_id: sid });
     });
 
     let output_dir = workspace_dir.join("output").to_string_lossy().to_string();

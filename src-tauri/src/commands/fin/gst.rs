@@ -50,12 +50,13 @@ pub struct VendorItcSummary {
 
 #[tauri::command]
 pub async fn fin_get_gst_return_summary(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     period: String, // "MM-YYYY" e.g. "07-2026"
     return_type: Option<String>,
 ) -> Result<GstReturnSummary, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let rtype = return_type.unwrap_or_else(|| "GSTR-3B".into());
@@ -217,12 +218,13 @@ pub async fn fin_get_gst_return_summary(
 
 #[tauri::command]
 pub async fn fin_get_vendor_itc_summary(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     from_ts: Option<i64>,
     to_ts: Option<i64>,
 ) -> Result<Vec<VendorItcSummary>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let from = from_ts.unwrap_or(0);
@@ -335,11 +337,12 @@ pub struct MarkReturnFiledArgs {
 
 #[tauri::command]
 pub async fn fin_mark_return_filed(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: MarkReturnFiledArgs,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let filed_at = args.filed_at.unwrap_or(now);

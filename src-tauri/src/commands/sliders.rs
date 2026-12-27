@@ -97,10 +97,11 @@ async fn fetch_slider_items(
 /// List all sliders for the active profile with their items.
 #[tauri::command]
 pub async fn sliders_list(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Slider>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -137,10 +138,11 @@ pub async fn sliders_list(
 #[tauri::command]
 pub async fn sliders_get(
     slider_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Slider, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -175,10 +177,11 @@ pub async fn sliders_get(
 #[tauri::command]
 pub async fn sliders_create(
     data: CreateSliderInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Slider, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let slider_id = new_id("slider");
@@ -221,7 +224,7 @@ pub async fn sliders_create(
             .map_err(|e| e.to_string())?;
     }
 
-    sliders_get(slider_id, state).await
+    sliders_get(slider_id, window.clone(), state).await
 }
 
 /// Update an existing slider & sync its items.
@@ -229,10 +232,11 @@ pub async fn sliders_create(
 pub async fn sliders_update(
     slider_id: String,
     data: UpdateSliderInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Slider, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if let Some(ref title) = data.title {
@@ -284,17 +288,18 @@ pub async fn sliders_update(
         }
     }
 
-    sliders_get(slider_id, state).await
+    sliders_get(slider_id, window.clone(), state).await
 }
 
 /// Delete a slider and all associated items.
 #[tauri::command]
 pub async fn sliders_delete(
     slider_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

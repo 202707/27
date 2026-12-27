@@ -127,10 +127,11 @@ fn row_to_brand(row: crate::db::turso::TursoRow) -> ShopBrand {
 /// List all active brands for the active profile.
 #[tauri::command]
 pub async fn shop_list_brands(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopBrand>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -156,10 +157,11 @@ pub async fn shop_list_brands(
 #[tauri::command]
 pub async fn shop_get_brand(
     brand_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopBrand, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -184,10 +186,11 @@ pub async fn shop_get_brand(
 #[tauri::command]
 pub async fn shop_create_brand(
     data: CreateBrandData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopBrand, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -234,7 +237,7 @@ pub async fn shop_create_brand(
     .await
     .map_err(|e| e.to_string())?;
 
-    shop_get_brand(id, state).await
+    shop_get_brand(id, window.clone(), state).await
 }
 
 /// Update brand.
@@ -242,10 +245,11 @@ pub async fn shop_create_brand(
 pub async fn shop_update_brand(
     brand_id: String,
     data: UpdateBrandData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopBrand, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     macro_rules! update_col {
@@ -290,17 +294,18 @@ pub async fn shop_update_brand(
     if let Some(ref v) = data.custom_css { update_col!("custom_css", v.clone()); }
     if let Some(v) = data.is_active { update_col!("is_active", if v { 1_i64 } else { 0 }); }
 
-    shop_get_brand(brand_id, state).await
+    shop_get_brand(brand_id, window.clone(), state).await
 }
 
 /// Soft-delete brand (sets is_active = 0).
 #[tauri::command]
 pub async fn shop_delete_brand(
     brand_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

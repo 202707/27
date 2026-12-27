@@ -14,7 +14,8 @@ import {
 } from "@builder.io/qwik";
 import { useNavigate, type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   LuSparkles,
   LuFileText,
@@ -853,7 +854,7 @@ export default component$(() => {
 
     (async () => {
       unlisteners.push(
-        await listen<ChatToolCallPayload>("chat-tool-call", (ev) => {
+        await getCurrentWebviewWindow().listen<ChatToolCallPayload>("chat-tool-call", (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeGenSessionId.value) return;
           if (p.tool_name === "artifact_create" && p.status === "completed") {
@@ -867,7 +868,7 @@ export default component$(() => {
       );
 
       unlisteners.push(
-        await listen<ChatDonePayload>("chat-done", async (ev) => {
+        await getCurrentWebviewWindow().listen<ChatDonePayload>("chat-done", async (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeGenSessionId.value) return;
           generating.value = false;
@@ -884,7 +885,7 @@ export default component$(() => {
       );
 
       unlisteners.push(
-        await listen<ChatErrorPayload>("chat-error", (ev) => {
+        await getCurrentWebviewWindow().listen<ChatErrorPayload>("chat-error", (ev) => {
           const p = ev.payload;
           if (!p || p.session_id !== activeGenSessionId.value) return;
           generating.value = false;

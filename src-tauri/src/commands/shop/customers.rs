@@ -277,13 +277,14 @@ pub struct ShopTag {
 #[tauri::command]
 pub async fn shop_create_customer(
     data: CreateCustomerData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Customer, String> {
     if data.name.trim().is_empty() {
         return Err("Name is required".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let contact_id = new_id("ctc");
@@ -493,9 +494,9 @@ async fn fetch_active_customers(
 
 /// List all active customers.
 #[tauri::command]
-pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<Customer>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn shop_list_customers(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<Customer>, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     fetch_active_customers(&conn, &profile_id).await
 }
@@ -504,10 +505,11 @@ pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<
 #[tauri::command]
 pub async fn shop_search_customers(
     query: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Customer>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let pattern = format!("%{}%", query.to_lowercase());
@@ -537,10 +539,11 @@ pub async fn shop_search_customers(
 #[tauri::command]
 pub async fn shop_get_customer_detail(
     customer_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CustomerDetail, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = format!(
@@ -590,13 +593,14 @@ pub async fn shop_get_customer_detail(
 #[tauri::command]
 pub async fn shop_update_customer(
     data: UpdateCustomerData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     if data.name.trim().is_empty() {
         return Err("Name is required".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -655,10 +659,11 @@ pub async fn shop_update_customer(
 #[tauri::command]
 pub async fn shop_update_customer_preferences(
     data: UpdateCustomerPreferencesData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CustomerDetail, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -711,7 +716,7 @@ pub async fn shop_update_customer_preferences(
         ).await;
     }
 
-    shop_get_customer_detail(data.customer_id, state).await
+    shop_get_customer_detail(data.customer_id, window.clone(), state).await
 }
 
 // ── Customer Billing Context (Credit Line + Wallet Balance + Live Prior Dues) ──
@@ -766,10 +771,11 @@ pub struct CustomerBillingContext {
 #[tauri::command]
 pub async fn shop_get_customer_billing_context(
     customer_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CustomerBillingContext, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let raw_input = customer_id.trim().to_string();
@@ -951,10 +957,11 @@ pub async fn shop_get_customer_billing_context(
 #[tauri::command]
 pub async fn shop_list_tags(
     tag_type: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopTag>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let t_type = tag_type.unwrap_or_else(|| "customer".to_string());
@@ -983,13 +990,14 @@ pub async fn shop_create_tag(
     name: String,
     color: Option<String>,
     tag_type: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopTag, String> {
     if name.trim().is_empty() {
         return Err("Tag name is required".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let tag_id = new_id("tag");
@@ -1015,10 +1023,11 @@ pub async fn shop_create_tag(
 #[tauri::command]
 pub async fn shop_adjust_customer_credit(
     data: AdjustCreditData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Customer, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Fetch current wallet balance
@@ -1222,10 +1231,11 @@ pub async fn shop_adjust_customer_credit(
 #[tauri::command]
 pub async fn shop_get_customer_credit_ledger(
     customer_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CreditLedgerEntry>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1261,13 +1271,14 @@ pub async fn shop_get_customer_credit_ledger(
 #[tauri::command]
 pub async fn shop_topup_customer_wallet(
     data: TopupWalletData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Customer, String> {
     if data.amount <= 0.0 {
         return Err("Topup amount must be positive".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Fetch current wallet balance
@@ -1307,20 +1318,21 @@ pub async fn shop_topup_customer_wallet(
     .await
     .map_err(|e| e.to_string())?;
 
-    shop_get_customer_detail(data.customer_id, state).await.map(|d| d.customer)
+    shop_get_customer_detail(data.customer_id, window.clone(), state).await.map(|d| d.customer)
 }
 
 /// Spend / redeem customer wallet balance against a bill.
 #[tauri::command]
 pub async fn shop_redeem_customer_wallet(
     data: RedeemWalletData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Customer, String> {
     if data.amount <= 0.0 {
         return Err("Redemption amount must be positive".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Fetch current wallet balance
@@ -1364,16 +1376,17 @@ pub async fn shop_redeem_customer_wallet(
     .await
     .map_err(|e| e.to_string())?;
 
-    shop_get_customer_detail(data.customer_id, state).await.map(|d| d.customer)
+    shop_get_customer_detail(data.customer_id, window.clone(), state).await.map(|d| d.customer)
 }
 
 #[tauri::command]
 pub async fn shop_adjust_customer_loyalty(
     data: AdjustLoyaltyData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Customer, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Fetch current loyalty points
@@ -1454,13 +1467,14 @@ pub async fn shop_adjust_customer_loyalty(
 #[tauri::command]
 pub async fn shop_redeem_loyalty_points(
     data: RedeemLoyaltyPointsData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Customer, String> {
     if data.points_to_redeem <= 0.0 {
         return Err("Points to redeem must be positive".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Fetch customer points
@@ -1483,7 +1497,7 @@ pub async fn shop_redeem_loyalty_points(
     }
 
     // 2. Fetch loyalty config
-    let config = shop_get_loyalty_config(state.clone()).await?;
+    let config = shop_get_loyalty_config(window.clone(), state.clone()).await?;
     if config.is_enabled == 0 {
         return Err("Loyalty program is currently disabled".into());
     }
@@ -1552,16 +1566,17 @@ pub async fn shop_redeem_loyalty_points(
     .await
     .map_err(|e| e.to_string())?;
 
-    shop_get_customer_detail(data.customer_id, state).await.map(|d| d.customer)
+    shop_get_customer_detail(data.customer_id, window.clone(), state).await.map(|d| d.customer)
 }
 
 #[tauri::command]
 pub async fn shop_get_customer_loyalty_ledger(
     customer_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<LoyaltyLedgerEntry>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1596,10 +1611,11 @@ pub async fn shop_get_customer_loyalty_ledger(
 #[tauri::command]
 pub async fn shop_get_config(
     key: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1621,10 +1637,11 @@ pub async fn shop_get_config(
 pub async fn shop_set_config(
     key: String,
     val: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = format!("cfg-{}-{}", profile_id, key);
@@ -1644,10 +1661,11 @@ pub async fn shop_set_config(
 
 #[tauri::command]
 pub async fn shop_get_loyalty_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<LoyaltyConfig, String> {
-    let profile_id = state.require_profile().await?;
-    let json_str = shop_get_config("loyalty".to_string(), state.clone()).await.unwrap_or_else(|_| "{}".to_string());
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let json_str = shop_get_config("loyalty".to_string(), window.clone(), state.clone()).await.unwrap_or_else(|_| "{}".to_string());
 
     #[derive(Deserialize)]
     struct RawLoyalty {
@@ -1686,10 +1704,11 @@ pub async fn shop_get_loyalty_config(
 #[tauri::command]
 pub async fn shop_update_loyalty_config(
     data: UpdateLoyaltyConfigData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<LoyaltyConfig, String> {
-    let profile_id = state.require_profile().await?;
-    let current = shop_get_loyalty_config(state.clone()).await.unwrap_or(LoyaltyConfig {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let current = shop_get_loyalty_config(window.clone(), state.clone()).await.unwrap_or(LoyaltyConfig {
         profile_id: profile_id.clone(),
         is_enabled: 1,
         points_per_currency: 0.01,
@@ -1717,7 +1736,7 @@ pub async fn shop_update_loyalty_config(
     };
 
     let json_val = serde_json::to_string(&updated).map_err(|e| e.to_string())?;
-    shop_set_config("loyalty".to_string(), json_val, state).await?;
+    shop_set_config("loyalty".to_string(), json_val, window.clone(), state).await?;
 
     Ok(updated)
 }
@@ -1726,10 +1745,11 @@ pub async fn shop_update_loyalty_config(
 #[tauri::command]
 pub async fn shop_get_campaign_audience(
     filter: CampaignAudienceFilter,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Customer>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let channel_opt = filter.channel.as_deref().unwrap_or("all");

@@ -418,9 +418,11 @@ async fn complete_login(
         org_id,
     };
 
-    // Detach any previous active profile or DB connection so state never leaks across logins
-    *state.active_profile_id.write().await = None;
-    *state.user_db.write().await = None;
+    // Detach all active profiles & DB connections so state never leaks across logins
+    state.window_profiles.write().await.clear();
+    state.user_dbs.write().await.clear();
+    state.profile_orgs.write().await.clear();
+    state.org_licenses.write().await.clear();
     state.ready_profiles.write().await.clear();
     crate::license::clear_profile_id();
 
@@ -661,11 +663,13 @@ async fn purge_local_session_and_caches(state: &AppState) {
         }
     }
 
-    // Clear in-memory session cache & disconnect DB
+    // Clear in-memory session cache & disconnect all pooled DBs, orgs, licenses, and window bindings
     crate::commands::onboarding::invalidate_bg_profile_caches().await;
     state.ready_profiles.write().await.clear();
-    *state.user_db.write().await = None;
-    *state.active_profile_id.write().await = None;
+    state.window_profiles.write().await.clear();
+    state.user_dbs.write().await.clear();
+    state.profile_orgs.write().await.clear();
+    state.org_licenses.write().await.clear();
     *state.auth_session.write().await = None;
     *state.organization.write().await = None;
 
@@ -681,13 +685,20 @@ async fn purge_local_session_and_caches(state: &AppState) {
 
 /// Sign out — clear session, purge credential files, and reset RAM state.
 #[tauri::command]
-pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+pub async fn sign_out(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
     // Best-effort rotation of automation signing secret on sign-out (§12 #9)
+    let rotate_pid = state
+        .get_profile_for_window(window.label())
+        .await
+        .or_else(|| None);
     if let (Some(profile_id), Some(org_id)) = (
-        state.active_profile_id.read().await.clone(),
+        rotate_pid,
         state.organization.read().await.as_ref().map(|o| o.id.clone()),
     ) {
-        if let Some(user_db) = state.user_db.read().await.clone() {
+        if let Ok(user_db) = state.require_user_db_for_profile(&profile_id).await {
             if let Ok(uconn) = user_db.conn() {
                 if let (Ok((cf_acc, cf_tok)), Ok(cdb)) = (
                     crate::commands::deploy::load_cloudflare_connection(&uconn, &profile_id).await,

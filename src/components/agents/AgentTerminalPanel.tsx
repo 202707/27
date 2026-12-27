@@ -15,7 +15,8 @@ import {
   useStylesScoped$,
   type PropFunction,
 } from "@builder.io/qwik";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { LuLoader, LuAlertCircle } from "@qwikest/icons/lucide";
 import {
   startTerminalSession,
@@ -162,7 +163,7 @@ export const AgentTerminalPanel = component$<Props>(
           });
 
           // Tauri events
-          unlistenOutput = await listen<{ session_id: string; data: string }>(
+          unlistenOutput = await getCurrentWebviewWindow().listen<{ session_id: string; data: string }>(
             "pty-output",
             (ev) => {
               if (ev.payload.session_id === sessionId) {
@@ -171,7 +172,7 @@ export const AgentTerminalPanel = component$<Props>(
             }
           );
 
-          unlistenExit = await listen<{ session_id: string }>(
+          unlistenExit = await getCurrentWebviewWindow().listen<{ session_id: string }>(
             "pty-exit",
             (ev) => {
               if (ev.payload.session_id === sessionId) {

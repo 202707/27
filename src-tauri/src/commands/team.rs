@@ -18,12 +18,13 @@ pub struct InvitePayload {
 
 #[tauri::command]
 pub async fn invite_member(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     email: String,
     role: String,
     _app_access: String, // JSON array string
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     // Check if current user is owner or admin
     let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
@@ -60,7 +61,7 @@ pub async fn invite_member(
         };
 
         if max_members > 0 {
-            let user_db = state.require_user_db().await?;
+            let user_db = state.require_user_db_for_window(window.label()).await?;
             let uconn = user_db.conn().map_err(|e| e.to_string())?;
 
             let mut members_count = 0;
@@ -280,9 +281,10 @@ pub struct TeamMemberRow {
 
 #[tauri::command]
 pub async fn get_team_members(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<TeamMemberRow>, String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     let central = state.cdb().await?;
     let conn = central.conn().map_err(|e| e.to_string())?;
@@ -313,12 +315,13 @@ pub async fn get_team_members(
 
 #[tauri::command]
 pub async fn update_team_member(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     member_id: String,
     role: String,
     app_access: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
     if rbac.role != "owner" && rbac.role != "admin" {
@@ -336,7 +339,7 @@ pub async fn update_team_member(
     ).await.map_err(|e| e.to_string())?;
 
     // Also update local UserDB
-    if let Ok(db) = state.require_user_db().await {
+    if let Ok(db) = state.require_user_db_for_window(window.label()).await {
         if let Ok(uconn) = db.conn() {
             // First get the user_id for this member_id
             if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1", crate::turso_params![member_id]).await {
@@ -357,10 +360,11 @@ pub async fn update_team_member(
 
 #[tauri::command]
 pub async fn remove_team_member(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     member_id: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
     if rbac.role != "owner" && rbac.role != "admin" {
@@ -387,7 +391,7 @@ pub async fn remove_team_member(
 
     // Also remove from local UserDB
     if let Some(uid) = target_user_id {
-        if let Ok(db) = state.require_user_db().await {
+        if let Ok(db) = state.require_user_db_for_window(window.label()).await {
             if let Ok(uconn) = db.conn() {
                 let _ = uconn.execute(
                     "DELETE FROM team_access WHERE user_id = ?1",
@@ -413,9 +417,10 @@ pub struct TeamInviteRow {
 
 #[tauri::command]
 pub async fn get_pending_invites(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<TeamInviteRow>, String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     // Check if current user is owner or admin
     let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
@@ -449,10 +454,11 @@ pub async fn get_pending_invites(
 
 #[tauri::command]
 pub async fn delete_invite(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     invite_id: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
     // Check if current user is owner or admin
     let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;

@@ -9,7 +9,7 @@ use super::dispatch::{
 use super::{post_from_row, CreatePostData, SocialPostRow};
 use crate::AppState;
 use std::sync::Arc;
-use tauri::{Emitter, State};
+use tauri::State;
 use uuid::Uuid;
 
 /// List posts for the active profile. Optionally filter by status or platform.
@@ -18,11 +18,12 @@ pub async fn list_social_posts(
     status: Option<String>,
     platform: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SocialPostRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
@@ -66,12 +67,13 @@ pub async fn list_social_posts(
 #[tauri::command]
 pub async fn create_social_post(
     data: CreatePostData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     app_handle: tauri::AppHandle,
 ) -> Result<SocialPostRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = data
         .id
@@ -207,7 +209,9 @@ pub async fn create_social_post(
     }
 
     let created = fetch_social_post_row(&conn, &id).await?;
-    let _ = app_handle.emit(
+    crate::emit_to_profile_bg(
+        &app_handle,
+        &profile_id,
         "social-post-updated",
         serde_json::json!({
             "post_id": created.id,
@@ -223,11 +227,12 @@ pub async fn create_social_post(
 pub async fn schedule_post(
     post_id: String,
     scheduled_for: i64,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE social_posts SET status = 'scheduled', scheduled_for = ?1,
@@ -241,12 +246,13 @@ pub async fn schedule_post(
 
 #[tauri::command]
 pub async fn sync_social_posts(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
     app_handle: tauri::AppHandle,
 ) -> Result<i32, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut updated_count = 0;
@@ -494,7 +500,9 @@ pub async fn sync_social_posts(
     }
 
     if updated_count > 0 {
-        let _ = app_handle.emit(
+        crate::emit_to_profile_bg(
+            &app_handle,
+            &profile_id,
             "social-post-updated",
             serde_json::json!({ "updated_count": updated_count }),
         );
@@ -506,11 +514,12 @@ pub async fn sync_social_posts(
 #[tauri::command]
 pub async fn delete_social_post(
     id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let _profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let _profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn

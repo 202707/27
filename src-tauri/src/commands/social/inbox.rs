@@ -3,14 +3,15 @@
 
 use super::{conversation_from_row, message_from_row, SocialConversationRow, SocialMessageRow};
 use serde_json::Value;
-use tauri::Emitter;
+// (scoped emits use crate::emit_to_profile_bg)
 
 #[tauri::command]
 pub async fn zernio_list_inbox_conversations(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<Vec<SocialConversationRow>, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Find all Zernio connections
@@ -286,9 +287,10 @@ pub async fn zernio_list_inbox_conversations(
 pub async fn zernio_get_inbox_messages(
     profile_id: String,
     conversation_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<Vec<SocialMessageRow>, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -330,10 +332,11 @@ pub async fn zernio_sync_inbox_messages(
     conversation_id: String,
     api_key: String,
     account_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
     app_handle: tauri::AppHandle,
 ) -> Result<Vec<SocialMessageRow>, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let mut new_inbound = 0i32;
 
@@ -507,7 +510,7 @@ pub async fn zernio_sync_inbox_messages(
          FROM social_messages
          WHERE profile_id = ?1 AND conversation_id = ?2
          ORDER BY received_at ASC",
-            crate::turso_params![profile_id, conversation_id.clone()],
+            crate::turso_params![profile_id.clone(), conversation_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -520,7 +523,9 @@ pub async fn zernio_sync_inbox_messages(
     }
 
     if new_inbound > 0 {
-        let _ = app_handle.emit(
+        crate::emit_to_profile_bg(
+            &app_handle,
+            &profile_id,
             "social-new-inbox",
             serde_json::json!({
                 "conversation_id": conversation_id,
@@ -539,9 +544,10 @@ pub async fn zernio_send_inbox_message(
     api_key: String,
     account_id: String,
     text: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<Value, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut actual_api_key = api_key;
@@ -606,9 +612,10 @@ pub async fn zernio_send_inbox_message(
 #[tauri::command]
 pub async fn list_inbox_conversations(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<Vec<SocialConversationRow>, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query("SELECT * FROM social_conversations WHERE profile_id = ?1 ORDER BY last_message_at DESC LIMIT 50", crate::turso_params![profile_id.clone()]).await.map_err(|e| e.to_string())?;

@@ -61,11 +61,12 @@ pub struct CreateBankAccountArgs {
 
 #[tauri::command]
 pub async fn fin_create_bank_account(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: CreateBankAccountArgs,
 ) -> Result<BankAccount, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let id = format!("ba-{:x}", now as u32 ^ profile_id.len() as u32);
@@ -115,10 +116,11 @@ pub async fn fin_create_bank_account(
 
 #[tauri::command]
 pub async fn fin_list_bank_accounts(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<BankAccount>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -162,6 +164,7 @@ pub async fn fin_list_bank_accounts(
 
 #[tauri::command]
 pub async fn fin_import_bank_statement_from_path(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     bank_account_id: String,
     file_path: String,
@@ -190,7 +193,7 @@ pub async fn fin_import_bank_statement_from_path(
 
     let csv_text = std::fs::read_to_string(&canonical)
         .map_err(|e| format!("Cannot read file '{}': {}", file_path, e))?;
-    fin_import_bank_statement(state, bank_account_id, csv_text).await
+    fin_import_bank_statement(window.clone(), state, bank_account_id, csv_text).await
 }
 
 // ── fin_import_bank_statement ─────────────────────────────────────────────────
@@ -201,12 +204,13 @@ pub async fn fin_import_bank_statement_from_path(
 
 #[tauri::command]
 pub async fn fin_import_bank_statement(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     bank_account_id: String,
     csv_text: String,
 ) -> Result<u32, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
 
@@ -330,12 +334,13 @@ fn date_to_ts(y: i32, m: u32, d: u32) -> Option<i64> {
 
 #[tauri::command]
 pub async fn fin_list_bank_transactions(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     bank_account_id: String,
     unmatched_only: Option<bool>,
 ) -> Result<Vec<BankTransaction>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let filter = if unmatched_only.unwrap_or(false) {
@@ -381,12 +386,13 @@ pub async fn fin_list_bank_transactions(
 
 #[tauri::command]
 pub async fn fin_match_transaction(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     transaction_id: String,
     journal_entry_id: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -411,11 +417,12 @@ pub async fn fin_match_transaction(
 
 #[tauri::command]
 pub async fn fin_unmatch_transaction(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     transaction_id: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

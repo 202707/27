@@ -385,10 +385,11 @@ pub async fn ensure_default_accounts(
 
 #[tauri::command]
 pub async fn fin_seed_default_accounts(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Account>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     seed_default_accounts_batch(&conn, &profile_id).await?;
@@ -431,9 +432,9 @@ pub async fn fin_seed_default_accounts(
 // ── fin_list_accounts ─────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Account>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn fin_list_accounts(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<Account>, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -485,11 +486,12 @@ pub struct CreateAccountArgs {
 
 #[tauri::command]
 pub async fn fin_create_account(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: CreateAccountArgs,
 ) -> Result<Account, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
 

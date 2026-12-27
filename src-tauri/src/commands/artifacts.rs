@@ -702,11 +702,12 @@ pub async fn list_artifacts(
     domain_filter: Option<String>,
     cms_id_filter: Option<String>,
     include_archived: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ArtifactRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let norm_type = if let Some(tf) = type_filter
@@ -774,11 +775,12 @@ pub async fn list_artifacts(
 #[tauri::command]
 pub async fn get_artifact(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     get_artifact_internal(&conn, &profile_id, &id).await
 }
@@ -786,11 +788,12 @@ pub async fn get_artifact(
 #[tauri::command]
 pub async fn create_artifact(
     data: CreateArtifactInput,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_artifacts_schema(&conn).await?;
 
@@ -874,11 +877,12 @@ pub async fn update_artifact(
     id: String,
     base_rev: i64,
     patch: UpdateArtifactPatch,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<UpdateArtifactResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let current = get_artifact_internal(&conn, &profile_id, &id).await?;
@@ -989,11 +993,12 @@ pub async fn update_artifact(
 pub async fn archive_artifact(
     id: String,
     archived: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let current = get_artifact_internal(&conn, &profile_id, &id).await?;
     let flag: i64 = if archived.unwrap_or(true) { 1 } else { 0 };
@@ -1010,11 +1015,12 @@ pub async fn archive_artifact(
 #[tauri::command]
 pub async fn delete_artifact(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_artifacts_schema(&conn).await?;
 
@@ -1030,11 +1036,12 @@ pub async fn delete_artifact(
 #[tauri::command]
 pub async fn revert_artifact(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let current = get_artifact_internal(&conn, &profile_id, &id).await?;
@@ -1058,11 +1065,12 @@ pub async fn revert_artifact(
 pub async fn publish_artifact(
     id: String,
     slug: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     publish_artifact_internal(&conn, &profile_id, &id, slug.as_deref()).await
 }
@@ -1070,11 +1078,12 @@ pub async fn publish_artifact(
 #[tauri::command]
 pub async fn unpublish_artifact(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let current = get_artifact_internal(&conn, &profile_id, &id).await?;
 
@@ -1091,11 +1100,12 @@ pub async fn unpublish_artifact(
 
 #[tauri::command]
 pub async fn get_artifact_share_info(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ArtifactShareInfo, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let cf_connected = crate::commands::deploy::load_cloudflare_connection(&conn, &profile_id)
@@ -1198,7 +1208,7 @@ pub async fn render_artifact_video_internal(
     {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
-        use tauri::Emitter;
+        // (scoped emits use crate::emit_to_profile_bg)
 
         let current = get_artifact_internal(conn, profile_id, id).await?;
         if current.r#type != "video" {
@@ -1232,7 +1242,9 @@ pub async fn render_artifact_video_internal(
         let out_mp4 = work_dir.join("out.mp4");
 
         if let Some(app) = app_handle {
-            let _ = app.emit(
+            crate::emit_to_profile_bg(
+                app,
+                profile_id,
                 "artifact:render-progress",
                 serde_json::json!({
                     "id": current.id,
@@ -1269,7 +1281,9 @@ pub async fn render_artifact_video_internal(
                     if let Some(app) = app_handle {
                         let parsed = serde_json::from_str::<serde_json::Value>(rest.trim())
                             .unwrap_or_else(|_| serde_json::json!({ "raw": rest.trim() }));
-                        let _ = app.emit(
+                        crate::emit_to_profile_bg(
+                            app,
+                            profile_id,
                             "artifact:render-progress",
                             serde_json::json!({
                                 "id": current.id,
@@ -1355,7 +1369,9 @@ pub async fn render_artifact_video_internal(
         }
 
         if let Some(app) = app_handle {
-            let _ = app.emit(
+            crate::emit_to_profile_bg(
+                app,
+                profile_id,
                 "artifact:render-progress",
                 serde_json::json!({
                     "id": current.id,
@@ -1380,11 +1396,12 @@ pub async fn render_artifact_video_internal(
 pub async fn render_artifact_video(
     id: String,
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<RenderArtifactResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     render_artifact_video_internal(&conn, &profile_id, &id, Some(&app)).await
 }
@@ -1392,6 +1409,7 @@ pub async fn render_artifact_video(
 #[tauri::command]
 pub async fn open_artifact_in_studio(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<StudioPreviewInfo, String> {
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1402,9 +1420,9 @@ pub async fn open_artifact_in_studio(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        state.require_license().await?;
-        let profile_id = state.require_profile().await?;
-        let db = state.require_user_db().await?;
+        state.require_license_for_window(window.label()).await?;
+        let profile_id = state.require_profile_for_window(window.label()).await?;
+        let db = state.require_user_db_for_window(window.label()).await?;
         let conn = db.conn().map_err(|e| e.to_string())?;
         let current = get_artifact_internal(&conn, &profile_id, &id).await?;
 
@@ -1460,6 +1478,7 @@ pub async fn open_artifact_in_studio(
 pub async fn pull_artifact_from_studio(
     id: String,
     base_rev: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<UpdateArtifactResult, String> {
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1470,9 +1489,9 @@ pub async fn pull_artifact_from_studio(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        state.require_license().await?;
-        let profile_id = state.require_profile().await?;
-        let db = state.require_user_db().await?;
+        state.require_license_for_window(window.label()).await?;
+        let profile_id = state.require_profile_for_window(window.label()).await?;
+        let db = state.require_user_db_for_window(window.label()).await?;
         let conn = db.conn().map_err(|e| e.to_string())?;
         let current = get_artifact_internal(&conn, &profile_id, &id).await?;
 

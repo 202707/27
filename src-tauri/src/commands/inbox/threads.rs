@@ -479,11 +479,12 @@ pub async fn inbox_list_threads(
     mailbox_id: Option<String>,
     state_filter: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<InboxThread>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     backfill_orphan_outbound_threads(&conn, &profile_id).await;
@@ -527,11 +528,12 @@ pub async fn inbox_list_threads(
 #[tauri::command]
 pub async fn inbox_get_thread(
     thread_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxThread, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = format!("{} WHERE id = ? AND profile_id = ? LIMIT 1", SELECT_THREAD);
@@ -554,11 +556,12 @@ pub async fn inbox_get_thread(
 pub async fn inbox_update_thread(
     thread_id: String,
     data: UpdateThreadData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<InboxThread, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();

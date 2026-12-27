@@ -89,10 +89,11 @@ pub struct TaxRate {
 
 #[tauri::command]
 pub async fn fin_get_tax_config(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<TaxConfig>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -193,11 +194,12 @@ pub struct SetTaxRegimeArgs {
 
 #[tauri::command]
 pub async fn fin_set_tax_regime(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: SetTaxRegimeArgs,
 ) -> Result<TaxConfig, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let id = format!("tc-{}", &profile_id[..profile_id.len().min(16)]);
@@ -379,9 +381,9 @@ async fn seed_gst_rates_internal(
 // Public command — reseed GST rates (useful if user deleted them)
 
 #[tauri::command]
-pub async fn fin_seed_gst_rates(state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn fin_seed_gst_rates(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     seed_gst_rates_internal(&conn, &profile_id, now).await
@@ -393,11 +395,12 @@ pub async fn fin_seed_gst_rates(state: State<'_, Arc<AppState>>) -> Result<(), S
 
 #[tauri::command]
 pub async fn fin_set_default_tax_rate(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     rate_id: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Clear all defaults first
@@ -427,10 +430,11 @@ pub async fn fin_set_default_tax_rate(
 
 #[tauri::command]
 pub async fn fin_get_default_tax_rate(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<String>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -451,9 +455,9 @@ pub async fn fin_get_default_tax_rate(
 // ── fin_list_tax_rates ────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn fin_list_tax_rates(state: State<'_, Arc<AppState>>) -> Result<Vec<TaxRate>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn fin_list_tax_rates(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<TaxRate>, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -515,11 +519,12 @@ pub struct CreateTaxRateArgs {
 
 #[tauri::command]
 pub async fn fin_create_tax_rate(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: CreateTaxRateArgs,
 ) -> Result<TaxRate, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let id = new_id();
@@ -548,11 +553,12 @@ pub async fn fin_create_tax_rate(
 
 #[tauri::command]
 pub async fn fin_delete_tax_rate(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     rate_id: String,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -569,12 +575,13 @@ pub async fn fin_delete_tax_rate(
 
 #[tauri::command]
 pub async fn fin_assign_tax_rate_to_item(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     item_id: String,
     rate_id: Option<String>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -599,11 +606,12 @@ pub struct ItemTaxRate {
 /// Returns the tax rate currently assigned to a shop item, or null if none.
 #[tauri::command]
 pub async fn fin_get_item_tax_rate(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     item_id: String,
 ) -> Result<Option<ItemTaxRate>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -676,10 +684,11 @@ pub struct DailyTaxPoint {
 
 #[tauri::command]
 pub async fn fin_aggregate_tax_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<TaxAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now();
@@ -1019,10 +1028,11 @@ pub async fn fin_aggregate_tax_analytics(
 
 #[tauri::command]
 pub async fn fin_get_tax_analytics(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<TaxAnalytics, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -1068,7 +1078,7 @@ pub async fn fin_get_tax_analytics(
         })
     } else {
         // Not aggregated yet — run aggregate on demand
-        fin_aggregate_tax_analytics(state).await
+        fin_aggregate_tax_analytics(window.clone(), state).await
     }
 }
 

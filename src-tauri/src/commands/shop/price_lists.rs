@@ -68,13 +68,14 @@ pub struct UpdatePriceListData {
 #[tauri::command]
 pub async fn shop_create_price_list(
     data: CreatePriceListData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<PriceList, String> {
     if data.name.trim().is_empty() {
         return Err("Price list name is required".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = new_id("pl");
@@ -112,10 +113,11 @@ pub async fn shop_create_price_list(
 /// List all active price lists for the current profile.
 #[tauri::command]
 pub async fn shop_list_price_lists(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<PriceList>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -149,10 +151,11 @@ pub async fn shop_list_price_lists(
 pub async fn shop_update_price_list(
     id: String,
     data: UpdatePriceListData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Build SET clause dynamically
@@ -202,10 +205,11 @@ pub async fn shop_update_price_list(
 pub async fn shop_assign_customer_price_list(
     customer_id: String,
     price_list_id: Option<String>, // None = clear the assignment
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let clean_pl = price_list_id.filter(|s| !s.trim().is_empty() && s != "none");
@@ -235,10 +239,11 @@ pub async fn shop_resolve_item_price(
     item_id: String,
     customer_id: String,
     base_price: f64,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<f64, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Step 1: get customer's price_list_id from shop_customers (with crm_contacts fallback)

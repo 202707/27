@@ -4,9 +4,10 @@
 #[tauri::command]
 pub async fn get_social_analytics_view(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<serde_json::Value, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let mut rows = conn
         .query(
@@ -46,9 +47,10 @@ pub async fn get_social_analytics_view(
 #[tauri::command]
 pub async fn get_social_post_analytics(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<serde_json::Value, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     // Join posts with post_analytics
     let query = "
@@ -96,9 +98,10 @@ pub async fn get_social_post_analytics(
 #[tauri::command]
 pub async fn get_single_post_analytics(
     post_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<serde_json::Value, String> {
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     // Join posts with post_analytics
     let query = "
@@ -143,10 +146,11 @@ pub async fn get_single_post_analytics(
 #[tauri::command]
 pub async fn sync_social_analytics(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<(), String> {
     log::debug!("SOCIAL ANALYTICS SYNC: Profile {}", profile_id);
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     sync_social_analytics_internal(&conn, &profile_id).await
 }
@@ -345,10 +349,11 @@ pub(crate) async fn sync_social_analytics_internal(
 #[tauri::command]
 pub async fn sync_social_posts_analytics(
     profile_id: String,
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<(), String> {
     log::debug!("ZERNIO POST ANALYTICS SYNC: Profile {}", profile_id);
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE social_post_analytics SET analytics_synced_at = unixepoch() WHERE profile_id = ?1",

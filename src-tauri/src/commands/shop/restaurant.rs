@@ -172,10 +172,11 @@ fn now_micros() -> u128 {
 
 #[tauri::command]
 pub async fn shop_list_restaurant_tables(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopTable>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -215,10 +216,11 @@ pub async fn shop_list_restaurant_tables(
 #[tauri::command]
 pub async fn shop_create_restaurant_table(
     data: CreateTableData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopTable, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = format!("tbl-{}", now_micros());
@@ -271,10 +273,11 @@ pub async fn shop_create_restaurant_table(
 pub async fn shop_update_table_status(
     table_id: String,
     status: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -291,10 +294,11 @@ pub async fn shop_update_table_status(
 #[tauri::command]
 pub async fn shop_delete_restaurant_table(
     table_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -314,10 +318,11 @@ pub async fn shop_check_table_availability(
     location_id: String,
     slot_start: i64,
     slot_end: i64,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<bool, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -349,10 +354,11 @@ pub async fn shop_check_table_availability(
 
 #[tauri::command]
 pub async fn shop_list_restaurant_reservations(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopReservation>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -396,10 +402,11 @@ pub async fn shop_list_restaurant_reservations(
 #[tauri::command]
 pub async fn shop_create_table_reservation(
     data: CreateReservationData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopReservation, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if let Some(loc_id) = &data.location_id {
@@ -407,7 +414,7 @@ pub async fn shop_create_table_reservation(
             loc_id.clone(),
             data.slot_start,
             data.slot_end,
-            state.clone(),
+            window.clone(), state.clone(),
         )
         .await?;
         if !is_avail {
@@ -478,10 +485,11 @@ pub async fn shop_create_table_reservation(
 pub async fn shop_update_reservation_status(
     reservation_id: String,
     status: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -499,10 +507,11 @@ pub async fn shop_update_reservation_status(
 #[tauri::command]
 pub async fn shop_send_kot(
     data: SendKOTData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopKOT, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let ts = now_ts();
@@ -605,10 +614,11 @@ pub async fn shop_send_kot(
 
 #[tauri::command]
 pub async fn shop_list_kots(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopKOT>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -682,10 +692,11 @@ pub async fn shop_list_kots(
 pub async fn shop_update_kot_status(
     kot_id: String,
     status: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -705,10 +716,11 @@ pub async fn shop_update_kot_line(
     item_id: Option<String>,
     qty: f64,
     notes: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let _profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let _profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if qty <= 0.0 {
@@ -759,10 +771,11 @@ pub async fn shop_delete_kot_line(
     line_id: String,
     kot_id: Option<String>,
     item_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let _profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let _profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if let (Some(k), Some(i)) = (&kot_id, &item_id) {
@@ -784,10 +797,11 @@ pub async fn shop_delete_kot_line(
 
 #[tauri::command]
 pub async fn shop_list_recipes(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopRecipe>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -856,10 +870,11 @@ pub async fn shop_list_recipes(
 #[tauri::command]
 pub async fn shop_save_recipe(
     data: SaveRecipeData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopRecipe, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let bom_id = format!("bom-{}", now_micros());
@@ -936,10 +951,11 @@ pub async fn shop_save_recipe(
 #[tauri::command]
 pub async fn shop_delete_recipe(
     recipe_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -989,10 +1005,11 @@ pub struct CreateStaffData {
 
 #[tauri::command]
 pub async fn shop_list_staff(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopStaff>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -1037,10 +1054,11 @@ pub async fn shop_list_staff(
 #[tauri::command]
 pub async fn shop_create_staff(
     data: CreateStaffData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopStaff, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = format!("staff-{}", uuid::Uuid::new_v4());
@@ -1103,10 +1121,11 @@ pub async fn shop_create_staff(
 pub async fn shop_update_staff(
     staff_id: String,
     data: CreateStaffData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = chrono::Utc::now().timestamp();
@@ -1152,10 +1171,11 @@ pub async fn shop_update_staff(
 #[tauri::command]
 pub async fn shop_delete_staff(
     staff_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1172,10 +1192,11 @@ pub async fn shop_delete_staff(
 pub async fn shop_update_table_waiter(
     table_id: String,
     waiter_name: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let tid = table_id.trim();
@@ -1235,10 +1256,11 @@ pub struct AggregatorOrderResult {
 #[tauri::command]
 pub async fn shop_ingest_aggregator_order(
     data: AggregatorOrderPayload,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AggregatorOrderResult, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let channel = data.aggregator.to_lowercase();
@@ -1739,10 +1761,11 @@ pub async fn shop_ingest_aggregator_order(
 pub async fn shop_cancel_aggregator_order(
     order_id: String,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let oid = order_id.trim();

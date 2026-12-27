@@ -577,11 +577,12 @@ async fn get_active_cloudflare_creds(
 /// List all domains in UserDB for the active profile, with computed days_left and state.
 #[tauri::command]
 pub async fn domains_list(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<DomainItem>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -632,11 +633,12 @@ async fn resolve_domain_ip(domain: &str) -> Option<String> {
 pub async fn domains_add(
     domain: String,
     user_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DomainItem, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let actor = resolve_actor_id(&conn, &profile_id, state.inner(), user_id).await;
@@ -758,11 +760,12 @@ pub async fn domains_add(
 #[tauri::command]
 pub async fn domains_refresh(
     id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<usize, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = if id.is_some() {
@@ -1013,11 +1016,12 @@ async fn fetch_cf_zones_list(
 /// Auto-renew is authoritative when fetched from Cloudflare Registrar API. User notes and custom URLs are preserved.
 #[tauri::command]
 pub async fn domains_sync_cloudflare(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DomainSyncResult, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let actor = resolve_actor_id(&conn, &profile_id, state.inner(), None).await;
 
@@ -1448,7 +1452,7 @@ pub async fn domains_sync_cloudflare(
         let state_clone = state.inner().clone();
         let prof_clone = profile_id.clone();
         tokio::spawn(async move {
-            if let Ok(db) = state_clone.require_user_db().await {
+            if let Ok(db) = state_clone.require_user_db_for_profile(&prof_clone).await {
                 if let Ok(conn) = db.conn() {
                     for dom in synced_domains.into_iter().take(20) {
                         if let Ok(rdap) = fetch_rdap_data(&dom).await {
@@ -1531,11 +1535,12 @@ pub async fn domains_update(
     renew_price: Option<i64>,
     transfer_price: Option<i64>,
     updated_by: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DomainItem, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let actor = resolve_actor_id(&conn, &profile_id, state.inner(), updated_by).await;
@@ -1622,11 +1627,12 @@ pub async fn domains_update(
 #[tauri::command]
 pub async fn domains_delete(
     id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -1712,11 +1718,12 @@ pub async fn domains_rdap_lookup(
 #[tauri::command]
 pub async fn domains_check_availability(
     names: Vec<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<DomainAvailability>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut clean_names = Vec::new();

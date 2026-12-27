@@ -107,13 +107,14 @@ pub struct LinkVendorItemData {
 #[tauri::command]
 pub async fn shop_create_vendor(
     data: CreateVendorData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vendor, String> {
     if data.name.trim().is_empty() {
         return Err("Name is required".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let contact_id = new_id("ctc");
@@ -185,9 +186,9 @@ pub async fn shop_create_vendor(
 
 /// List all active vendors.
 #[tauri::command]
-pub async fn shop_list_vendors(state: State<'_, Arc<AppState>>) -> Result<Vec<Vendor>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn shop_list_vendors(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<Vendor>, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -229,10 +230,11 @@ pub async fn shop_list_vendors(state: State<'_, Arc<AppState>>) -> Result<Vec<Ve
 #[tauri::command]
 pub async fn shop_get_vendor_detail(
     vendor_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<VendorDetail, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -324,13 +326,14 @@ pub async fn shop_get_vendor_detail(
 #[tauri::command]
 pub async fn shop_update_vendor(
     data: UpdateVendorData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     if data.name.trim().is_empty() {
         return Err("Name is required".into());
     }
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -360,10 +363,11 @@ pub async fn shop_update_vendor(
 #[tauri::command]
 pub async fn shop_link_vendor_item(
     data: LinkVendorItemData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let is_preferred = data.is_preferred.unwrap_or(false) as i64;
@@ -395,10 +399,11 @@ pub async fn shop_link_vendor_item(
 #[tauri::command]
 pub async fn shop_list_vendors_for_item(
     item_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<VendorItem>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn

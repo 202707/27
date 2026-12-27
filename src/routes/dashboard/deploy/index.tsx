@@ -8,7 +8,8 @@ import { component$, useStylesScoped$, useSignal, useVisibleTask$, $, useStore }
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useAppContext } from "../../../lib/app-context";
 import { checkForUpdates } from "~/lib/ipc";
 import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe, LuTrash, LuExternalLink, LuInfo, LuCopy } from "@qwikest/icons/lucide";
@@ -358,10 +359,19 @@ export default component$(() => {
   const saasVerification = useSignal<{ cname_target: string, txt_name: string, txt_value: string } | null>(null);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     track(() => appState.activeProfileId.value);
     
     if (!appState.activeProfileId) return;
+
+    let unlistenProgress: UnlistenFn | undefined;
+    let unlistenDone: UnlistenFn | undefined;
+    let disposed = false;
+    cleanup(() => {
+      disposed = true;
+      unlistenProgress?.();
+      unlistenDone?.();
+    });
 
     try {
       try {
@@ -426,14 +436,17 @@ export default component$(() => {
       const orgDeps: any[] = await invoke("get_org_deployments");
       orgDeployments.value = orgDeps.filter(d => !d.deployment_id && d.cf_worker_name);
 
-      await listen("deploy:progress", (event: any) => {
+      const currentWin = getCurrentWebviewWindow();
+      const up = await currentWin.listen("deploy:progress", (event: any) => {
         const { step, pct, message } = event.payload;
         deployProgress.step = step;
         deployProgress.pct = pct;
         deployProgress.message = message;
       });
+      if (disposed) up();
+      else unlistenProgress = up;
 
-      await listen("deploy:done", (event: any) => {
+      const ud = await currentWin.listen("deploy:done", (event: any) => {
         isDeploying.value = false;
         if (event.payload.url) {
           deployment.value = {
@@ -448,6 +461,8 @@ export default component$(() => {
           latestGithubVersion.value = event.payload.version;
         }
       });
+      if (disposed) ud();
+      else unlistenDone = ud;
 
     } catch (e) {
       console.error(e);

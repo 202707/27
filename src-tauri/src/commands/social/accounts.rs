@@ -12,13 +12,14 @@ use uuid::Uuid;
 /// List all connected social accounts for the active profile.
 #[tauri::command]
 pub async fn list_social_accounts(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SocialAccountRow>, String> {
-    let profile_id = match state.require_profile().await {
+    let profile_id = match state.require_profile_for_window(window.label()).await {
         Ok(p) => p,
         Err(_) => return Ok(Vec::new()),
     };
-    let db = match state.require_user_db().await {
+    let db = match state.require_user_db_for_window(window.label()).await {
         Ok(d) => d,
         Err(_) => return Ok(Vec::new()),
     };
@@ -146,11 +147,12 @@ pub async fn upsert_social_account(
     _access_token: Option<String>,
     _refresh_token: Option<String>,
     token_expires_at: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SocialAccountRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
@@ -285,11 +287,12 @@ pub async fn upsert_social_account(
 #[tauri::command]
 pub async fn disconnect_social_account(
     account_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE social_accounts SET
@@ -307,11 +310,12 @@ pub async fn disconnect_social_account(
 #[tauri::command]
 pub async fn delete_social_account(
     account_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "DELETE FROM social_account_connections WHERE social_account_id = ?1",

@@ -238,10 +238,11 @@ fn row_to_variant(row: &crate::db::turso::TursoRow) -> ShopItemVariant {
 #[tauri::command]
 pub async fn shop_list_variants(
     item_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopItemVariant>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = format!(
@@ -266,10 +267,11 @@ pub async fn shop_list_variants(
 #[tauri::command]
 pub async fn shop_create_variant(
     data: CreateVariantData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopItemVariant, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = new_variant_id();
@@ -374,10 +376,11 @@ pub async fn shop_create_variant(
 pub async fn shop_update_variant(
     variant_id: String,
     data: UpdateVariantData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopItemVariant, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let price_delta = data.price_delta.unwrap_or(0.0);
@@ -481,10 +484,11 @@ pub async fn shop_update_variant(
 #[tauri::command]
 pub async fn shop_delete_variant(
     variant_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -502,10 +506,11 @@ pub async fn shop_delete_variant(
 pub async fn shop_save_item_variants(
     item_id: String,
     variants: Vec<CreateVariantData>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopItemVariant>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Delete existing variants for this item
@@ -607,16 +612,17 @@ pub async fn shop_save_item_variants(
         }
     }
 
-    shop_list_variants(item_id, state).await
+    shop_list_variants(item_id, window.clone(), state).await
 }
 
 /// List all active variants across all items for the profile.
 #[tauri::command]
 pub async fn shop_list_all_active_variants(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopItemVariant>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = format!(

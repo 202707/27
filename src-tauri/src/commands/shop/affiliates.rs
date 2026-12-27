@@ -61,10 +61,11 @@ fn row_to_affiliate(row: crate::db::turso::TursoRow) -> ShopAffiliate {
 /// List all active affiliate accounts for active profile.
 #[tauri::command]
 pub async fn shop_list_affiliates(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopAffiliate>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -90,10 +91,11 @@ pub async fn shop_list_affiliates(
 #[tauri::command]
 pub async fn shop_create_affiliate(
     data: CreateAffiliateData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopAffiliate, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -148,10 +150,11 @@ pub async fn shop_create_affiliate(
 pub async fn shop_update_affiliate(
     affiliate_id: String,
     data: UpdateAffiliateData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopAffiliate, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     macro_rules! update_col {
@@ -195,10 +198,11 @@ pub async fn shop_update_affiliate(
 #[tauri::command]
 pub async fn shop_delete_affiliate(
     affiliate_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

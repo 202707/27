@@ -2133,8 +2133,8 @@ mod tests {
 
         // Point AppState at Profile 1 and run tick_local_agent_routines_if_due(None, &state)
         let state = Arc::new(crate::AppState::new_empty());
-        *state.active_profile_id.write().await = Some("prof_org1_p1".into());
-        *state.user_db.write().await = Some(db1);
+        state.bind_window_profile("main", "prof_org1_p1".into()).await;
+        state.set_profile_user_db("prof_org1_p1", db1).await;
 
         crate::commands::agents::bots::tick_local_agent_routines_if_due(None, &state).await;
 

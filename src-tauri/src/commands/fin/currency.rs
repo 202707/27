@@ -32,10 +32,11 @@ pub struct SetCurrencyRateArgs {
 
 #[tauri::command]
 pub async fn fin_list_currency_rates(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<CurrencyRateItem>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn
@@ -73,11 +74,12 @@ pub async fn fin_list_currency_rates(
 
 #[tauri::command]
 pub async fn fin_set_currency_rate(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: SetCurrencyRateArgs,
 ) -> Result<CurrencyRateItem, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let now = Utc::now().timestamp();
@@ -116,11 +118,12 @@ struct OpenErApiResponse {
 
 #[tauri::command]
 pub async fn fin_seed_currency_rates(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     base_currency: Option<String>,
 ) -> Result<usize, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let base = base_currency.unwrap_or_else(|| "INR".into()).to_uppercase();

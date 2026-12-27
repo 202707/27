@@ -68,10 +68,11 @@ fn new_id(prefix: &str) -> String {
 #[tauri::command]
 pub async fn shop_get_active_shift(
     staff_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<ShopShift>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let sql = if staff_id.is_some() {
@@ -161,14 +162,15 @@ pub async fn shop_get_active_shift(
 #[tauri::command]
 pub async fn shop_open_shift(
     data: OpenShiftData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopShift, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Check if there is already an open shift for this staff/profile
-    let existing = shop_get_active_shift(data.staff_id.clone(), state.clone()).await?;
+    let existing = shop_get_active_shift(data.staff_id.clone(), window.clone(), state.clone()).await?;
     if let Some(s) = existing {
         return Err(format!("A shift (#{}) is already active. Please close it before opening a new one.", s.id));
     }
@@ -195,7 +197,7 @@ pub async fn shop_open_shift(
     .await
     .map_err(|e| e.to_string())?;
 
-    let opened = shop_get_active_shift(data.staff_id.clone(), state.clone())
+    let opened = shop_get_active_shift(data.staff_id.clone(), window.clone(), state.clone())
         .await?
         .ok_or_else(|| "Failed to retrieve opened shift".to_string())?;
 
@@ -206,10 +208,11 @@ pub async fn shop_open_shift(
 #[tauri::command]
 pub async fn shop_close_shift(
     data: CloseShiftData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopShift, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let active_uid = state.get_current_user_id().await;
     let now = chrono::Utc::now().timestamp();
@@ -350,10 +353,11 @@ pub async fn shop_close_shift(
 pub async fn shop_list_shifts(
     limit: Option<i64>,
     offset: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopShift>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let l = limit.unwrap_or(30).max(1);

@@ -33,7 +33,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -439,11 +439,12 @@ pub fn get_profile_workspace_dir(profile_id: &str) -> Result<PathBuf, String> {
 #[tauri::command]
 pub async fn get_agent_workspace_path(
     profile_id: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<String, String> {
     let pid = match profile_id {
         Some(p) if !p.trim().is_empty() => p,
-        _ => state.require_profile().await?,
+        _ => state.require_profile_for_window(window.label()).await?,
     };
     let dir = get_profile_workspace_dir(&pid)?;
     Ok(dir.to_string_lossy().to_string())
@@ -1141,7 +1142,7 @@ async fn emit_stream_words(
 
     if words.len() <= 1 {
         total_assistant_text.push_str(text);
-        let _ = app.emit(
+        crate::emit_to_session_bg(app, session_id,
             "chat-token",
             TokenEvent {
                 request_id: request_id.to_string(),
@@ -1155,7 +1156,7 @@ async fn emit_stream_words(
                 break;
             }
             total_assistant_text.push_str(&w);
-            let _ = app.emit(
+            crate::emit_to_session_bg(app, session_id,
                 "chat-token",
                 TokenEvent {
                     request_id: request_id.to_string(),
@@ -1183,9 +1184,10 @@ pub async fn run_cli_turn(
     app: &AppHandle,
     state: &Arc<AppState>,
     cancel_flag: &Arc<AtomicBool>,
+    window_label: &str,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window_label).await?;
+    let db = state.require_user_db_for_window(window_label).await?;
     run_cli_turn_for_profile(
         session_id,
         message,
@@ -1218,11 +1220,12 @@ pub async fn run_cli_turn_for_profile(
     source_command_id: Option<&str>,
     active_bot: Option<&crate::commands::agents::tasks::AgentRow>,
     app: &AppHandle,
-    _state: &Arc<AppState>,
+    state: &Arc<AppState>,
     cancel_flag: &Arc<AtomicBool>,
     profile_id: String,
     db: crate::db::user::UserDb,
 ) -> Result<(), String> {
+    state.bind_session_profile(session_id, &profile_id).await;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let workspace_dir = get_profile_workspace_dir(&profile_id)?;
@@ -1393,7 +1396,7 @@ pub async fn run_cli_turn_for_profile(
                     log::warn!("[CLI Chat] Claude persistent stdin write failed: {}; reaping", e);
                     drop(lock);
                     kill_claude_process(session_id);
-                    let _ = app.emit(
+                    crate::emit_to_session_bg(app, session_id,
                         "chat-error",
                         ErrorEvent {
                             request_id: request_id.to_string(),
@@ -1423,7 +1426,7 @@ pub async fn run_cli_turn_for_profile(
                 if cancel_flag.load(Ordering::SeqCst) {
                     drop(line_rx);
                     kill_claude_process(session_id);
-                    let _ = app.emit(
+                    crate::emit_to_session_bg(app, session_id,
                         "chat-error",
                         ErrorEvent {
                             request_id: request_id.to_string(),
@@ -1468,7 +1471,7 @@ pub async fn run_cli_turn_for_profile(
                     if err_str == "authentication_failed" || is_403 {
                         drop(line_rx);
                         kill_claude_process(session_id);
-                        let _ = app.emit(
+                        crate::emit_to_session_bg(app, session_id,
                             "chat-error",
                             ErrorEvent {
                                 request_id: request_id.to_string(),
@@ -1561,7 +1564,7 @@ pub async fn run_cli_turn_for_profile(
                                         .await;
                                     }
                                     for (tool_id, tool_name, input_args) in tools_to_emit {
-                                        let _ = app.emit(
+                                        crate::emit_to_session_bg(app, session_id,
                                             "chat-tool-call",
                                             ToolCallEvent {
                                                 request_id: request_id.to_string(),
@@ -1625,7 +1628,7 @@ pub async fn run_cli_turn_for_profile(
                                     for (tool_id, resolved_tool_name, content, is_err) in
                                         tool_results_to_emit
                                     {
-                                        let _ = app.emit(
+                                        crate::emit_to_session_bg(app, session_id,
                                             "chat-tool-call",
                                             ToolCallEvent {
                                                 request_id: request_id.to_string(),
@@ -1754,7 +1757,7 @@ pub async fn run_cli_turn_for_profile(
         for line_res in reader.lines() {
             if cancel_flag.load(Ordering::SeqCst) {
                 let _ = child.kill();
-                let _ = app.emit(
+                crate::emit_to_session_bg(app, session_id,
                     "chat-error",
                     ErrorEvent {
                         request_id: request_id.to_string(),
@@ -1818,7 +1821,7 @@ pub async fn run_cli_turn_for_profile(
                                 let tool_id = item.get("id").and_then(Value::as_str).unwrap_or("tool_1").to_string();
                                 let args = item.get("arguments").or_else(|| item.get("args")).cloned().unwrap_or(json!({}));
 
-                                let _ = app.emit(
+                                crate::emit_to_session_bg(app, session_id,
                                     "chat-tool-call",
                                     ToolCallEvent {
                                         request_id: request_id.to_string(),
@@ -1850,7 +1853,7 @@ pub async fn run_cli_turn_for_profile(
                             .or_else(|| event.get("error").and_then(|e| e.get("message")).and_then(Value::as_str))
                             .unwrap_or("Codex execution failed");
                         log::warn!("[CLI Chat] Codex event error: {}", err_msg);
-                        let _ = app.emit(
+                        crate::emit_to_session_bg(app, session_id,
                             "chat-error",
                             ErrorEvent {
                                 request_id: request_id.to_string(),
@@ -1903,7 +1906,7 @@ pub async fn run_cli_turn_for_profile(
         for line_res in reader.lines() {
             if cancel_flag.load(Ordering::SeqCst) {
                 let _ = child.kill();
-                let _ = app.emit(
+                crate::emit_to_session_bg(app, session_id,
                     "chat-error",
                     ErrorEvent {
                         request_id: request_id.to_string(),
@@ -1968,7 +1971,7 @@ pub async fn run_cli_turn_for_profile(
                                 let is_done = state == "DONE" || state == "SUCCESS" || state == "FINISHED" || has_result;
                                 let result_val = update.get("result").or_else(|| update.get("output")).cloned();
 
-                                let _ = app.emit(
+                                crate::emit_to_session_bg(app, session_id,
                                     "chat-tool-call",
                                     ToolCallEvent {
                                         request_id: request_id.to_string(),
@@ -2002,7 +2005,7 @@ pub async fn run_cli_turn_for_profile(
                             if status == "ERROR" || res.get("error").is_some() {
                                 let err_text = res.get("error").and_then(Value::as_str).unwrap_or("Antigravity execution failed");
                                 log::warn!("[CLI Chat] Antigravity result error: {}", err_text);
-                                let _ = app.emit(
+                                crate::emit_to_session_bg(app, session_id,
                                     "chat-error",
                                     ErrorEvent {
                                         request_id: request_id.to_string(),
@@ -2039,7 +2042,7 @@ pub async fn run_cli_turn_for_profile(
     // Check if total_assistant_text is empty
     if total_assistant_text.trim().is_empty() && all_tool_results.is_empty() {
         let err_msg = "Antigravity/CLI command completed without generating a response. Please verify model availability or run 'agy' in terminal.";
-        let _ = app.emit(
+        crate::emit_to_session_bg(app, session_id,
             "chat-error",
             ErrorEvent {
                 request_id: request_id.to_string(),
@@ -2136,7 +2139,7 @@ pub async fn run_cli_turn_for_profile(
     let sender_slug_ev = active_bot.and_then(|b| b.slug.clone());
 
     // Emit chat-done event
-    let _ = app.emit(
+    crate::emit_to_session_bg(app, session_id,
         "chat-done",
         DoneEvent {
             request_id: request_id.to_string(),

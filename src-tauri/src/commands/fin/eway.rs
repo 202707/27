@@ -38,11 +38,12 @@ pub struct GenerateEwayBillArgs {
 
 #[tauri::command]
 pub async fn fin_generate_eway_bill(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     args: GenerateEwayBillArgs,
 ) -> Result<EWayBill, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
 
@@ -98,11 +99,12 @@ pub async fn fin_generate_eway_bill(
 
 #[tauri::command]
 pub async fn fin_list_eway_bills(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     limit: Option<i64>,
 ) -> Result<Vec<EWayBill>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let lim = limit.unwrap_or(50).clamp(1, 200);

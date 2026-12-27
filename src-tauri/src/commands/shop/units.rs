@@ -103,10 +103,11 @@ pub const PRESET_SHOP_UNITS: &[PresetUnit] = &[
 /// Seed standard preset units of measurement for the active profile.
 #[tauri::command]
 pub async fn shop_seed_units(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopUnit>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     for unit in PRESET_SHOP_UNITS.iter() {
@@ -166,9 +167,9 @@ pub async fn shop_seed_units(
 /// List all active units for the active profile.
 /// Auto-seeds preset standard measurement units if no units exist yet.
 #[tauri::command]
-pub async fn shop_list_units(state: State<'_, Arc<AppState>>) -> Result<Vec<ShopUnit>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn shop_list_units(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<ShopUnit>, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -197,7 +198,7 @@ pub async fn shop_list_units(state: State<'_, Arc<AppState>>) -> Result<Vec<Shop
     }
 
     if units.is_empty() {
-        return shop_seed_units(state).await;
+        return shop_seed_units(window.clone(), state).await;
     }
 
     Ok(units)
@@ -207,10 +208,11 @@ pub async fn shop_list_units(state: State<'_, Arc<AppState>>) -> Result<Vec<Shop
 #[tauri::command]
 pub async fn shop_create_unit(
     data: CreateUnitData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopUnit, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -266,10 +268,11 @@ pub async fn shop_create_unit(
 pub async fn shop_update_unit(
     unit_id: String,
     data: UpdateUnitData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopUnit, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let unit_type = data.unit_type.unwrap_or_else(|| "count".to_string());
@@ -337,10 +340,11 @@ pub async fn shop_update_unit(
 #[tauri::command]
 pub async fn shop_set_default_unit(
     unit_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -364,10 +368,11 @@ pub async fn shop_set_default_unit(
 #[tauri::command]
 pub async fn shop_delete_unit(
     unit_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

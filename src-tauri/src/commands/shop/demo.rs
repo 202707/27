@@ -59,14 +59,15 @@ pub struct DemoBillRecord {
 
 #[tauri::command]
 pub async fn shop_save_demo_bill(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     data: SaveDemoBillPayload,
 ) -> Result<String, String> {
     let profile_id = match data.profile_id {
         Some(p) if !p.trim().is_empty() => p,
-        _ => state.require_profile().await.unwrap_or_else(|_| "default".to_string()),
+        _ => state.require_profile_for_window(window.label()).await.unwrap_or_else(|_| "default".to_string()),
     };
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = data.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -124,6 +125,7 @@ pub async fn shop_save_demo_bill(
 
 #[tauri::command]
 pub async fn shop_list_demo_bills(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     profile_id: Option<String>,
     original_invoice_id: Option<String>,
@@ -131,9 +133,9 @@ pub async fn shop_list_demo_bills(
 ) -> Result<Vec<DemoBillRecord>, String> {
     let pid = match profile_id {
         Some(p) if !p.trim().is_empty() => p,
-        _ => state.require_profile().await.unwrap_or_else(|_| "default".to_string()),
+        _ => state.require_profile_for_window(window.label()).await.unwrap_or_else(|_| "default".to_string()),
     };
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let fetch_limit = limit.unwrap_or(100).min(500) as i64;
 

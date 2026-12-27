@@ -130,10 +130,11 @@ pub const PRESET_SHOP_CATEGORIES: &[PresetCategory] = &[
 /// Seed standard preset categories (Shopify-style taxonomy) for the active profile.
 #[tauri::command]
 pub async fn shop_seed_categories(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopCategory>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     for (idx, cat) in PRESET_SHOP_CATEGORIES.iter().enumerate() {
@@ -193,10 +194,11 @@ pub async fn shop_seed_categories(
 /// Auto-seeds preset standard taxonomy if no categories exist yet.
 #[tauri::command]
 pub async fn shop_list_categories(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopCategory>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -225,7 +227,7 @@ pub async fn shop_list_categories(
     }
 
     if cats.is_empty() {
-        return shop_seed_categories(state).await;
+        return shop_seed_categories(window.clone(), state).await;
     }
 
     Ok(cats)
@@ -235,10 +237,11 @@ pub async fn shop_list_categories(
 #[tauri::command]
 pub async fn shop_create_category(
     data: CreateCategoryData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopCategory, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -295,10 +298,11 @@ pub async fn shop_create_category(
 pub async fn shop_update_category(
     category_id: String,
     data: UpdateCategoryData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopCategory, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let slug = data
@@ -366,10 +370,11 @@ pub async fn shop_update_category(
 #[tauri::command]
 pub async fn shop_set_default_category(
     category_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -393,10 +398,11 @@ pub async fn shop_set_default_category(
 #[tauri::command]
 pub async fn shop_delete_category(
     category_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

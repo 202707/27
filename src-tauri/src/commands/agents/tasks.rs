@@ -367,11 +367,12 @@ pub(crate) async fn ensure_agents_bot_schema(conn: &crate::db::turso::TursoConn)
 #[tauri::command]
 pub async fn list_agents(
     include_archived: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<AgentRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
     let inc_arch = include_archived.unwrap_or(false);
@@ -415,11 +416,12 @@ pub async fn create_agent(
     schedule_tz: Option<String>,
     trigger_config: Option<String>,
     workflow_name: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AgentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
     let id = Uuid::new_v4().to_string();
@@ -488,11 +490,12 @@ pub async fn list_agent_tasks(
     agent_id: Option<String>,
     status: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<AgentTaskRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -521,11 +524,12 @@ pub async fn list_agent_tasks(
 #[tauri::command]
 pub async fn create_agent_task(
     data: CreateTaskData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AgentTaskRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     ensure_agents_bot_schema(&conn).await;
     let id = Uuid::new_v4().to_string();
@@ -603,11 +607,12 @@ pub async fn update_task_result(
     tokens_out: Option<i64>,
     cost: Option<f64>,
     error: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -668,11 +673,12 @@ pub async fn update_task_result(
 pub async fn list_agent_notifications(
     filter: Option<String>,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<AgentNotificationsSummary, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     prune_expired_agent_tasks_if_due(&conn, &profile_id).await;
@@ -844,11 +850,12 @@ pub async fn list_agent_notifications(
 pub async fn mark_agent_notification_read(
     notification_id: Option<String>,
     mark_all: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     if mark_all.unwrap_or(false) {
@@ -877,11 +884,12 @@ pub async fn resolve_agent_approval(
     approval_id: String,
     approve: bool,
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
 
     let inbox_res = {
         let conn = db.conn().map_err(|e| e.to_string())?;
@@ -949,7 +957,7 @@ pub async fn resolve_agent_approval(
                 .unwrap_or(false)
         {
             if let Some(msg_id) = val["result"]["message_id"].as_str() {
-                let sent = crate::commands::inbox::inbox_send(msg_id.to_string(), state).await?;
+                let sent = crate::commands::inbox::inbox_send(msg_id.to_string(), window.clone(), state).await?;
                 return Ok(serde_json::json!({
                     "status": "approved_and_sent",
                     "approval_id": approval_id,
@@ -1423,11 +1431,12 @@ async fn reject_single_non_crm_approval(
 #[tauri::command]
 pub async fn reject_all_agent_approvals(
     reason: Option<String>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let err_msg = reason.unwrap_or_else(|| "Rejected by human (Reject all)".into());
 

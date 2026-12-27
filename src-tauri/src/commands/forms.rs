@@ -225,10 +225,10 @@ fn submission_from_row(row: &crate::db::turso::TursoRow) -> Result<SubmissionRow
 
 /// List all forms for the active profile, joined with submission count.
 #[tauri::command]
-pub async fn list_forms(state: State<'_, Arc<AppState>>) -> Result<Vec<FormRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn list_forms(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<FormRow>, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -260,11 +260,12 @@ pub async fn list_forms(state: State<'_, Arc<AppState>>) -> Result<Vec<FormRow>,
 #[tauri::command]
 pub async fn create_form(
     data: CreateFormData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<FormRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
     let layout = data.layout.unwrap_or_else(|| "classic".into());
@@ -312,11 +313,12 @@ pub async fn create_form(
 pub async fn update_form(
     form_id: String,
     data: UpdateFormData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<FormRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -380,10 +382,10 @@ pub async fn update_form(
 
 /// Delete a form and its questions. Triggers clean up form_analytics + cms_analytics.
 #[tauri::command]
-pub async fn delete_form(form_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn delete_form(form_id: String, window: tauri::WebviewWindow, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Delete questions first (no FK cascade in SQLite)
@@ -411,11 +413,12 @@ pub async fn delete_form(form_id: String, state: State<'_, Arc<AppState>>) -> Re
 pub async fn toggle_form_published(
     form_id: String,
     published: bool,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE forms SET published = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
@@ -431,11 +434,12 @@ pub async fn toggle_form_published(
 #[tauri::command]
 pub async fn list_form_questions(
     form_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<QuestionRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -462,11 +466,12 @@ pub async fn list_form_questions(
 pub async fn update_form_questions(
     form_id: String,
     questions: Vec<QuestionData>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Delete existing questions
@@ -543,11 +548,12 @@ pub async fn update_form_questions(
 pub async fn list_submissions(
     form_id: String,
     limit: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SubmissionRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -574,11 +580,12 @@ pub async fn list_submissions(
 #[tauri::command]
 pub async fn get_form_analytics(
     form_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<FormAnalyticsRow>, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn

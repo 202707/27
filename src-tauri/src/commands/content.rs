@@ -159,10 +159,10 @@ pub struct ContentAnalyticsRow {
 
 /// List CMS Hubs
 #[tauri::command]
-pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+pub async fn list_cms(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let escaped_profile = profile_id.replace('\'', "''");
@@ -305,11 +305,12 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
 pub async fn update_cms(
     cms_id: String,
     data: UpdateCmsData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<CmsRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -367,11 +368,12 @@ pub async fn list_content(
     cms_id: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ContentRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let base_sql = "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, media_id, slug, title,
@@ -409,11 +411,12 @@ pub async fn list_content(
 #[tauri::command]
 pub async fn get_content(
     content_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ContentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -440,12 +443,13 @@ pub async fn get_content(
 #[tauri::command]
 pub async fn create_content(
     data: CreateContentData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ContentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
@@ -508,7 +512,7 @@ pub async fn create_content(
     .await
     .map_err(|e| e.to_string())?;
 
-    get_content(id, state).await
+    get_content(id, window.clone(), state).await
 }
 
 /// Update a content entry — only supplied (Some) fields change.
@@ -516,11 +520,12 @@ pub async fn create_content(
 pub async fn update_content(
     content_id: String,
     data: UpdateContentData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ContentRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let modifier_user_id = match data.updated_by {
@@ -576,18 +581,19 @@ pub async fn update_content(
     .await
     .map_err(|e| e.to_string())?;
 
-    get_content(content_id, state).await
+    get_content(content_id, window.clone(), state).await
 }
 
 /// Delete a content entry.
 #[tauri::command]
 pub async fn delete_content(
     content_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
@@ -604,11 +610,12 @@ pub async fn delete_content(
 #[tauri::command]
 pub async fn get_content_analytics(
     content_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<ContentAnalyticsRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
@@ -729,11 +736,12 @@ pub struct ReorderContentUpdate {
 #[tauri::command]
 pub async fn reorder_content(
     updates: Vec<ReorderContentUpdate>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     for item in updates {
@@ -752,11 +760,12 @@ pub async fn reorder_content(
 #[tauri::command]
 pub async fn publish_content(
     content_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE content SET published = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
@@ -772,11 +781,12 @@ pub async fn publish_content(
 #[tauri::command]
 pub async fn unpublish_content(
     content_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE content SET published = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
@@ -792,11 +802,12 @@ pub async fn unpublish_content(
 #[tauri::command]
 pub async fn archive_content(
     content_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE content SET hidden = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
@@ -918,12 +929,13 @@ pub(crate) async fn ensure_unique_collection_slug(
 #[tauri::command]
 pub async fn create_collection(
     data: CreateCollectionData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = format!(
@@ -994,12 +1006,13 @@ pub async fn create_collection(
 pub async fn update_collection(
     collection_id: String,
     data: UpdateCollectionData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let raw_slug = data
@@ -1042,12 +1055,13 @@ pub async fn update_collection(
 
 #[tauri::command]
 pub async fn list_collections(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default, COALESCE(order_index, sort_order, 0) AS order_index FROM collections WHERE profile_id = ?1 ORDER BY COALESCE(order_index, sort_order, 0) ASC, created_at DESC").await.map_err(|e| e.to_string())?;
@@ -1092,12 +1106,13 @@ pub struct ReorderCollectionUpdate {
 #[tauri::command]
 pub async fn reorder_collections(
     updates: Vec<ReorderCollectionUpdate>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
 
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     for item in updates {
@@ -1113,10 +1128,10 @@ pub async fn reorder_collections(
 }
 
 #[tauri::command]
-pub async fn list_categories(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
-    state.require_license().await?;
+pub async fn list_categories(window: tauri::WebviewWindow,state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
+    state.require_license_for_window(window.label()).await?;
 
-    let db = state.require_user_db().await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let stmt = conn

@@ -6,7 +6,8 @@
 //   Open in HyperFrames Studio, Pull Studio Changes.
 
 import { component$, useSignal, useVisibleTask$, $, type PropFunction } from "@builder.io/qwik";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   LuX,
   LuDownload,
@@ -46,7 +47,7 @@ export const ArtifactExportModal = component$<ArtifactExportModalProps>((props) 
     if (props.artifact.type === "video") {
       setup.value = await checkHyperframesSetup();
     }
-    const unlisten: UnlistenFn = await listen<any>("artifact:render-progress", (ev) => {
+    const unlisten: UnlistenFn = await getCurrentWebviewWindow().listen<any>("artifact:render-progress", (ev) => {
       const p = ev.payload;
       if (!p || p.id !== props.artifact.id) return;
       if (p.status === "completed") {

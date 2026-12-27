@@ -332,10 +332,11 @@ const SELECT_COLS: &str = "i.id, i.profile_id, i.user_id, i.updated_by, i.link_i
 pub async fn shop_list_items(
     item_type: Option<String>,
     include_archived: Option<bool>,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopItem>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let allow_archived = include_archived.unwrap_or(false);
@@ -410,10 +411,11 @@ pub async fn shop_list_items(
 #[tauri::command]
 pub async fn shop_get_item(
     item_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopItem, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -440,10 +442,11 @@ pub async fn shop_get_item(
 #[tauri::command]
 pub async fn shop_create_item(
     data: CreateItemData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopItem, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let id = new_id();
@@ -586,7 +589,7 @@ pub async fn shop_create_item(
         .ok();
     }
 
-    shop_get_item(id, state).await
+    shop_get_item(id, window.clone(), state).await
 }
 
 /// Update an existing shop item (only provided fields are changed).
@@ -594,10 +597,11 @@ pub async fn shop_create_item(
 pub async fn shop_update_item(
     item_id: String,
     data: UpdateItemData,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ShopItem, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let active_user_id = match data.updated_by {
@@ -881,7 +885,7 @@ pub async fn shop_update_item(
         .await
         .map_err(|e| e.to_string())?;
 
-    shop_get_item(item_id, state).await
+    shop_get_item(item_id, window.clone(), state).await
 }
 
 // ── Batch Item Commands ────────────────────────────────────────────────────────
@@ -910,10 +914,11 @@ pub struct ItemBatch {
 #[tauri::command]
 pub async fn shop_list_item_batches(
     item_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ItemBatch>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -956,10 +961,11 @@ pub async fn shop_list_item_batches(
 /// List all active batches with qty_remaining > 0 across all items for fast in-memory POS billing.
 #[tauri::command]
 pub async fn shop_list_all_active_batches(
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ItemBatch>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn
@@ -1003,10 +1009,11 @@ pub async fn shop_list_all_active_batches(
 #[tauri::command]
 pub async fn shop_delete_item(
     item_id: String,
+    window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(

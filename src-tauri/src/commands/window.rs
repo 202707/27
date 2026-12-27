@@ -125,6 +125,11 @@ pub async fn open_profile_window(
 
         let win = builder.build().map_err(|e| e.to_string())?;
 
+        // Bind the new window label strictly to its target profile before showing it
+        if let Some(state) = tauri::Manager::try_state::<std::sync::Arc<crate::AppState>>(&app) {
+            state.bind_window_profile(&label, profile_id.clone()).await;
+        }
+
         win.show().map_err(|e| e.to_string())?;
         win.set_focus().map_err(|e| e.to_string())?;
     }
