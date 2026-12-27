@@ -244,6 +244,223 @@ pub fn scaffold_profile_workspace(
     scaffold_workspace_mirrors_and_configs(workspace, profile_id, system_prompt)
 }
 
+const STRIPPED_TURSO_SECRET_KEYS: &[&str] = &[
+    "TURSO_AUTH_TOKEN",
+    "TURSO_TOKEN",
+    "BK_TURSO_TOKEN",
+    "TURSO_READ_ONLY_TOKEN",
+    "TURSO_RO_TOKEN",
+    "TURSO_DATABASE_URL",
+    "TURSO_URL",
+    "BK_TURSO_URL",
+];
+
+fn redact_turso_secrets_in_env(raw: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let has_export = trimmed.starts_with("export ");
+        let body = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+        if let Some((k, _)) = body.split_once('=') {
+            let key = k.trim();
+            if STRIPPED_TURSO_SECRET_KEYS.contains(&key) {
+                if has_export {
+                    out.push(format!("export {}=<redacted>", key));
+                } else {
+                    out.push(format!("{}=<redacted>", key));
+                }
+                continue;
+            }
+        }
+        out.push(line.to_string());
+    }
+    if raw.ends_with('\n') || !out.is_empty() {
+        format!("{}\n", out.join("\n"))
+    } else {
+        String::new()
+    }
+}
+
+fn validate_workspace_profile_id(profile_id: &str) -> Result<String, String> {
+    let trimmed = profile_id.trim();
+    if trimmed.is_empty() {
+        return Err("profile_id must be non-empty".to_string());
+    }
+    if (trimmed.contains("${") && trimmed.contains('}'))
+        || (trimmed.contains("{{") && trimmed.contains("}}"))
+    {
+        return Err(format!(
+            "profile_id '{}' contains an unexpanded placeholder",
+            trimmed
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Updates only the `"businesskit"` entry inside an MCP JSON config file,
+/// preserving all other configured servers and top-level keys.
+fn upsert_businesskit_mcp_entry(
+    path: &Path,
+    servers_key: &str,
+    entry: serde_json::Value,
+) -> Result<(), String> {
+    let mut root: serde_json::Map<String, serde_json::Value> = if path.exists() {
+        let raw = fs::read_to_string(path)
+            .map_err(|e| format!("Failed to read MCP config {}: {}", path.display(), e))?;
+        if raw.trim().is_empty() {
+            serde_json::Map::new()
+        } else {
+            let parsed: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
+                format!(
+                    "Refusing to overwrite invalid JSON in MCP config {}: {}",
+                    path.display(),
+                    e
+                )
+            })?;
+            parsed
+                .as_object()
+                .cloned()
+                .ok_or_else(|| {
+                    format!(
+                        "Refusing to overwrite non-object MCP config {}",
+                        path.display()
+                    )
+                })?
+        }
+    } else {
+        serde_json::Map::new()
+    };
+
+    let servers_val = root
+        .entry(servers_key.to_string())
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    let servers_map = servers_val.as_object_mut().ok_or_else(|| {
+        format!(
+            "Refusing to overwrite non-object '{}' field in {}",
+            servers_key,
+            path.display()
+        )
+    })?;
+    servers_map.insert("businesskit".to_string(), entry);
+
+    let out = serde_json::to_string_pretty(&serde_json::Value::Object(root))
+        .map_err(|e| format!("Failed to serialize mcp config: {}", e))?;
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    fs::write(path, out)
+        .map_err(|e| format!("Failed to write MCP config {}: {}", path.display(), e))?;
+    Ok(())
+}
+
+/// Ensures `workspace/.env` contains `PROFILE_ID=<id>` and no Turso URL/tokens
+/// (backing up any existing `.env` to `.env.bak` before modifying it, and keeping
+/// generic user env vars like `DATABASE_URL` and `AUTH_TOKEN` untouched), and
+/// updates only the `"businesskit"` entry in workspace MCP configs to invoke the
+/// desktop binary with `--mcp --profile <id>`.
+/// Safe and idempotent for both new and existing workspaces.
+pub fn ensure_workspace_env_and_mcp(workspace: &Path, profile_id: &str) -> Result<(), String> {
+    let clean_profile_id = validate_workspace_profile_id(profile_id)?;
+    fs::create_dir_all(workspace)
+        .map_err(|e| format!("Failed to create workspace directory: {}", e))?;
+
+    // 1. Update `.env`: keep unrelated vars (including DATABASE_URL / AUTH_TOKEN),
+    //    strip only Turso/BusinessKit keys, back up to `.env.bak` if changing, set PROFILE_ID.
+    let env_path = workspace.join(".env");
+    let existing_raw = if env_path.exists() {
+        Some(
+            fs::read_to_string(&env_path)
+                .map_err(|e| format!("Failed to read workspace .env: {}", e))?,
+        )
+    } else {
+        None
+    };
+
+    let mut kept_lines: Vec<String> = Vec::new();
+    if let Some(ref existing) = existing_raw {
+        for line in existing.lines() {
+            let trimmed = line.trim();
+            let body = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+            if let Some((k, _)) = body.split_once('=') {
+                let key = k.trim();
+                if STRIPPED_TURSO_SECRET_KEYS.contains(&key)
+                    || key == "PROFILE_ID"
+                    || key == "BK_PROFILE_ID"
+                {
+                    continue;
+                }
+            }
+            kept_lines.push(line.to_string());
+        }
+    }
+    while kept_lines.last().map(|s| s.trim().is_empty()).unwrap_or(false) {
+        kept_lines.pop();
+    }
+    kept_lines.push(format!("PROFILE_ID={}", clean_profile_id));
+    let env_out = format!("{}\n", kept_lines.join("\n"));
+
+    let backup_path = workspace.join(".env.bak");
+    if existing_raw.as_deref() != Some(env_out.as_str()) {
+        if let Some(ref prev) = existing_raw {
+            // Never copy plaintext Turso credentials into `.env.bak`
+            let redacted = redact_turso_secrets_in_env(prev);
+            fs::write(&backup_path, redacted)
+                .map_err(|e| format!("Failed to write redacted workspace .env.bak: {}", e))?;
+        }
+        fs::write(&env_path, env_out)
+            .map_err(|e| format!("Failed to write workspace .env: {}", e))?;
+    } else if backup_path.exists() {
+        // Scrub any pre-existing unredacted `.env.bak` left by an older build
+        if let Ok(bak_raw) = fs::read_to_string(&backup_path) {
+            let redacted = redact_turso_secrets_in_env(&bak_raw);
+            if redacted != bak_raw {
+                fs::write(&backup_path, redacted)
+                    .map_err(|e| format!("Failed to redact existing workspace .env.bak: {}", e))?;
+            }
+        }
+    }
+
+    // 2. Update only `"businesskit"` in MCP configs (no Turso env tokens, preserve other servers)
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Could not get current executable path: {}", e))?;
+    let current_exe_str = current_exe.to_string_lossy().to_string();
+
+    let mcp_entry = json!({
+        "command": current_exe_str,
+        "args": ["--mcp", "--profile", clean_profile_id]
+    });
+
+    upsert_businesskit_mcp_entry(&workspace.join(".mcp.json"), "mcpServers", mcp_entry.clone())?;
+    upsert_businesskit_mcp_entry(&workspace.join("mcp_config.json"), "mcpServers", mcp_entry.clone())?;
+    upsert_businesskit_mcp_entry(
+        &workspace.join(".agents").join("mcp_config.json"),
+        "mcpServers",
+        mcp_entry.clone(),
+    )?;
+    upsert_businesskit_mcp_entry(
+        &workspace.join(".gemini").join("mcp_config.json"),
+        "mcpServers",
+        mcp_entry.clone(),
+    )?;
+
+    let cursor_dir = workspace.join(".cursor");
+    if cursor_dir.is_dir() {
+        upsert_businesskit_mcp_entry(&cursor_dir.join("mcp.json"), "mcpServers", mcp_entry)?;
+    }
+
+    let vscode_dir = workspace.join(".vscode");
+    if vscode_dir.is_dir() {
+        let vscode_entry = json!({
+            "type": "stdio",
+            "command": current_exe_str,
+            "args": ["--mcp", "--profile", clean_profile_id]
+        });
+        upsert_businesskit_mcp_entry(&vscode_dir.join("mcp.json"), "servers", vscode_entry)?;
+    }
+
+    Ok(())
+}
+
 /// Mirrors commands/skills and generates agent rules, instructions, and MCP configs.
 fn scaffold_workspace_mirrors_and_configs(
     workspace: &Path,
@@ -298,36 +515,8 @@ fn scaffold_workspace_mirrors_and_configs(
     let _ = fs::write(workspace.join("GEMINI.md"), &prompt_content);
     let _ = fs::write(workspace.join("instructions.md"), &prompt_content);
 
-    // 6. Write MCP server configurations
-    let current_exe = std::env::current_exe()
-        .map_err(|e| format!("Could not get current executable path: {}", e))?;
-    let current_exe_str = current_exe.to_string_lossy().to_string();
-
-    let mcp_config = json!({
-        "mcpServers": {
-            "businesskit": {
-                "command": current_exe_str,
-                "args": ["--mcp", "--profile", profile_id]
-            }
-        }
-    });
-    let mcp_json_str = serde_json::to_string_pretty(&mcp_config)
-        .map_err(|e| format!("Failed to serialize mcp config: {}", e))?;
-
-    // Root .mcp.json (Claude Code, Cursor)
-    let _ = fs::write(workspace.join(".mcp.json"), &mcp_json_str);
-
-    // Root mcp_config.json
-    let _ = fs::write(workspace.join("mcp_config.json"), &mcp_json_str);
-
-    // .agents/mcp_config.json & .gemini/mcp_config.json (Antigravity)
-    let agents_dir = workspace.join(".agents");
-    let _ = fs::create_dir_all(&agents_dir);
-    let _ = fs::write(agents_dir.join("mcp_config.json"), &mcp_json_str);
-
-    let gemini_dir = workspace.join(".gemini");
-    let _ = fs::create_dir_all(&gemini_dir);
-    let _ = fs::write(gemini_dir.join("mcp_config.json"), &mcp_json_str);
+    // 6. Write workspace .env (PROFILE_ID only, no Turso tokens) & MCP server configurations
+    ensure_workspace_env_and_mcp(workspace, profile_id)?;
 
     // 7. Ensure output directory exists with marker
     let output_dir = workspace.join("output");
@@ -415,6 +604,9 @@ mod tests {
         assert!(ws.join(".agents").join("skills").join("billing").join("SKILL.md").exists());
         assert!(ws.join("context").join("business.md").exists());
         assert!(ws.join("output").join(".bk-output-marker").exists());
+        let env_after_init = fs::read_to_string(ws.join(".env")).unwrap();
+        assert_eq!(env_after_init.trim(), format!("PROFILE_ID={}", profile_id));
+        assert!(!env_after_init.contains("TURSO_AUTH_TOKEN"));
 
         // 1. User customizes context
         let custom_biz = ws.join("context").join("business.md");
@@ -453,5 +645,116 @@ mod tests {
         // Clean up
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&remote_repo);
+    }
+
+    #[test]
+    fn test_ensure_workspace_env_and_mcp_upgrades_existing_workspace_and_strips_tokens() {
+        let unique_id = uuid::Uuid::new_v4().to_string();
+        let ws = std::env::temp_dir().join(format!("bk_test_upgrade_ws_{}", unique_id));
+        fs::create_dir_all(ws.join(".cursor")).unwrap();
+        fs::create_dir_all(ws.join(".vscode")).unwrap();
+        let original_env = "CUSTOM_FLAG=1\nDATABASE_URL=postgres://my-app/db\nAUTH_TOKEN=my-app-tok\nTURSO_DATABASE_URL=libsql://secret.turso.io\nTURSO_AUTH_TOKEN=secret-write-tok\nBK_PROFILE_ID=stale\n";
+        fs::write(ws.join(".env"), original_env).unwrap();
+        fs::write(
+            ws.join(".mcp.json"),
+            r#"{"mcpServers":{"github":{"command":"npx","args":["-y","@modelcontextprotocol/server-github"]},"businesskit":{"command":"node","args":["bin/businesskit.js"],"env":{"TURSO_AUTH_TOKEN":"secret-write-tok"}}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            ws.join(".vscode/mcp.json"),
+            r#"{"servers":{"playwright":{"type":"stdio","command":"npx","args":["@playwright/mcp"]},"businesskit":{"type":"stdio","command":"node","args":["bin/businesskit.js"]}}}"#,
+        )
+        .unwrap();
+
+        ensure_workspace_env_and_mcp(&ws, "prof_new_client").unwrap();
+
+        // `.env.bak` keeps non-secret lines but redacts all Turso secrets
+        let backup_content = fs::read_to_string(ws.join(".env.bak")).unwrap();
+        assert!(backup_content.contains("CUSTOM_FLAG=1"));
+        assert!(backup_content.contains("DATABASE_URL=postgres://my-app/db"));
+        assert!(backup_content.contains("AUTH_TOKEN=my-app-tok"));
+        assert!(backup_content.contains("TURSO_AUTH_TOKEN=<redacted>"));
+        assert!(backup_content.contains("TURSO_DATABASE_URL=<redacted>"));
+        assert!(!backup_content.contains("secret-write-tok"));
+        assert!(!backup_content.contains("libsql://secret.turso.io"));
+
+        // Walk EVERY file in workspace and assert no token or Turso URL remains anywhere
+        fn assert_no_secret_in_tree(dir: &Path) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let p = entry.unwrap().path();
+                if p.is_dir() {
+                    assert_no_secret_in_tree(&p);
+                } else {
+                    let body = fs::read_to_string(&p).unwrap_or_default();
+                    assert!(
+                        !body.contains("secret-write-tok") && !body.contains("libsql://secret.turso.io"),
+                        "Secret leaked in workspace file: {}",
+                        p.display()
+                    );
+                }
+            }
+        }
+        assert_no_secret_in_tree(&ws);
+
+        // Generic user env vars preserved; only Turso/BusinessKit keys stripped
+        let env_content = fs::read_to_string(ws.join(".env")).unwrap();
+        assert!(env_content.contains("CUSTOM_FLAG=1"));
+        assert!(env_content.contains("DATABASE_URL=postgres://my-app/db"));
+        assert!(env_content.contains("AUTH_TOKEN=my-app-tok"));
+        assert!(env_content.contains("PROFILE_ID=prof_new_client"));
+        assert!(!env_content.contains("TURSO_AUTH_TOKEN"));
+        assert!(!env_content.contains("TURSO_DATABASE_URL"));
+        assert!(!env_content.contains("BK_PROFILE_ID"));
+
+        // Other MCP servers preserved in `.mcp.json`
+        let mcp_root: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(ws.join(".mcp.json")).unwrap()).unwrap();
+        assert_eq!(mcp_root["mcpServers"]["github"]["command"], "npx");
+
+        for rel in [
+            ".mcp.json",
+            "mcp_config.json",
+            ".agents/mcp_config.json",
+            ".gemini/mcp_config.json",
+            ".cursor/mcp.json",
+        ] {
+            let parsed: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(ws.join(rel)).unwrap()).unwrap();
+            let args = parsed["mcpServers"]["businesskit"]["args"].as_array().unwrap();
+            assert_eq!(args[0], "--mcp");
+            assert_eq!(args[1], "--profile");
+            assert_eq!(args[2], "prof_new_client");
+            assert!(parsed["mcpServers"]["businesskit"]["env"].is_null());
+        }
+
+        // Other MCP servers preserved in `.vscode/mcp.json`
+        let vs: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(ws.join(".vscode/mcp.json")).unwrap()).unwrap();
+        assert_eq!(vs["servers"]["playwright"]["command"], "npx");
+        let vs_args = vs["servers"]["businesskit"]["args"].as_array().unwrap();
+        assert_eq!(vs_args[0], "--mcp");
+        assert_eq!(vs_args[1], "--profile");
+        assert_eq!(vs_args[2], "prof_new_client");
+        assert!(vs["servers"]["businesskit"]["env"].is_null());
+
+        // Second run is idempotent and does NOT restore plaintext tokens into `.env.bak`
+        ensure_workspace_env_and_mcp(&ws, "prof_new_client").unwrap();
+        assert_eq!(fs::read_to_string(ws.join(".env.bak")).unwrap(), backup_content);
+
+        // Even if a legacy unredacted `.env.bak` exists, re-running scrubs it
+        fs::write(ws.join(".env.bak"), original_env).unwrap();
+        ensure_workspace_env_and_mcp(&ws, "prof_new_client").unwrap();
+        assert_no_secret_in_tree(&ws);
+
+        assert!(ensure_workspace_env_and_mcp(&ws, "${PROFILE_ID}").is_err());
+        assert!(ensure_workspace_env_and_mcp(&ws, "{{PROFILE_ID}}").is_err());
+        assert!(ensure_workspace_env_and_mcp(&ws, "   ").is_err());
+
+        // Malformed JSON is rejected instead of wiped
+        fs::write(ws.join(".mcp.json"), "{not valid json").unwrap();
+        assert!(ensure_workspace_env_and_mcp(&ws, "prof_new_client").is_err());
+        assert_eq!(fs::read_to_string(ws.join(".mcp.json")).unwrap(), "{not valid json");
+
+        let _ = fs::remove_dir_all(&ws);
     }
 }

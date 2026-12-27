@@ -21,7 +21,7 @@
 // - All other providers (Codex, Antigravity) still spawn-per-turn.
 
 use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown, estimate_tokens};
-use super::scaffold::scaffold_profile_workspace;
+use super::scaffold::{ensure_workspace_env_and_mcp, scaffold_profile_workspace};
 use crate::commands::agents::chat::{DoneEvent, ErrorEvent, TokenEvent, ToolCallEvent};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{AppHandle, State};
 use tokio::sync::mpsc;
@@ -598,7 +598,36 @@ pub fn find_cli_binary(bin_name: &str) -> Option<PathBuf> {
 }
 
 static INITIALIZED_PROFILES: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-static AGY_MCP_REGISTERED: OnceLock<bool> = OnceLock::new();
+
+#[derive(Default)]
+pub(super) struct AgyMcpState {
+    registered_profile: Option<String>,
+    pub(super) active_profile: Option<String>,
+    pub(super) active_count: usize,
+}
+
+static AGY_MCP_STATE: Mutex<AgyMcpState> = Mutex::new(AgyMcpState {
+    registered_profile: None,
+    active_profile: None,
+    active_count: 0,
+});
+
+pub(super) struct AgyProfileSessionGuard {
+    profile_id: String,
+}
+
+impl Drop for AgyProfileSessionGuard {
+    fn drop(&mut self) {
+        if let Ok(mut st) = AGY_MCP_STATE.lock() {
+            if st.active_profile.as_deref() == Some(self.profile_id.as_str()) {
+                st.active_count = st.active_count.saturating_sub(1);
+                if st.active_count == 0 {
+                    st.active_profile = None;
+                }
+            }
+        }
+    }
+}
 
 // ── Persistent Claude process pool ────────────────────────────────────────────
 //
@@ -678,6 +707,7 @@ fn mark_profile_initialized(profile_id: &str) {
 fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<PathBuf, String> {
     let config_path = workspace.join(".mcp.json");
     if is_profile_initialized(profile_id, &config_path) {
+        ensure_workspace_env_and_mcp(workspace, profile_id)?;
         return Ok(config_path);
     }
 
@@ -695,6 +725,7 @@ fn write_antigravity_workspace_config(
 ) -> Result<(), String> {
     let marker = workspace.join(".agents").join("mcp_config.json");
     if is_profile_initialized(profile_id, &marker) {
+        ensure_workspace_env_and_mcp(workspace, profile_id)?;
         return Ok(());
     }
 
@@ -704,10 +735,57 @@ fn write_antigravity_workspace_config(
     Ok(())
 }
 
-/// Ensures the businesskit MCP server is registered for Antigravity CLI once per process lifecycle.
-fn ensure_businesskit_mcp_registered_for_agy(agy_bin: &Path, current_exe_str: &str, profile_id: &str) {
-    AGY_MCP_REGISTERED.get_or_init(|| {
+/// Registers the global `businesskit` MCP server in `agy` for `profile_id` and holds
+/// an exclusive per-profile active-session guard.
+///
+/// `agy` stores MCP servers globally in `~/.gemini/config/mcp_config.json` (no workspace
+/// scope flag), so a `OnceLock` would route client B to client A's profile. Re-registering
+/// on profile change while blocking concurrent sessions for two different profiles ensures
+/// each `agy` session can only reach its own profile.
+pub(super) fn acquire_agy_mcp_profile_guard<F>(
+    state: &Mutex<AgyMcpState>,
+    profile_id: &str,
+    mut register_fn: F,
+) -> Result<(), String>
+where
+    F: FnMut(&str) -> Result<(), String>,
+{
+    let clean = profile_id.trim();
+    if clean.is_empty() {
+        return Err("Cannot start Antigravity CLI with an empty profile_id".to_string());
+    }
+    let mut st = state
+        .lock()
+        .map_err(|_| "AGY MCP state lock poisoned".to_string())?;
+    if let Some(ref active) = st.active_profile {
+        if active != clean && st.active_count > 0 {
+            return Err(format!(
+                "Antigravity CLI ('agy') uses a single global MCP config (~/.gemini/config/mcp_config.json) and is currently active for profile '{}'. Finish that session before starting profile '{}', or use Claude Code / Codex for concurrent multi-client sessions.",
+                active, clean
+            ));
+        }
+    }
+    if st.registered_profile.as_deref() != Some(clean) {
+        register_fn(clean)?;
+        st.registered_profile = Some(clean.to_string());
+    }
+    st.active_profile = Some(clean.to_string());
+    st.active_count += 1;
+    Ok(())
+}
+
+pub(super) fn ensure_businesskit_mcp_registered_for_agy(
+    agy_bin: &Path,
+    current_exe_str: &str,
+    profile_id: &str,
+) -> Result<AgyProfileSessionGuard, String> {
+    acquire_agy_mcp_profile_guard(&AGY_MCP_STATE, profile_id, |pid| {
         let _ = Command::new(agy_bin)
+            .arg("mcp")
+            .arg("remove")
+            .arg("businesskit")
+            .output();
+        let out = Command::new(agy_bin)
             .arg("mcp")
             .arg("add")
             .arg("businesskit")
@@ -715,16 +793,28 @@ fn ensure_businesskit_mcp_registered_for_agy(agy_bin: &Path, current_exe_str: &s
             .arg("--")
             .arg("--mcp")
             .arg("--profile")
-            .arg(profile_id)
-            .output();
-        true
-    });
+            .arg(pid)
+            .output()
+            .map_err(|e| format!("Failed to register businesskit MCP for agy: {}", e))?;
+        if !out.status.success() {
+            return Err(format!(
+                "agy mcp add failed for profile '{}': {}",
+                pid,
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(())
+    })?;
+    Ok(AgyProfileSessionGuard {
+        profile_id: profile_id.trim().to_string(),
+    })
 }
 
 /// Writes `AGENTS.md`, instructions, commands, and skills for OpenAI Codex CLI (cached per profile).
 fn write_codex_workspace_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<(), String> {
     let marker = workspace.join("instructions.md");
     if is_profile_initialized(profile_id, &marker) {
+        ensure_workspace_env_and_mcp(workspace, profile_id)?;
         return Ok(());
     }
 
@@ -1877,7 +1967,8 @@ pub async fn run_cli_turn_for_profile(
             })?;
 
         let _ = write_antigravity_workspace_config(&workspace_dir, &profile_id, &system_prompt);
-        ensure_businesskit_mcp_registered_for_agy(&agy_bin, &current_exe_str, &profile_id);
+        let _agy_guard =
+            ensure_businesskit_mcp_registered_for_agy(&agy_bin, &current_exe_str, &profile_id)?;
 
         let mut cmd = Command::new(&agy_bin);
         cmd.current_dir(&workspace_dir);
@@ -2383,6 +2474,71 @@ mod tests {
             !stdout.contains("ANTHROPIC_AUTH_TOKEN"),
             "ANTHROPIC_AUTH_TOKEN must not be present in spawned child process environment"
         );
+    }
+
+    #[test]
+    fn test_agy_profile_switch_and_isolation_in_one_session() {
+        let state = Mutex::new(AgyMcpState::default());
+        let mut registrations: Vec<String> = Vec::new();
+        let release = |st: &Mutex<AgyMcpState>, pid: &str| {
+            let mut g = st.lock().unwrap();
+            if g.active_profile.as_deref() == Some(pid) {
+                g.active_count = g.active_count.saturating_sub(1);
+                if g.active_count == 0 {
+                    g.active_profile = None;
+                }
+            }
+        };
+
+        // 1. Open client A
+        acquire_agy_mcp_profile_guard(&state, "client_a", |pid| {
+            registrations.push(pid.to_string());
+            Ok(())
+        })
+        .expect("client A acquires guard");
+        assert_eq!(registrations, vec!["client_a"]);
+
+        // 2. Trying to open client B while A is active MUST fail closed
+        let err = acquire_agy_mcp_profile_guard(&state, "client_b", |pid| {
+            registrations.push(pid.to_string());
+            Ok(())
+        })
+        .expect_err("client B must be blocked while client A is active");
+        assert!(err.contains("client_a") && err.contains("client_b"));
+        assert_eq!(registrations, vec!["client_a"]);
+
+        // 3. Second concurrent session for client A succeeds without re-registering
+        acquire_agy_mcp_profile_guard(&state, "client_a", |pid| {
+            registrations.push(pid.to_string());
+            Ok(())
+        })
+        .expect("second client A session allowed");
+        assert_eq!(registrations, vec!["client_a"]);
+
+        // 4. Releasing only one A session still blocks client B
+        release(&state, "client_a");
+        assert!(acquire_agy_mcp_profile_guard(&state, "client_b", |pid| {
+            registrations.push(pid.to_string());
+            Ok(())
+        })
+        .is_err());
+
+        // 5. After all A sessions finish, client B acquires guard and re-registers
+        release(&state, "client_a");
+        acquire_agy_mcp_profile_guard(&state, "client_b", |pid| {
+            registrations.push(pid.to_string());
+            Ok(())
+        })
+        .expect("client B acquires guard after A finishes");
+        assert_eq!(registrations, vec!["client_a", "client_b"]);
+        assert_eq!(
+            state.lock().unwrap().registered_profile.as_deref(),
+            Some("client_b")
+        );
+
+        // 6. Empty profile_id is rejected
+        release(&state, "client_b");
+        assert!(acquire_agy_mcp_profile_guard(&state, "  ", |_| Ok(())).is_err());
     }
 }
 

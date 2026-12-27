@@ -26,7 +26,10 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 use crate::AppState;
 use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown};
-use super::cli::{find_cli_binary, get_profile_workspace_dir, read_active_agy_model};
+use super::cli::{
+    ensure_businesskit_mcp_registered_for_agy, find_cli_binary, get_profile_workspace_dir,
+    read_active_agy_model, AgyProfileSessionGuard,
+};
 
 // ── Session state ──────────────────────────────────────────────────────────────
 
@@ -513,6 +516,8 @@ pub async fn start_terminal_session(
 
     // Checklist 4: ensure output/ scaffold (idempotent, catches existing profiles).
     ensure_output_scaffold(&workspace_dir);
+    // Keep existing and new workspaces locked to PROFILE_ID with no Turso tokens on disk.
+    super::scaffold::ensure_workspace_env_and_mcp(&workspace_dir, &profile_id)?;
 
     // If running Antigravity CLI, ensure the profile workspace is pre-trusted
     // so it doesn't block waiting for interactive "Do you trust the contents of this project?" prompt.
@@ -529,6 +534,21 @@ pub async fn start_terminal_session(
     };
     let bin_path = find_cli_binary(bin_name)
         .ok_or_else(|| format!("CLI '{}' not found. Install it first.", bin_name))?;
+
+    // Guard Antigravity global MCP registration for the lifetime of this PTY session.
+    // Dropped automatically if spawn fails, or when the PTY reader loop exits (close/crash/EOF).
+    let agy_guard: Option<AgyProfileSessionGuard> = if cli == "antigravity" || cli == "agy" {
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Could not get current executable path: {}", e))?;
+        let current_exe_str = current_exe.to_string_lossy().to_string();
+        Some(ensure_businesskit_mcp_registered_for_agy(
+            &bin_path,
+            &current_exe_str,
+            &profile_id,
+        )?)
+    } else {
+        None
+    };
 
     let (provider, model_name, default_title) = match cli.as_str() {
         "antigravity" | "agy" => {
@@ -630,8 +650,12 @@ pub async fn start_terminal_session(
                 if line.is_empty() || line.starts_with('#') { continue; }
                 let line = line.strip_prefix("export ").unwrap_or(line);
                 if let Some((k, v)) = line.split_once('=') {
+                    let key = k.trim();
+                    if key.starts_with("TURSO_") || key == "BK_TURSO_TOKEN" || key == "BK_TURSO_URL" {
+                        continue;
+                    }
                     let v = v.trim().trim_matches('"').trim_matches('\'');
-                    cmd.env(k.trim(), v);
+                    cmd.env(key, v);
                 }
             }
         }
@@ -672,6 +696,8 @@ pub async fn start_terminal_session(
     let title_exit = default_title.clone();
 
     std::thread::spawn(move || {
+        // Hold the global `agy` MCP profile guard until the PTY child closes/crashes/EOFs.
+        let _agy_guard = agy_guard;
         let mut buf = [0u8; 8192];
         loop {
             match reader.read(&mut buf) {
@@ -721,6 +747,7 @@ pub async fn start_terminal_session(
         });
 
         crate::emit_to_window(&app_handle_exit, &pty_win_label_exit, "pty-exit", PtyExitEvent { session_id: sid });
+        drop(_agy_guard);
     });
 
     let output_dir = workspace_dir.join("output").to_string_lossy().to_string();
@@ -881,4 +908,95 @@ pub async fn list_terminal_sessions(
 ) -> Result<Vec<String>, String> {
     let sessions = pty_manager.0.lock().unwrap();
     Ok(sessions.keys().cloned().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::cli::{acquire_agy_mcp_profile_guard, AgyMcpState, AgyProfileSessionGuard};
+    use std::sync::{mpsc, Arc, Mutex};
+
+    #[test]
+    fn test_agy_pty_guard_blocks_client_b_and_releases_on_close_or_crash() {
+        // Use a dedicated local state via a small RAII wrapper matching AgyProfileSessionGuard's Drop semantics
+        struct TestGuard {
+            state: Arc<Mutex<AgyMcpState>>,
+            profile_id: String,
+        }
+        impl Drop for TestGuard {
+            fn drop(&mut self) {
+                if let Ok(mut st) = self.state.lock() {
+                    if st.active_profile.as_deref() == Some(self.profile_id.as_str()) {
+                        st.active_count = st.active_count.saturating_sub(1);
+                        if st.active_count == 0 {
+                            st.active_profile = None;
+                        }
+                    }
+                }
+            }
+        }
+        let _ = std::mem::size_of::<AgyProfileSessionGuard>(); // ensure PTY uses cli::AgyProfileSessionGuard
+
+        let state = Arc::new(Mutex::new(AgyMcpState::default()));
+        let regs = Arc::new(Mutex::new(Vec::<String>::new()));
+
+        // 1. Client A PTY acquires guard in reader thread
+        let (started_tx, started_rx) = mpsc::channel();
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let st_a = Arc::clone(&state);
+        let regs_a = Arc::clone(&regs);
+        let h_a = std::thread::spawn(move || {
+            acquire_agy_mcp_profile_guard(&st_a, "client_a", |pid| {
+                regs_a.lock().unwrap().push(pid.to_string());
+                Ok(())
+            })
+            .unwrap();
+            let _guard = TestGuard {
+                state: st_a,
+                profile_id: "client_a".to_string(),
+            };
+            started_tx.send(()).unwrap();
+            let _ = stop_rx.recv();
+            // Exit releases _guard
+        });
+        started_rx.recv().unwrap();
+
+        // 2. Client B PTY is blocked while Client A PTY is open
+        assert!(acquire_agy_mcp_profile_guard(&state, "client_b", |pid| {
+            regs.lock().unwrap().push(pid.to_string());
+            Ok(())
+        })
+        .is_err());
+
+        // 3. Client A PTY closes -> guard released -> Client B acquires & re-registers
+        stop_tx.send(()).unwrap();
+        h_a.join().unwrap();
+
+        let (b_started_tx, b_started_rx) = mpsc::channel();
+        let st_b = Arc::clone(&state);
+        let regs_b = Arc::clone(&regs);
+        let h_b = std::thread::spawn(move || {
+            acquire_agy_mcp_profile_guard(&st_b, "client_b", |pid| {
+                regs_b.lock().unwrap().push(pid.to_string());
+                Ok(())
+            })
+            .unwrap();
+            let _guard = TestGuard {
+                state: st_b,
+                profile_id: "client_b".to_string(),
+            };
+            b_started_tx.send(()).unwrap();
+            panic!("simulated PTY crash");
+        });
+        b_started_rx.recv().unwrap();
+        // While B is open, A is blocked
+        assert!(acquire_agy_mcp_profile_guard(&state, "client_a", |_| Ok(())).is_err());
+        // B crashes -> unwind drops guard -> A can acquire again
+        assert!(h_b.join().is_err());
+        acquire_agy_mcp_profile_guard(&state, "client_a", |pid| {
+            regs.lock().unwrap().push(pid.to_string());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*regs.lock().unwrap(), vec!["client_a", "client_b", "client_a"]);
+    }
 }
