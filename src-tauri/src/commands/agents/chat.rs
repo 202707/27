@@ -1464,47 +1464,6 @@ pub async fn rename_chat_session(
 
     Ok(())
 }
-#[cfg(test)]
-mod provider_resolution_tests {
-    use super::*;
-    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
-    use crate::db::turso::TursoConn;
-
-    #[tokio::test]
-    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
-        let srv = start_sqlite_pipeline_server();
-        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
-        conn.execute(
-            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
-            vec![],
-        ).await.unwrap();
-        conn.execute(
-            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
-            vec![],
-        ).await.unwrap();
-
-        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
-            .await
-            .expect("should fall back to profile's direct Gemini key");
-        match res {
-            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
-                assert_eq!(api_key, "fake-gem-key");
-                assert!(base_url.contains("generativelanguage.googleapis.com"));
-                assert_eq!(model, "gemini-3.5-flash-lite");
-                assert!(!is_openrouter);
-            }
-            _ => panic!("expected OpenAICompatible Gemini provider"),
-        }
-
-        // Non-Gemini model must NOT silently fall back to Gemini
-        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
-        assert!(non_gemini.is_err());
-
-        // Different profile without a Gemini key must NOT see prof_1's key
-        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
-        assert!(other_prof.is_err());
-    }
-}
 
 #[tauri::command]
 pub async fn toggle_pin_chat_session(
@@ -1579,47 +1538,6 @@ pub async fn delete_chat_session(
 
     Ok(())
 }
-#[cfg(test)]
-mod provider_resolution_tests {
-    use super::*;
-    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
-    use crate::db::turso::TursoConn;
-
-    #[tokio::test]
-    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
-        let srv = start_sqlite_pipeline_server();
-        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
-        conn.execute(
-            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
-            vec![],
-        ).await.unwrap();
-        conn.execute(
-            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
-            vec![],
-        ).await.unwrap();
-
-        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
-            .await
-            .expect("should fall back to profile's direct Gemini key");
-        match res {
-            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
-                assert_eq!(api_key, "fake-gem-key");
-                assert!(base_url.contains("generativelanguage.googleapis.com"));
-                assert_eq!(model, "gemini-3.5-flash-lite");
-                assert!(!is_openrouter);
-            }
-            _ => panic!("expected OpenAICompatible Gemini provider"),
-        }
-
-        // Non-Gemini model must NOT silently fall back to Gemini
-        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
-        assert!(non_gemini.is_err());
-
-        // Different profile without a Gemini key must NOT see prof_1's key
-        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
-        assert!(other_prof.is_err());
-    }
-}
 
 #[tauri::command]
 pub async fn get_chat_history(
@@ -1679,47 +1597,6 @@ pub async fn stop_chat_session(
 ) -> Result<(), String> {
     state.chat_cancels.cancel(&request_id).await;
     Ok(())
-}
-#[cfg(test)]
-mod provider_resolution_tests {
-    use super::*;
-    use crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server;
-    use crate::db::turso::TursoConn;
-
-    #[tokio::test]
-    async fn test_openrouter_gemini_model_falls_back_to_profile_gemini_connection() {
-        let srv = start_sqlite_pipeline_server();
-        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
-        conn.execute(
-            "CREATE TABLE connections (id TEXT PRIMARY KEY, profile_id TEXT, service TEXT, is_active INTEGER, client_secret TEXT, access_token TEXT, client_id TEXT, extra TEXT, created_at INTEGER)",
-            vec![],
-        ).await.unwrap();
-        conn.execute(
-            "INSERT INTO connections (id, profile_id, service, is_active, access_token, extra, created_at) VALUES ('c1', 'prof_1', 'gemini', 1, 'fake-gem-key', '{\"is_primary\":true}', 1)",
-            vec![],
-        ).await.unwrap();
-
-        let res = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("google/gemini-3.5-flash-lite"))
-            .await
-            .expect("should fall back to profile's direct Gemini key");
-        match res {
-            ResolvedProvider::OpenAICompatible { api_key, base_url, model, is_openrouter } => {
-                assert_eq!(api_key, "fake-gem-key");
-                assert!(base_url.contains("generativelanguage.googleapis.com"));
-                assert_eq!(model, "gemini-3.5-flash-lite");
-                assert!(!is_openrouter);
-            }
-            _ => panic!("expected OpenAICompatible Gemini provider"),
-        }
-
-        // Non-Gemini model must NOT silently fall back to Gemini
-        let non_gemini = resolve_provider(&conn, "prof_1", Some("openrouter"), Some("openai/gpt-4o")).await;
-        assert!(non_gemini.is_err());
-
-        // Different profile without a Gemini key must NOT see prof_1's key
-        let other_prof = resolve_provider(&conn, "prof_2", Some("openrouter"), Some("google/gemini-3.5-flash-lite")).await;
-        assert!(other_prof.is_err());
-    }
 }
 
 #[tauri::command]
