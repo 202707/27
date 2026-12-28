@@ -1157,7 +1157,7 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
     // Only allow the expected gated Worker MCP tools
     if !matches!(
         tool_name.as_str(),
-        "content_delete" | "collection_delete" | "content_update"
+        "content_delete" | "collection_delete" | "content_update" | "page_publish"
     ) {
         return Err(format!(
             "Unsupported or disallowed tool '{}' in worker_mcp_approval",
@@ -1892,5 +1892,61 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cr.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 0);
+
+        // 5. page_publish: reject leaves page unpublished; approve publishes once; double-approve fails
+        for stmt in crate::db::schema::pages::SCHEMA_SQL {
+            let s = stmt.trim();
+            if s.starts_with("CREATE TABLE") || s.starts_with("CREATE INDEX") || s.starts_with("CREATE UNIQUE") {
+                let _ = conn.execute(s, crate::turso_params![]).await;
+            }
+        }
+        conn.execute(
+            "INSERT INTO pages (id, profile_id, user_id, slug, title, published, archived) VALUES ('pg_1', ?1, 'u_owner', 'launch', 'Launch', 0, 0)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let pg_input = serde_json::json!({
+            "tool": "page_publish",
+            "args": { "page_id_or_slug": "pg_1", "published": true }
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type) VALUES ('apr_pg_rej', 'worker_mcp', ?1, 'Approve page publish', ?2, 'awaiting_approval', 'worker_mcp_approval')",
+            crate::turso_params![pid, pg_input.clone()],
+        )
+        .await
+        .unwrap();
+        let pg_rej = resolve_worker_mcp_approval_internal(&conn, pid, "apr_pg_rej", &pg_input, false, Some("Not ready".into()))
+            .await
+            .unwrap();
+        assert_eq!(pg_rej["status"], "rejected");
+        let mut pgr = conn
+            .query("SELECT published FROM pages WHERE id = 'pg_1'", crate::turso_params![])
+            .await
+            .unwrap();
+        assert_eq!(pgr.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 0);
+
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type) VALUES ('apr_pg_ok', 'worker_mcp', ?1, 'Approve page publish', ?2, 'awaiting_approval', 'worker_mcp_approval')",
+            crate::turso_params![pid, pg_input.clone()],
+        )
+        .await
+        .unwrap();
+        let pg_ok = resolve_worker_mcp_approval_internal(&conn, pid, "apr_pg_ok", &pg_input, true, None)
+            .await
+            .unwrap();
+        assert_eq!(pg_ok["status"], "completed");
+        let mut pgr2 = conn
+            .query("SELECT published FROM pages WHERE id = 'pg_1'", crate::turso_params![])
+            .await
+            .unwrap();
+        assert_eq!(pgr2.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 1);
+        assert!(
+            resolve_worker_mcp_approval_internal(&conn, pid, "apr_pg_ok", &pg_input, true, None)
+                .await
+                .is_err(),
+            "double-approve on page_publish must be rejected"
+        );
     }
 }

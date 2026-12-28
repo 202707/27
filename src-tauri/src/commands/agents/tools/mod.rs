@@ -195,7 +195,7 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "invoice_send",
             domain: "shop",
-            description: "Mark a sales invoice as issued and ready for customer dispatch.",
+            description: "Mark a sales invoice as sent/issued in the database (does not email or send anything to the customer).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
