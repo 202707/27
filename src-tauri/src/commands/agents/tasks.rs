@@ -985,6 +985,18 @@ pub async fn resolve_agent_approval(
             let task_type: Option<String> = r.get(2).unwrap_or(None);
             let input_raw: String = r.get::<Option<String>>(3).unwrap_or(None).unwrap_or_else(|| "{}".into());
 
+            if task_type.as_deref() == Some("worker_mcp_approval") {
+                return resolve_worker_mcp_approval_internal(
+                    &conn,
+                    &profile_id,
+                    &approval_id,
+                    &input_raw,
+                    approve,
+                    reason,
+                )
+                .await;
+            }
+
             if task_type.as_deref() == Some("bot_approval") {
                 return resolve_bot_approval_internal(
                     &conn,
@@ -1106,6 +1118,109 @@ async fn post_bot_approval_followup(
                 crate::turso_params![preview, sid.to_string(), profile_id.to_string()],
             )
             .await;
+    }
+}
+
+pub(crate) async fn resolve_worker_mcp_approval_internal(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    input_raw: &str,
+    approve: bool,
+    reason: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(input_raw).unwrap_or_else(|_| serde_json::json!({}));
+    let tool_name = parsed
+        .get("tool")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    if !approve {
+        let err_msg = reason.unwrap_or_else(|| "Rejected by human".into());
+        let affected = conn
+            .execute(
+                "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                 WHERE id = ?2 AND profile_id = ?3 AND task_type = 'worker_mcp_approval' AND status = 'awaiting_approval'",
+                crate::turso_params![err_msg, approval_id.to_string(), profile_id.to_string()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if affected == 0 {
+            return Err("Worker MCP approval already resolved or not awaiting_approval".into());
+        }
+        return Ok(serde_json::json!({ "status": "rejected", "approval_id": approval_id }));
+    }
+
+    // Only allow the expected gated Worker MCP tools
+    if !matches!(
+        tool_name.as_str(),
+        "content_delete" | "collection_delete" | "content_update"
+    ) {
+        return Err(format!(
+            "Unsupported or disallowed tool '{}' in worker_mcp_approval",
+            tool_name
+        ));
+    }
+
+    // Atomic compare-and-set claim so concurrent/double Approve executes at most once
+    let claimed = conn
+        .execute(
+            "UPDATE agent_tasks SET status = 'running', is_read = 1, updated_at = unixepoch() \
+             WHERE id = ?1 AND profile_id = ?2 AND task_type = 'worker_mcp_approval' AND status = 'awaiting_approval'",
+            crate::turso_params![approval_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if claimed == 0 {
+        return Err("Worker MCP approval already resolved or in progress".into());
+    }
+
+    let tool_args = parsed
+        .get("args")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let ctx = crate::commands::agents::tools::ToolCtx {
+        user_db: conn,
+        profile_id: profile_id.to_string(),
+        agent_user_id: "worker_mcp".to_string(),
+        agent_name: "Worker MCP".to_string(),
+        media_attachment_id: None,
+        media_attachment_url: None,
+    };
+
+    match crate::commands::agents::tools::execute(&tool_name, tool_args, &ctx).await {
+        Ok(val) => {
+            let _ = conn
+                .execute(
+                    "UPDATE agent_tasks SET status = 'completed', output = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![
+                        val.to_string(),
+                        approval_id.to_string(),
+                        profile_id.to_string()
+                    ],
+                )
+                .await;
+            Ok(serde_json::json!({
+                "status": "completed",
+                "approval_id": approval_id,
+                "tool": tool_name,
+                "result": val
+            }))
+        }
+        Err(err) => {
+            let _ = conn
+                .execute(
+                    "UPDATE agent_tasks SET status = 'failed', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
+                     WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![err.clone(), approval_id.to_string(), profile_id.to_string()],
+                )
+                .await;
+            Err(err)
+        }
     }
 }
 
@@ -1377,7 +1492,7 @@ async fn reject_single_non_crm_approval(
         if let Ok(Some(r)) = wf_rows.next().await {
             let wf_id: Option<String> = r.get(0).unwrap_or(None);
             let task_type: Option<String> = r.get(1).unwrap_or(None);
-            if task_type.as_deref() == Some("bot_approval") {
+            if matches!(task_type.as_deref(), Some("bot_approval") | Some("worker_mcp_approval")) {
                 conn.execute(
                     "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
                      WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
@@ -1637,5 +1752,145 @@ mod tests {
             cfg_remaining,
             vec!["crm.capture_watermark", "crm.drafted_task.t2.200"]
         );
+    }
+
+    #[tokio::test]
+    async fn test_worker_mcp_approval_executes_once_and_reject_does_nothing() {
+        use super::resolve_worker_mcp_approval_internal;
+        let srv = crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server();
+        let conn = crate::db::turso::TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
+        conn.execute(crate::db::schema::agents::AGENT_TASKS_CREATE_SQL, crate::turso_params![])
+            .await
+            .unwrap();
+        for stmt in crate::db::provision::SCHEMA_SQL {
+            let s = stmt.trim();
+            if s.starts_with("CREATE TABLE") || s.starts_with("CREATE INDEX") || s.starts_with("CREATE UNIQUE") {
+                conn.execute(s, crate::turso_params![]).await.unwrap();
+            }
+        }
+        for stmt in crate::db::schema::content::SCHEMA_SQL {
+            let s = stmt.trim();
+            if s.starts_with("CREATE TABLE") || s.starts_with("CREATE INDEX") || s.starts_with("CREATE UNIQUE") {
+                let _ = conn.execute(s, crate::turso_params![]).await;
+            }
+        }
+        let pid = "prof_wmcp";
+        conn.execute(
+            "INSERT INTO cms (id, profile_id, title, slug, category_id) VALUES ('cms_b', ?1, 'Blog', 'blog', 'cat_35')",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO collections (id, profile_id, category_id, title, slug) VALUES ('col_1', ?1, 'cat_35', 'Guide', 'guide')",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO content (id, profile_id, user_id, cms_id, category_id, collection_id, title, slug, content, published, archived) VALUES ('post_keep', ?1, 'u_owner', 'cms_b', 'cat_35', 'col_1', 'Keep Me', 'keep-me', '<p>hi</p>', 0, 0), ('post_del', ?1, 'u_owner', 'cms_b', 'cat_35', 'col_1', 'Delete Me', 'delete-me', '<p>bye</p>', 0, 0)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+
+        // 1. Reject content_delete -> post_keep stays untouched & task marked rejected
+        let reject_input = serde_json::json!({
+            "tool": "content_delete",
+            "args": { "content_id_or_slug": "post_keep", "content_type": "blog" }
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type) VALUES ('apr_rej', 'worker_mcp', ?1, 'Approve delete', ?2, 'awaiting_approval', 'worker_mcp_approval')",
+            crate::turso_params![pid, reject_input.clone()],
+        )
+        .await
+        .unwrap();
+        let rej = resolve_worker_mcp_approval_internal(&conn, pid, "apr_rej", &reject_input, false, Some("No".into()))
+            .await
+            .unwrap();
+        assert_eq!(rej["status"], "rejected");
+        let mut r = conn
+            .query("SELECT id FROM content WHERE id = 'post_keep' AND archived = 0", crate::turso_params![])
+            .await
+            .unwrap();
+        assert!(r.next().await.unwrap().is_some(), "rejected delete must leave row untouched");
+
+        // 2. Approve publishing content_update -> published becomes 1, second approve fails
+        let pub_input = serde_json::json!({
+            "tool": "content_update",
+            "args": { "content_id_or_slug": "post_keep", "content_type": "blog", "published": true }
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type) VALUES ('apr_pub', 'worker_mcp', ?1, 'Approve publish', ?2, 'awaiting_approval', 'worker_mcp_approval')",
+            crate::turso_params![pid, pub_input.clone()],
+        )
+        .await
+        .unwrap();
+        let pub_res = resolve_worker_mcp_approval_internal(&conn, pid, "apr_pub", &pub_input, true, None)
+            .await
+            .unwrap();
+        assert_eq!(pub_res["status"], "completed");
+        let mut pr = conn
+            .query("SELECT published FROM content WHERE id = 'post_keep'", crate::turso_params![])
+            .await
+            .unwrap();
+        assert_eq!(pr.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 1);
+        assert!(
+            resolve_worker_mcp_approval_internal(&conn, pid, "apr_pub", &pub_input, true, None)
+                .await
+                .is_err(),
+            "double-approve must be rejected"
+        );
+
+        // 3. Approve content_delete -> deletes post_del once, second approve fails
+        let del_input = serde_json::json!({
+            "tool": "content_delete",
+            "args": { "content_id_or_slug": "post_del", "content_type": "blog" }
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type) VALUES ('apr_del', 'worker_mcp', ?1, 'Approve delete', ?2, 'awaiting_approval', 'worker_mcp_approval')",
+            crate::turso_params![pid, del_input.clone()],
+        )
+        .await
+        .unwrap();
+        let del_res = resolve_worker_mcp_approval_internal(&conn, pid, "apr_del", &del_input, true, None)
+            .await
+            .unwrap();
+        assert_eq!(del_res["status"], "completed");
+        let mut dr = conn
+            .query("SELECT COUNT(*) FROM content WHERE id = 'post_del' AND archived = 0", crate::turso_params![])
+            .await
+            .unwrap();
+        assert_eq!(dr.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 0);
+        assert!(
+            resolve_worker_mcp_approval_internal(&conn, pid, "apr_del", &del_input, true, None)
+                .await
+                .is_err()
+        );
+
+        // 4. Approve collection_delete -> soft-archives col_1 once
+        let col_input = serde_json::json!({
+            "tool": "collection_delete",
+            "args": { "collection_id_or_slug": "col_1", "content_type": "blog", "force": true }
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type) VALUES ('apr_col', 'worker_mcp', ?1, 'Approve col delete', ?2, 'awaiting_approval', 'worker_mcp_approval')",
+            crate::turso_params![pid, col_input.clone()],
+        )
+        .await
+        .unwrap();
+        let col_res = resolve_worker_mcp_approval_internal(&conn, pid, "apr_col", &col_input, true, None)
+            .await
+            .unwrap();
+        assert_eq!(col_res["status"], "completed");
+        let mut cr = conn
+            .query("SELECT COUNT(*) FROM collections WHERE id = 'col_1' AND COALESCE(archived, 0) = 0", crate::turso_params![])
+            .await
+            .unwrap();
+        assert_eq!(cr.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 0);
     }
 }
