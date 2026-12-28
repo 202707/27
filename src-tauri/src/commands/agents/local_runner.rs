@@ -85,6 +85,8 @@ pub fn resolve_canonical_action_name(action: &str) -> String {
         "invoice.send" => "invoice_send",
         "content.create_blog" => "blog_post_create",
         "content.update" => "content_update",
+        "content.delete" => "content_delete",
+        "collection.delete" => "collection_delete",
         "pages.publish" => "page_publish",
         "domains.list_expiring" => "domain_list_expiring",
         "inbox.primary_brief" => "inbox_run_primary_brief",
@@ -110,11 +112,19 @@ pub fn is_send_class_action(action: &str) -> bool {
             | "social_tool_propose_action"
             | "social_tool_draft_broadcast"
             | "page_publish"
+            | "content_delete"
+            | "collection_delete"
             | "http_request"
             | "http.request"
             | "email.send_template"
             | "inbox.send_template"
     )
+}
+
+pub fn is_approval_required_action(action: &str, args: &Value) -> bool {
+    let canonical = resolve_canonical_action_name(action);
+    is_send_class_action(&canonical)
+        || (canonical == "content_update" && crate::commands::agents::bots::content_update_publishes(args))
 }
 
 async fn execute_canonical_action(
@@ -264,10 +274,16 @@ pub fn requires_approval_before_action(
     if gated_immediately_before {
         return false;
     }
+    let canonical = resolve_canonical_action_name(action);
+    if matches!(canonical.as_str(), "content_delete" | "collection_delete")
+        || (canonical == "content_update" && crate::commands::agents::bots::content_update_publishes(args))
+    {
+        return true;
+    }
     match approval_mode.trim().to_lowercase().as_str() {
         "always_ask" => true,
-        "auto" => is_send_class_action(action) && !is_action_allowlisted(action, args, trigger_config),
-        _ => is_send_class_action(action),
+        "auto" => is_approval_required_action(action, args) && !is_action_allowlisted(action, args, trigger_config),
+        _ => is_approval_required_action(action, args),
     }
 }
 
@@ -1104,7 +1120,7 @@ fn execute_step_slice<'a>(
                     return Ok(());
                 }
 
-                let is_send = is_send_class_action(&canonical);
+                let is_send = is_approval_required_action(&canonical, &resolved_args);
                 if is_send {
                     let inflight = json!({
                         "kind": "local_flow_inflight_send",
@@ -3433,5 +3449,54 @@ mod tests {
         assert_eq!(arr[0]["status"], json!("completed"));
         let summary_str = arr[0].get("summary").and_then(Value::as_str).unwrap_or("");
         assert!(summary_str.contains("expiring.example.com"), "expected domain in summary: {summary_str}");
+    }
+
+    #[test]
+    fn test_content_delete_collection_delete_and_publishing_update_require_approval() {
+        let allow_all = json!({ "allowlist": ["*"] });
+        for mode in ["ask", "auto", "always_ask"] {
+            assert!(requires_approval_before_action(
+                "content_delete",
+                &json!({ "content_id_or_slug": "post_1" }),
+                mode,
+                &allow_all,
+                false
+            ));
+            assert!(requires_approval_before_action(
+                "collection_delete",
+                &json!({ "collection_id_or_slug": "col_1" }),
+                mode,
+                &allow_all,
+                false
+            ));
+            assert!(requires_approval_before_action(
+                "content_update",
+                &json!({ "content_id_or_slug": "post_1", "published": true }),
+                mode,
+                &allow_all,
+                false
+            ));
+            assert!(requires_approval_before_action(
+                "content_update",
+                &json!({ "content_id_or_slug": "post_1", "status": "publish" }),
+                mode,
+                &allow_all,
+                false
+            ));
+        }
+        assert!(!requires_approval_before_action(
+            "content_update",
+            &json!({ "content_id_or_slug": "post_1", "title": "Draft", "published": false }),
+            "ask",
+            &json!({}),
+            false
+        ));
+        assert!(!requires_approval_before_action(
+            "shop_create_new_bill",
+            &json!({ "line_items": [] }),
+            "ask",
+            &json!({}),
+            false
+        ));
     }
 }

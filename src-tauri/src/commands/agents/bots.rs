@@ -440,7 +440,25 @@ pub(crate) fn is_send_class_tool(tool_name: &str) -> bool {
             | "social_tool_propose_action"
             | "social_tool_draft_broadcast"
             | "page_publish"
+            | "content_delete"
+            | "collection_delete"
     )
+}
+
+pub(crate) fn content_update_publishes(args: &Value) -> bool {
+    let is_truthy = |v: &Value| -> bool {
+        match v {
+            Value::Bool(b) => *b,
+            Value::Number(n) => n.as_i64() == Some(1),
+            Value::String(s) => matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "publish" | "published"
+            ),
+            _ => false,
+        }
+    };
+    args.get("published").map(is_truthy).unwrap_or(false)
+        || args.get("status").map(is_truthy).unwrap_or(false)
 }
 
 pub(crate) fn is_write_tool(tool_name: &str) -> bool {
@@ -481,10 +499,23 @@ pub(crate) fn is_write_tool(tool_name: &str) -> bool {
         || t.contains("switch")
 }
 
+pub(crate) fn requires_bot_approval_with_args(
+    approval_mode: &str,
+    tool_name: &str,
+    args: &Value,
+) -> bool {
+    if matches!(tool_name, "content_delete" | "collection_delete")
+        || (tool_name == "content_update" && content_update_publishes(args))
+    {
+        return true;
+    }
+    requires_bot_approval(approval_mode, tool_name)
+}
+
 pub(crate) fn requires_bot_approval(approval_mode: &str, tool_name: &str) -> bool {
     // High-risk system tools (schema DDL repair / site deploy) are ALWAYS approval-gated
     // when explicitly granted, regardless of approval_mode (`ask`, `always_ask`, or `auto`).
-    if matches!(tool_name, "system_repair_db" | "system_deploy_site") {
+    if matches!(tool_name, "system_repair_db" | "system_deploy_site" | "content_delete" | "collection_delete") {
         return true;
     }
     if matches!(
@@ -4709,7 +4740,29 @@ mod tests {
         for mode in ["auto", "ask", "always_ask"] {
             assert!(requires_bot_approval(mode, "system_repair_db"));
             assert!(requires_bot_approval(mode, "system_deploy_site"));
+            assert!(requires_bot_approval(mode, "content_delete"));
+            assert!(requires_bot_approval(mode, "collection_delete"));
+            assert!(requires_bot_approval_with_args(
+                mode,
+                "content_update",
+                &serde_json::json!({ "published": true })
+            ));
+            assert!(requires_bot_approval_with_args(
+                mode,
+                "content_update",
+                &serde_json::json!({ "status": "published" })
+            ));
         }
+        assert!(!requires_bot_approval_with_args(
+            "ask",
+            "content_update",
+            &serde_json::json!({ "title": "Draft tweak", "published": false })
+        ));
+        assert!(!requires_bot_approval_with_args(
+            "ask",
+            "shop_create_new_bill",
+            &serde_json::json!({})
+        ));
     }
 
     #[test]

@@ -3012,7 +3012,7 @@ async fn execute_single_non_delegate_tool(
             return Err("Security block: 'profile_switch' is never available to bots.".into());
         }
         let eff_approval = del_ctx.effective_approval_mode_for(bot);
-        if super::bots::requires_bot_approval(&eff_approval, tool_name) {
+        if super::bots::requires_bot_approval_with_args(&eff_approval, tool_name, raw_args) {
             return super::bots::queue_bot_approval_task_with_parent(
                 conn,
                 profile_id,
@@ -3025,7 +3025,10 @@ async fn execute_single_non_delegate_tool(
             )
             .await;
         }
-    } else if del_ctx.is_routine_no_human && super::bots::is_send_class_tool(tool_name) {
+    } else if del_ctx.is_routine_no_human
+        && (super::bots::is_send_class_tool(tool_name)
+            || (tool_name == "content_update" && super::bots::content_update_publishes(raw_args)))
+    {
         return Err(format!(
             "Security block: '{tool_name}' cannot execute without human approval in a routine turn."
         ));
