@@ -21,7 +21,7 @@
 // - All other providers (Codex, Antigravity) still spawn-per-turn.
 
 use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown, estimate_tokens};
-use super::scaffold::{ensure_workspace_env_and_mcp, scaffold_profile_workspace};
+use super::scaffold::{scaffold_profile_workspace, update_existing_workspace_once_per_session};
 use crate::commands::agents::chat::{DoneEvent, ErrorEvent, TokenEvent, ToolCallEvent};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -707,7 +707,7 @@ fn mark_profile_initialized(profile_id: &str) {
 fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<PathBuf, String> {
     let config_path = workspace.join(".mcp.json");
     if is_profile_initialized(profile_id, &config_path) {
-        ensure_workspace_env_and_mcp(workspace, profile_id)?;
+        update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
         return Ok(config_path);
     }
 
@@ -725,7 +725,7 @@ fn write_antigravity_workspace_config(
 ) -> Result<(), String> {
     let marker = workspace.join(".agents").join("mcp_config.json");
     if is_profile_initialized(profile_id, &marker) {
-        ensure_workspace_env_and_mcp(workspace, profile_id)?;
+        update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
         return Ok(());
     }
 
@@ -814,7 +814,7 @@ pub(super) fn ensure_businesskit_mcp_registered_for_agy(
 fn write_codex_workspace_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<(), String> {
     let marker = workspace.join("instructions.md");
     if is_profile_initialized(profile_id, &marker) {
-        ensure_workspace_env_and_mcp(workspace, profile_id)?;
+        update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
         return Ok(());
     }
 

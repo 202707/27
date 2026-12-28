@@ -10,12 +10,30 @@
 //! 4. `memory/` and `output/` -> Git-ignored -> NEVER touched.
 //! 5. Always syncs directly from the real `businesskit-agent` Git repository (no hardcoded templates).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use serde_json::json;
 use log::{info, warn};
+
+static SESSION_SYNCED_PROFILES: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn snapshot_dir_recursive(base: &Path, dir: &Path, out: &mut HashMap<PathBuf, Vec<u8>>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                snapshot_dir_recursive(base, &p, out);
+            } else if p.is_file() {
+                if let (Ok(rel), Ok(bytes)) = (p.strip_prefix(base), fs::read(&p)) {
+                    out.insert(rel.to_path_buf(), bytes);
+                }
+            }
+        }
+    }
+}
 
 pub const AGENT_REPO_URL: &str = "https://github.com/businesskitai/businesskit-agent.git";
 
@@ -110,23 +128,11 @@ fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String
 
     if git_dir.exists() {
         // --- SAFE UPDATE MODE (git fetch + reset --hard) ---
-        // 1. Snapshot user context files in memory before updating
+        // 1. Snapshot user context files (including nested subdirectories) before updating
         let context_dir = workspace.join("context");
-        let mut context_snapshot: HashMap<String, String> = HashMap::new();
+        let mut context_snapshot: HashMap<PathBuf, Vec<u8>> = HashMap::new();
         if context_dir.exists() {
-            if let Ok(entries) = fs::read_dir(&context_dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_file() {
-                        if let Ok(content) = fs::read_to_string(&path) {
-                            context_snapshot.insert(
-                                entry.file_name().to_string_lossy().to_string(),
-                                content,
-                            );
-                        }
-                    }
-                }
-            }
+            snapshot_dir_recursive(&context_dir, &context_dir, &mut context_snapshot);
         }
 
         // 2. Fetch latest changes from GitHub
@@ -155,11 +161,14 @@ fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String
             ));
         }
 
-        // 4. Restore user customized context files
+        // 4. Restore user customized context files (including nested dirs)
         if !context_snapshot.is_empty() {
-            let _ = fs::create_dir_all(&context_dir);
-            for (filename, content) in context_snapshot {
-                let _ = fs::write(context_dir.join(filename), content);
+            for (rel_path, bytes) in context_snapshot {
+                let dest = context_dir.join(rel_path);
+                if let Some(parent) = dest.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(dest, bytes);
             }
         }
 
@@ -217,6 +226,42 @@ pub fn format_workspace_prompt(system_prompt: &str) -> String {
         "# BusinessKit Agent Workspace\n         # Repository & Skill Catalog: https://github.com/businesskitai/businesskit-agent\n\n         {}\n",
         system_prompt
     )
+}
+
+/// Safely updates an existing workspace's `businesskit-agent` clone at most once per
+/// app session per profile (keeping user `context/`, `memory/`, `output/`, custom
+/// skills/commands, and `.env` vars intact), and always refreshes `.env` (`PROFILE_ID`,
+/// no Turso tokens) and the `"businesskit"` MCP config entry.
+/// Offline / network failures are logged and never block opening the workspace.
+pub fn update_existing_workspace_once_per_session(
+    workspace: &Path,
+    profile_id: &str,
+    system_prompt: &str,
+) -> Result<(), String> {
+    let should_sync = {
+        let mut guard = SESSION_SYNCED_PROFILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let set = guard.get_or_insert_with(HashSet::new);
+        if workspace.join(".git").exists() && set.insert(profile_id.to_string()) {
+            true
+        } else {
+            false
+        }
+    };
+
+    if should_sync {
+        if let Err(err) = sync_repo_from_github(workspace) {
+            warn!(
+                "Could not update existing businesskit-agent clone for profile '{}': {}",
+                profile_id, err
+            );
+        } else {
+            let _ = scaffold_workspace_mirrors_and_configs(workspace, profile_id, system_prompt);
+        }
+    }
+
+    ensure_workspace_env_and_mcp(workspace, profile_id)
 }
 
 /// Fully scaffolds the agent workspace for a given profile.
@@ -608,9 +653,13 @@ mod tests {
         assert_eq!(env_after_init.trim(), format!("PROFILE_ID={}", profile_id));
         assert!(!env_after_init.contains("TURSO_AUTH_TOKEN"));
 
-        // 1. User customizes context
+        // 1. User customizes context (including a nested file)
         let custom_biz = ws.join("context").join("business.md");
         fs::write(&custom_biz, "Custom Business Content 12345").unwrap();
+        let nested_ctx_dir = ws.join("context").join("sub");
+        fs::create_dir_all(&nested_ctx_dir).unwrap();
+        let nested_ctx = nested_ctx_dir.join("notes.md");
+        fs::write(&nested_ctx, "Nested custom context").unwrap();
 
         // 2. User adds custom skill
         let custom_skill = ws.join("skills").join("my-custom-skill");
@@ -637,6 +686,7 @@ mod tests {
             "# Billing v2"
         );
         assert_eq!(fs::read_to_string(&custom_biz).unwrap(), "Custom Business Content 12345");
+        assert_eq!(fs::read_to_string(&nested_ctx).unwrap(), "Nested custom context");
         assert!(custom_skill_file.exists());
         assert_eq!(fs::read_to_string(&custom_skill_file).unwrap(), "Custom Skill Content");
         assert!(custom_cmd.exists());

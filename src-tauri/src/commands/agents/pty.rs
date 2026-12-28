@@ -516,8 +516,12 @@ pub async fn start_terminal_session(
 
     // Checklist 4: ensure output/ scaffold (idempotent, catches existing profiles).
     ensure_output_scaffold(&workspace_dir);
-    // Keep existing and new workspaces locked to PROFILE_ID with no Turso tokens on disk.
-    super::scaffold::ensure_workspace_env_and_mcp(&workspace_dir, &profile_id)?;
+    // Safely pull latest businesskit-agent clone once per session and refresh .env + MCP config.
+    super::scaffold::update_existing_workspace_once_per_session(
+        &workspace_dir,
+        &profile_id,
+        "BusinessKit autonomous business operations",
+    )?;
 
     // If running Antigravity CLI, ensure the profile workspace is pre-trusted
     // so it doesn't block waiting for interactive "Do you trust the contents of this project?" prompt.
