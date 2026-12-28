@@ -127,20 +127,37 @@ fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String
     let git_dir = workspace.join(".git");
 
     if git_dir.exists() {
-        // --- SAFE UPDATE MODE (git fetch + reset --hard) ---
-        // 1. Snapshot user context files (including nested subdirectories) before updating
-        let context_dir = workspace.join("context");
-        let mut context_snapshot: HashMap<PathBuf, Vec<u8>> = HashMap::new();
-        if context_dir.exists() {
-            snapshot_dir_recursive(&context_dir, &context_dir, &mut context_snapshot);
+        // --- SAFE UPDATE MODE (never discard user edits to tracked files or local commits) ---
+        let ws_str = workspace
+            .to_str()
+            .ok_or_else(|| "Workspace path is not valid UTF-8".to_string())?;
+
+        // 1. Check for local edits to tracked files; skip update and warn rather than overwriting.
+        let status_res = Command::new(&git_bin)
+            .args(["-C", ws_str, "status", "--porcelain", "--untracked-files=no"])
+            .output()
+            .map_err(|e| format!("Failed to execute git status: {}", e))?;
+        if !status_res.status.success() {
+            return Err(format!(
+                "Git status failed: {}",
+                String::from_utf8_lossy(&status_res.stderr)
+            ));
+        }
+        let dirty_tracked = String::from_utf8_lossy(&status_res.stdout).trim().to_string();
+        if !dirty_tracked.is_empty() {
+            let msg = format!(
+                "Skipped workspace update: local edits to tracked files detected ({}). Commit, stash, or revert them to update.",
+                dirty_tracked.lines().collect::<Vec<_>>().join(", ")
+            );
+            warn!("{}", msg);
+            return Err(msg);
         }
 
-        // 2. Fetch latest changes from GitHub
+        // 2. Fetch latest changes from remote (no --depth 1 so fast-forward check is exact).
         let fetch_res = Command::new(&git_bin)
-            .args(["-C", workspace.to_str().unwrap(), "fetch", "--depth", "1", "origin", "main"])
+            .args(["-C", ws_str, "fetch", "origin", "main"])
             .output()
             .map_err(|e| format!("Failed to execute git fetch: {}", e))?;
-
         if !fetch_res.status.success() {
             return Err(format!(
                 "Git fetch failed: {}",
@@ -148,20 +165,45 @@ fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String
             ));
         }
 
-        // 3. Reset tracked files to origin/main (untracked custom skills/commands remain untouched)
-        let reset_res = Command::new(&git_bin)
-            .args(["-C", workspace.to_str().unwrap(), "reset", "--hard", "origin/main"])
+        // 3. Check if already up to date.
+        let local_head = Command::new(&git_bin)
+            .args(["-C", ws_str, "rev-parse", "HEAD"])
             .output()
-            .map_err(|e| format!("Failed to execute git reset: {}", e))?;
-
-        if !reset_res.status.success() {
-            return Err(format!(
-                "Git reset failed: {}",
-                String::from_utf8_lossy(&reset_res.stderr)
-            ));
+            .map_err(|e| format!("Failed to read HEAD: {}", e))?;
+        let remote_head = Command::new(&git_bin)
+            .args(["-C", ws_str, "rev-parse", "origin/main"])
+            .output()
+            .map_err(|e| format!("Failed to read origin/main: {}", e))?;
+        if local_head.status.success()
+            && remote_head.status.success()
+            && local_head.stdout == remote_head.stdout
+        {
+            info!("Agent workspace already up to date with {}", repo_url);
+            return Ok("Agent workspace already up to date".to_string());
         }
 
-        // 4. Restore user customized context files (including nested dirs)
+        // 4. Snapshot user context files (including nested subdirectories) before fast-forwarding.
+        let context_dir = workspace.join("context");
+        let mut context_snapshot: HashMap<PathBuf, Vec<u8>> = HashMap::new();
+        if context_dir.exists() {
+            snapshot_dir_recursive(&context_dir, &context_dir, &mut context_snapshot);
+        }
+
+        // 5. Fast-forward ONLY (refuses if the workspace has local commits or diverged history).
+        let merge_res = Command::new(&git_bin)
+            .args(["-C", ws_str, "merge", "--ff-only", "origin/main"])
+            .output()
+            .map_err(|e| format!("Failed to execute git merge --ff-only: {}", e))?;
+        if !merge_res.status.success() {
+            let msg = format!(
+                "Skipped workspace update: local commit(s) or diverged history detected (fast-forward refused): {}",
+                String::from_utf8_lossy(&merge_res.stderr).trim()
+            );
+            warn!("{}", msg);
+            return Err(msg);
+        }
+
+        // 6. Restore user customized context files (including nested dirs)
         if !context_snapshot.is_empty() {
             for (rel_path, bytes) in context_snapshot {
                 let dest = context_dir.join(rel_path);
@@ -653,8 +695,9 @@ mod tests {
         assert_eq!(env_after_init.trim(), format!("PROFILE_ID={}", profile_id));
         assert!(!env_after_init.contains("TURSO_AUTH_TOKEN"));
 
-        // 1. User customizes context (including a nested file)
-        let custom_biz = ws.join("context").join("business.md");
+        // 1. User adds custom untracked context files (including a nested file)
+        //    (Editing a *tracked* file skips the update instead — tested separately below.)
+        let custom_biz = ws.join("context").join("user-business.md");
         fs::write(&custom_biz, "Custom Business Content 12345").unwrap();
         let nested_ctx_dir = ws.join("context").join("sub");
         fs::create_dir_all(&nested_ctx_dir).unwrap();
@@ -806,5 +849,75 @@ mod tests {
         assert_eq!(fs::read_to_string(ws.join(".mcp.json")).unwrap(), "{not valid json");
 
         let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn test_sync_skips_when_tracked_skill_is_edited_or_local_commit_exists() {
+        let git_bin = find_git_binary().expect("Git must be installed for scaffold test");
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = Command::new(&git_bin).arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+
+        let unique_id = uuid::Uuid::new_v4().to_string();
+        let remote_repo = std::env::temp_dir().join(format!("bk_test_safe_remote_{}", unique_id));
+        let ws_dirty = std::env::temp_dir().join(format!("bk_test_safe_dirty_{}", unique_id));
+        let ws_commit = std::env::temp_dir().join(format!("bk_test_safe_commit_{}", unique_id));
+
+        fs::create_dir_all(remote_repo.join("skills").join("billing")).unwrap();
+        let skill_rel = Path::new("skills").join("billing").join("SKILL.md");
+        fs::write(remote_repo.join(&skill_rel), "# Billing v1").unwrap();
+        run_git(&remote_repo, &["init", "-b", "main"]);
+        run_git(&remote_repo, &["config", "user.email", "test@businesskit.test"]);
+        run_git(&remote_repo, &["config", "user.name", "Test"]);
+        run_git(&remote_repo, &["add", "."]);
+        run_git(&remote_repo, &["commit", "-m", "v1"]);
+        let remote_url = format!("file://{}", remote_repo.to_str().unwrap());
+
+        // Clone both workspaces at v1
+        sync_repo_from_url(&ws_dirty, &remote_url).unwrap();
+        sync_repo_from_url(&ws_commit, &remote_url).unwrap();
+
+        // Advance upstream to v2
+        fs::write(remote_repo.join(&skill_rel), "# Billing v2 upstream").unwrap();
+        run_git(&remote_repo, &["add", "."]);
+        run_git(&remote_repo, &["commit", "-m", "v2"]);
+
+        // Case 1: Edited tracked skill file -> update skipped, user edit intact
+        fs::write(ws_dirty.join(&skill_rel), "# User custom billing edit").unwrap();
+        let err_dirty = sync_repo_from_url(&ws_dirty, &remote_url)
+            .expect_err("dirty tracked file must skip update");
+        assert!(err_dirty.contains("Skipped workspace update"));
+        assert_eq!(
+            fs::read_to_string(ws_dirty.join(&skill_rel)).unwrap(),
+            "# User custom billing edit"
+        );
+
+        // Case 2: Local commit ahead of origin/main -> fast-forward refused, local commit intact
+        fs::write(ws_commit.join("LOCAL_NOTES.md"), "my local commit").unwrap();
+        run_git(&ws_commit, &["config", "user.email", "user@businesskit.test"]);
+        run_git(&ws_commit, &["config", "user.name", "User"]);
+        run_git(&ws_commit, &["add", "LOCAL_NOTES.md"]);
+        run_git(&ws_commit, &["commit", "-m", "user local commit"]);
+        let err_commit = sync_repo_from_url(&ws_commit, &remote_url)
+            .expect_err("local commit must refuse fast-forward");
+        assert!(err_commit.contains("Skipped workspace update"));
+        assert_eq!(
+            fs::read_to_string(ws_commit.join("LOCAL_NOTES.md")).unwrap(),
+            "my local commit"
+        );
+        assert_eq!(
+            fs::read_to_string(ws_commit.join(&skill_rel)).unwrap(),
+            "# Billing v1"
+        );
+
+        let _ = fs::remove_dir_all(&remote_repo);
+        let _ = fs::remove_dir_all(&ws_dirty);
+        let _ = fs::remove_dir_all(&ws_commit);
     }
 }
