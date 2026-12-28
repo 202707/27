@@ -600,7 +600,9 @@ export const OnlineOrderReviewSlideOver = component$<OnlineOrderReviewSlideOverP
                     invoices={creditContext.value.outstanding_invoices}
                     open={showOutstanding}
                     marginTop="0.5rem"
-                    paddingTop="0.4rem"
+                    paddingTop="0.5rem"
+                    horizontalPadding="1rem"
+                    bleedX="1rem"
                     onSelect$={$((inv: QuickInvoiceTarget) => {
                       selectedOutstandingInvoice.value = {
                         ...inv,

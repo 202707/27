@@ -28,7 +28,9 @@ import {
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import type { InvoiceDetail } from "./InvoiceDetailSlideOver";
-import { WhatsAppIcon, openWhatsAppInvoice, type PrintFormat } from "./InvoicePrintModal";
+import { BusinessKitWatermarkFooter, WhatsAppIcon, openWhatsAppInvoice, type PrintFormat } from "./InvoicePrintModal";
+import { DownloadToastBanner, showDownloadToast, type DownloadToastPayload } from "./DownloadToastBanner";
+import { nextPaintFrame, saveGeneratedPdf } from "~/lib/media-actions";
 import { fmtMoney, toLocalDateStr } from "~/lib/fin-format";
 
 export interface DemoBillGeneratorProps {
@@ -516,7 +518,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
   const isDownloadingPdf = useSignal(false);
   const isPrinting = useSignal(false);
   const isOpeningWhatsApp = useSignal(false);
-  const downloadToast = useSignal<string | null>(null);
+  const downloadToast = useSignal<DownloadToastPayload | null>(null);
   const activeStaffId = useSignal<string | null>(null);
 
   // Editable Header Details
@@ -966,57 +968,28 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
     if (!printElement) return;
     isDownloadingPdf.value = true;
     try {
+      await nextPaintFrame();
       const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
       const fileName = `${docNumber.value || "demo-bill"}.pdf`;
 
       // Record demo bill row
       await recordDemoBillAction("download_pdf");
 
-      // 1. Try Tauri Native Download (saves to public /storage/emulated/0/Download on Android or ~/Downloads on Desktop)
-      try {
-        const res = await invoke<{ file_path: string; file_name: string; directory?: string }>("shop_download_pdf", {
-          fileName,
-          base64Data: pdfBase64,
-        });
-        if (res?.file_path) {
-          downloadToast.value = `✓ Saved to Downloads (${res.file_name})`;
-          setTimeout(() => { downloadToast.value = null; }, 4500);
-          return;
-        }
-      } catch (tauriErr) {
-        console.warn("[DemoBillGenerator] shop_download_pdf fallback:", tauriErr);
-      }
-
-      // 2. Mobile (Android / iOS): Save via Web Share Sheet file export
-      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
-        try {
-          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: `Save Invoice ${docNumber.value || ""}`,
-              text: `Download Invoice ${docNumber.value || ""}`,
-            });
-            return;
-          }
-        } catch (shareErr) {
-          console.warn("[DemoBillGenerator] Mobile download/share sheet fallback:", shareErr);
-        }
-      }
-
-      // 3. Standard Web Browser File Download
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(pdfBlob);
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
-      downloadToast.value = `✓ Downloaded ${fileName}`;
-      setTimeout(() => { downloadToast.value = null; }, 4500);
+      const saved = await saveGeneratedPdf({
+        fileName,
+        pdfBase64,
+        pdfBlob,
+        title: `Save Invoice ${docNumber.value || ""}`,
+      });
+      showDownloadToast(downloadToast, {
+        message: saved.message,
+        filePath: saved.filePath,
+        fileName: saved.fileName,
+        blobKey: saved.blobKey,
+      });
     } catch (err) {
       console.error("[DemoBillGenerator] PDF download error:", err);
+      showDownloadToast(downloadToast, { message: "Failed to download PDF" });
     } finally {
       isDownloadingPdf.value = false;
     }
@@ -1582,11 +1555,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
             </div>
 
             {/* Toast Notification */}
-            {downloadToast.value && (
-              <div style={{ background: "#10b981", color: "#ffffff", padding: "0.35rem 0.65rem", fontSize: "0.72rem", fontWeight: "600", textAlign: "center", borderRadius: "0.375rem" }}>
-                {downloadToast.value}
-              </div>
-            )}
+            <DownloadToastBanner toast={downloadToast} inline />
 
             {/* Store Header Quick Configuration Drawer */}
             {showConfigDrawer.value && (
@@ -1932,9 +1901,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
 
                   {/* Watermark Branding Footer */}
                   {storeInfo.value.watermark !== 0 && (
-                    <div style={{ textAlign: "center", fontSize: "8.5px", color: "#555", marginTop: "8px", letterSpacing: "0.5px" }}>
-                      Bill Generated on BusinessKit App
-                    </div>
+                    <BusinessKitWatermarkFooter variant="dotmatrix" />
                   )}
                 </div>
               )}
@@ -2151,9 +2118,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
 
                   {/* Footer Watermark */}
                   {storeInfo.value.watermark !== 0 && (
-                    <div style={{ textAlign: "center", fontSize: "9px", color: "#9ca3af", marginTop: "18px", letterSpacing: "0.5px", borderTop: "1px solid #f3f4f6", paddingTop: "8px" }}>
-                      Bill Generated on BusinessKit App
-                    </div>
+                    <BusinessKitWatermarkFooter variant="standard" />
                   )}
                 </div>
               )}
@@ -2283,9 +2248,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
                       {storeInfo.value.terms}
                     </div>
                     {storeInfo.value.watermark !== 0 && (
-                      <div style={{ marginTop: "6px", fontSize: "8px", color: "#666", letterSpacing: "0.4px" }}>
-                        Bill Generated on BusinessKit App
-                      </div>
+                      <BusinessKitWatermarkFooter variant="thermal" />
                     )}
                   </div>
                 </div>

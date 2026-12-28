@@ -77,7 +77,95 @@ const STYLES = `
   .cust-refresh-spinning {
     animation: cust-spin 0.75s linear infinite;
   }
+  .cust-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+    flex-wrap: nowrap;
+  }
+  .cust-search-wrap {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 22rem;
+  }
+  .cust-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    border: none;
+    border-radius: 0.375rem;
+    padding: 0 0.875rem;
+    height: 2.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .cust-add-label-mobile {
+    display: none;
+  }
+  .cust-mobile-col {
+    display: none;
+  }
+  @media (max-width: 768px) {
+    .cust-mobile-col {
+      display: table-cell;
+    }
+    .cust-desktop-col {
+      display: none;
+    }
+  }
+  @media (max-width: 640px) {
+    .cust-add-btn {
+      padding: 0 0.65rem;
+      font-size: 0.8125rem;
+    }
+    .cust-add-label-desktop {
+      display: none;
+    }
+    .cust-add-label-mobile {
+      display: inline;
+    }
+  }
 `;
+
+const fmtMoney = (n: number) =>
+  `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const CustomerBalanceSummary = component$<{ customer: Customer }>(({ customer: c }) => (
+  <>
+    {c.wallet_balance && c.wallet_balance > 0 ? (
+      <div style={{ fontWeight: "600", color: "#10b981" }}>Wallet: {fmtMoney(c.wallet_balance)}</div>
+    ) : null}
+    {c.credit_used > 0 && (
+      <div style={{ fontSize: "0.725rem", color: "var(--error, #ef4444)", fontWeight: "600" }}>
+        Prior Dues: {fmtMoney(c.credit_used)}
+      </div>
+    )}
+    {c.credit_limit > 0 && (
+      <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>
+        {c.credit_used > 0 ? (
+          <>
+            Limit: {fmtMoney(Math.max(0, c.credit_limit - c.credit_used))}
+            <span style={{ textDecoration: "line-through", opacity: 0.6, marginLeft: "0.35rem" }}>
+              {fmtMoney(c.credit_limit)}
+            </span>
+          </>
+        ) : (
+          <>Limit: {fmtMoney(c.credit_limit)}</>
+        )}
+      </div>
+    )}
+    {!c.wallet_balance && !c.credit_limit && !c.credit_used && (
+      <div>{c.loyalty_pts.toFixed(0)} pts</div>
+    )}
+  </>
+));
 
 export default component$(() => {
   useStylesScoped$(STYLES);
@@ -210,14 +298,15 @@ export default component$(() => {
     finally { saving.value = false; }
   });
 
-  const fmtMoney = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const thStyle = { padding: "0.625rem 0.875rem", textAlign: "left" as const, fontWeight: "600", color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase" as const, letterSpacing: "0.04em", whiteSpace: "nowrap" as const };
+  const balTdStyle = { padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", fontSize: "0.8125rem", whiteSpace: "nowrap" as const };
 
   return (
     <>
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem", flexWrap: "wrap" }}>
-        <div style={{ position: "relative", flex: 1, minWidth: "12rem", maxWidth: "22rem" }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)" }}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      <div class="cust-toolbar">
+        <div class="cust-search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", pointerEvents: "none" }}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           <input type="search" placeholder="Search name, phone, GSTIN, tags, city…" value={search.value}
             onInput$={(e) => { search.value = (e.target as HTMLInputElement).value; }}
             style={{ ...inp, paddingLeft: "2rem" }} />
@@ -235,10 +324,14 @@ export default component$(() => {
             class={isRefreshing.value ? "cust-refresh-spinning" : ""}
           />
         </button>
-        <button type="button" onClick$={() => { showAdd.value = !showAdd.value; error.value = null; }}
-          style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1rem", height: "2.375rem", fontSize: "0.875rem", fontWeight: "600", cursor: "pointer" }}>
+        <button
+          type="button"
+          class="cust-add-btn"
+          onClick$={() => { showAdd.value = !showAdd.value; error.value = null; }}
+        >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Add Customer
+          <span class="cust-add-label-desktop">Add Customer</span>
+          <span class="cust-add-label-mobile">Customer</span>
         </button>
       </div>
 
@@ -249,7 +342,7 @@ export default component$(() => {
           {error.value && (
             <div style={{ padding: "0.5rem 0.75rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem", marginBottom: "1rem" }}>{error.value}</div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginBottom: "0.75rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem", marginBottom: "0.75rem" }}>
             <div>
               <label style={lbl}>Name / Firm Name *</label>
               <input type="text" value={fname.value} onInput$={(e) => { fname.value = (e.target as HTMLInputElement).value; }} placeholder="e.g. M/S VISHAL ENTERPRISES" style={inp} />
@@ -366,13 +459,18 @@ export default component$(() => {
           {search.value ? "No customers match your search." : "No customers added yet."}
         </div>
       ) : (
-        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
+        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
             <thead>
               <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
-                {["Name / Firm", "Phone / Contact", "GSTIN / DL No", "Location", "Orders", "Total Spent", "Wallet (Credit) / Limit"].map(h => (
-                  <th key={h} style={{ padding: "0.625rem 0.875rem", textAlign: "left", fontWeight: "600", color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>{h}</th>
-                ))}
+                <th style={thStyle}>Name / Firm</th>
+                <th class="cust-mobile-col" style={thStyle}>Wallet (Credit) / Limit</th>
+                <th style={thStyle}>Phone / Contact</th>
+                <th style={thStyle}>GSTIN / DL No</th>
+                <th style={thStyle}>Location</th>
+                <th style={thStyle}>Orders</th>
+                <th style={thStyle}>Total Spent</th>
+                <th class="cust-desktop-col" style={thStyle}>Wallet (Credit) / Limit</th>
               </tr>
             </thead>
             <tbody>
@@ -393,7 +491,7 @@ export default component$(() => {
                   <tr key={c.id}
                     onClick$={$(() => openDetail(c))}
                     style={{ borderBottom: "1px solid var(--border)", cursor: "pointer", transition: "background 120ms" }}>
-                    <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
                         <span>{c.name}</span>
                         {matchedPl && (
@@ -410,40 +508,25 @@ export default component$(() => {
                         </div>
                       )}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
+                    <td class="cust-mobile-col" style={balTdStyle}>
+                      <CustomerBalanceSummary customer={c} />
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                       <div>{c.phone || "—"}</div>
                       {c.email && <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>{c.email}</div>}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", fontFamily: "monospace" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", fontFamily: "monospace", whiteSpace: "nowrap" }}>
                       {c.gstin && <div>GST: {c.gstin}</div>}
                       {c.dl_no && <div>DL: {c.dl_no}</div>}
                       {!c.gstin && !c.dl_no && <span>—</span>}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>
                       {c.city || c.state ? `${c.city ?? ""}${c.state ? `, ${c.state}` : ""}${c.pincode ? ` - ${c.pincode}` : ""}` : (c.pincode ?? "—")}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{c.total_orders}</td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>{fmtMoney(c.total_spent)}</td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", fontSize: "0.8125rem" }}>
-                      {c.wallet_balance && c.wallet_balance > 0 ? (
-                        <div style={{ fontWeight: "600", color: "#10b981" }}>Wallet: {fmtMoney(c.wallet_balance)}</div>
-                      ) : null}
-                      {c.credit_used > 0 && <div style={{ fontSize: "0.725rem", color: "var(--error, #ef4444)", fontWeight: "600" }}>Prior Dues: {fmtMoney(c.credit_used)}</div>}
-                      {c.credit_limit > 0 && (
-                        <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>
-                          {c.credit_used > 0 ? (
-                            <>
-                              Limit: {fmtMoney(Math.max(0, c.credit_limit - c.credit_used))}
-                              <span style={{ textDecoration: "line-through", opacity: 0.6, marginLeft: "0.35rem" }}>
-                                {fmtMoney(c.credit_limit)}
-                              </span>
-                            </>
-                          ) : (
-                            <>Limit: {fmtMoney(c.credit_limit)}</>
-                          )}
-                        </div>
-                      )}
-                      {!c.wallet_balance && !c.credit_limit && !c.credit_used && <div>{c.loyalty_pts.toFixed(0)} pts</div>}
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c.total_orders}</td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500", whiteSpace: "nowrap" }}>{fmtMoney(c.total_spent)}</td>
+                    <td class="cust-desktop-col" style={balTdStyle}>
+                      <CustomerBalanceSummary customer={c} />
                     </td>
                   </tr>
                 );

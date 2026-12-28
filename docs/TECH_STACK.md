@@ -4,7 +4,7 @@
 
 | Layer | Technology | Version | Purpose & Rationale |
 |-------|------------|---------|─────────────────────|
-| **App Framework** | Tauri v2 | `2.11.2` | Lightweight cross-platform native wrapper for macOS, iOS, Android, and Windows (`0.0.29`, `SCHEMA_VERSION` `"0.0.29"`, desktop `tray-icon` opt-in). |
+| **App Framework** | Tauri v2 | `2.11.2` | Lightweight cross-platform native wrapper for macOS, iOS, Android, and Windows (`0.0.33`, `SCHEMA_VERSION` `"0.0.32"`, `chrono-tz` `"0.10"`, desktop `tray-icon` opt-in). |
 | **Frontend UI** | Qwik SSG | `1.20.0` | High-performance resumable UI framework generating pure static HTML/JS for Tauri webview. |
 | **Backend Runtime** | Rust | `1.77.2+` | Safe, high-performance native backend handling SQLite IPC, encryption, network, and keychain. |
 | **Styling** | Tailwind CSS | `v4.3.2` | Utility-first CSS engine powering UI components and layout responsive breakpoints. |
@@ -14,9 +14,9 @@
 | **QR Code Engine** | `qrcode` | `1.5.4` | Dynamic QR generation for UPI payments, e-Invoice IRNs, and stay/event check-in gates. |
 | **Terminal Emulator** | `xterm` & `xterm-addon-fit` | `^5.3.0` / `^0.8.0` | High-performance ANSI terminal frontend for interactive agent PTY sessions. |
 | **Pseudo-Terminal (PTY)** | `portable-pty` | `0.8` | Cross-platform Rust native PTY manager (desktop builds only). |
-| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio & HTTP | Desktop stdio (`--mcp`), standalone `businesskit-agent` CLI (`128` tools in `tools.json`), and HMAC-signed Worker `/mcp` (`126` shared tools across `11` domains). |
+| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio & HTTP | Desktop stdio (`--mcp`, `--profile`-locked), standalone `businesskit-agent` CLI (`140` tools across `12` domains in `tools.json`), and canonical-HMAC-signed Worker `/mcp` (`131` tools via `tools.json` `surfaces` allowlist). |
 | **Artifacts & Video Engine** | `@hyperframes/sdk` & `@hyperframes/player` | `0.10.10` | Browser composition playback/timeline SDK (`0.10.10`) and desktop `npx hyperframes@0.10.10 render` MP4 export for HTML video artifacts. |
-| **Automations (Cloud & Local)** | Cloudflare Workflows + Rust `local_runner` | `AgentRunnerWorkflow` | Durable cloud `flow_steps` & autonomous `ai` loops (`*/5` cron dispatcher) plus desktop local runner (`delayed` persistence, heartbeat, >2h late approval gates, App-only canonical actions). |
+| **Automations & Bots (Cloud & Local)** | Cloudflare Workflows + Rust `local_runner` / `bots` | `AgentRunnerWorkflow` | Durable cloud `flow_steps`, autonomous loops, and published Cloud Bot Routines + child-Workflow delegation (`*/5` cron dispatcher, Connections-only LLM keys) plus desktop local runner (`delayed` persistence, heartbeat, >2h late approval gates, App-only canonical actions, `bot_groups`). |
 | **LLM Streaming Runtime** | Multi-Provider Engine | Native HTTP SSE | Resilient SSE streaming for Anthropic Claude, OpenAI, Gemini, DeepSeek, Ollama, Groq, OpenRouter (plus Worker `fetch` Cloud LLM calls). |
 
 ---
@@ -29,7 +29,7 @@
 - **Crypto & Vault**:
   - `aes-gcm` (v0.10): Authenticated AES-256-GCM encryption for credentials on disk and in transit.
   - `pbkdf2` (v0.12): Key derivation (100k rounds, HMAC-SHA256).
-- **In-Memory RAM Caching**: Active decrypted credentials and database connections are stored in RAM (`AppState.user_db`, `ready_profiles`) with local AES-256 `.dat` file fallback. OS Keychain is deprecated to prevent OS modal freezes.
+- **In-Memory RAM Caching**: Active decrypted credentials and database connections are stored in RAM per window/profile (`AppState.user_dbs`, `window_profiles`, `profile_orgs`, `org_licenses`, `session_profiles`, `ready_profiles`) with local AES-256 `.dat` file fallback. OS Keychain is deprecated to prevent OS modal freezes.
 
 ---
 

@@ -25,6 +25,8 @@ import {
   LuBuilding,
   LuSettings2,
   LuImage,
+  LuCopy,
+  LuCheck,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import type { DocumentPayment, InvoiceDetail, InvoiceLine } from "./InvoiceDetailSlideOver";
@@ -33,6 +35,8 @@ import { safeInvoke } from "~/lib/ipc";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
 import { OriginalAttachmentViewer } from "./OriginalAttachmentViewer";
 import { QRCodeView } from "~/components/QRCode";
+import { DownloadToastBanner, showDownloadToast, type DownloadToastPayload } from "./DownloadToastBanner";
+import { buildWhatsAppSendUrl, nextPaintFrame, openExternalUrl, saveGeneratedPdf, type DownloadAttachmentResult } from "~/lib/media-actions";
 
 export type PrintFormat = "dotmatrix" | "thermal" | "standard" | "original";
 
@@ -48,6 +52,51 @@ export const WhatsAppIcon = component$<{ style?: any; class?: string }>(({ style
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.82 11.82 0 00-3.48-8.413z" />
   </svg>
 ));
+
+export const BusinessKitMarkIcon = component$<{ style?: any; class?: string }>(({ style, class: className }) => (
+  <svg
+    viewBox="0 0 28 28"
+    width="1.25em"
+    height="1.25em"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    style={style}
+    class={className}
+  >
+    <path
+      d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+));
+
+export const BusinessKitWatermarkFooter = component$<{ variant: "dotmatrix" | "thermal" | "standard" }>(({ variant }) => {
+  const styles =
+    variant === "dotmatrix"
+      ? { fontSize: "8.5px", color: "#555", marginTop: "8px", letterSpacing: "0.5px" }
+      : variant === "thermal"
+        ? { fontSize: "8px", color: "#666", marginTop: "6px", letterSpacing: "0.4px" }
+        : { fontSize: "9px", color: "#9ca3af", marginTop: "18px", letterSpacing: "0.5px", borderTop: "1px solid #f3f4f6", paddingTop: "8px" };
+
+  return (
+    <div
+      style={{
+        ...styles,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "4px",
+        textAlign: "center",
+      }}
+    >
+      <BusinessKitMarkIcon style={{ flexShrink: 0 }} />
+      <span>Bill Generated on BusinessKit App</span>
+    </div>
+  );
+});
 
 export function buildInvoiceWhatsAppMessage(
   inv: {
@@ -123,6 +172,8 @@ export function buildInvoiceWhatsAppMessage(
 
   lines.push(`----------------------------------------`);
   lines.push(`Thank you for your business!`);
+  lines.push(``);
+  lines.push(`Download App https://businesskit.io`);
 
   return lines.join("\r\n");
 }
@@ -146,44 +197,29 @@ export async function openWhatsAppInvoice(
   storeName?: string
 ) {
   let fullInv = inv;
-  if ((!inv.lines || inv.lines.length === 0) && inv.id) {
+  if ((!inv.lines || inv.lines.length === 0 || (!phone && !inv.customer_phone)) && inv.id) {
     try {
       const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
-      if (detail && detail.lines) {
+      if (detail) {
         fullInv = detail;
       }
     } catch { /* noop */ }
   }
 
   const text = buildInvoiceWhatsAppMessage(fullInv, storeName);
-  let cleanPhone = (phone || fullInv.customer_phone || "").replace(/\D/g, "");
-  if (cleanPhone.length === 10) {
-    cleanPhone = "91" + cleanPhone;
-  }
-  const encodedText = encodeURIComponent(text);
   const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const url = buildWhatsAppSendUrl(text, phone || fullInv.customer_phone);
 
-  // Direct desktop web.whatsapp.com avoids intermediate redirect page which strips newlines on desktop browsers
-  const baseUrl = isMobile ? "https://api.whatsapp.com/send" : "https://web.whatsapp.com/send";
-  const url = cleanPhone
-    ? `${baseUrl}?phone=${cleanPhone}&text=${encodedText}`
-    : `${baseUrl}?text=${encodedText}`;
+  // 1. Try native backend / plugin URL openers (Android / iOS / Desktop)
+  const opened = await openExternalUrl(url);
+  if (opened) return;
 
-  // 1. Try native backend URL opener (opens system browser or WhatsApp app directly on Android / iOS / Desktop)
-  try {
-    await invoke("shop_open_url", { url });
-    return;
-  } catch (tauriErr) {
-    console.warn("[WhatsApp] shop_open_url fallback:", tauriErr);
-  }
-
-  // 2. Try Tauri plugin shell
-  try {
-    const { open } = await import("@tauri-apps/plugin-shell");
-    await open(url);
-    return;
-  } catch (err) {
-    console.warn("[WhatsApp] plugin-shell fallback:", err);
+  // 2. Mobile native share sheet fallback
+  if (isMobile && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: `Invoice ${fullInv.doc_number}`, text });
+      return;
+    } catch { /* cancelled or unsupported */ }
   }
 
   // 3. Web fallback
@@ -485,38 +521,43 @@ const STYLES = `
     gap: 0.35rem;
     white-space: nowrap;
     width: auto;
+    background: var(--field-fill);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .action-btn:hover:not(:disabled) {
+    border-color: var(--accent);
   }
 
   .action-btn-header {
-    background: var(--surface-3);
-    color: var(--text-secondary);
-    border: 1px solid var(--border);
     font-size: 0.75rem;
     padding: 0 0.65rem;
+    color: var(--text-secondary);
   }
 
-  .action-btn-print {
-    background: var(--button-primary-bg);
-    color: var(--button-primary-text);
-    border: none;
-  }
-
-  .action-btn-pdf {
-    background: var(--surface-3);
+  .action-btn-print,
+  .action-btn-pdf,
+  .action-btn-copy {
+    background: var(--field-fill);
     color: var(--text-primary);
     border: 1px solid var(--border);
   }
 
   .action-btn-whatsapp {
-    background: #25D366;
-    color: #ffffff;
-    border: none;
+    width: 2rem;
+    padding: 0;
+    flex-shrink: 0;
+    background: var(--field-fill);
+    color: #25D366;
+    border: 1px solid var(--border);
   }
 
   .thermal-select {
     height: 2rem;
     padding: 0 0.5rem;
-    background: var(--surface-3);
+    background: var(--field-fill);
     border: 1px solid var(--border);
     border-radius: 0.375rem;
     font-size: 0.75rem;
@@ -611,6 +652,13 @@ const STYLES = `
       padding: 0 0.35rem;
       font-size: 0.75rem;
     }
+    .action-btn-whatsapp {
+      flex: 0 0 2rem !important;
+      width: 2rem !important;
+      min-width: 2rem !important;
+      height: 2rem !important;
+      padding: 0 !important;
+    }
     .preview-container {
       padding: 0.75rem 0.375rem;
       display: block;
@@ -620,18 +668,17 @@ const STYLES = `
       min-height: 0;
     }
     .preview-container.is-original {
-      padding: 0 !important;
+      padding: 0.5rem !important;
       overflow-x: hidden;
     }
     .print-canvas.is-original {
-      padding: 0.25rem 0 1rem !important;
+      padding: 0.5rem !important;
       border: none !important;
-      border-radius: 0 !important;
       box-shadow: none !important;
       background: transparent !important;
     }
     .original-meta-bar {
-      padding: 0.625rem 0.875rem 0.75rem !important;
+      padding: 0.25rem 0.25rem 0.5rem !important;
     }
   }
 
@@ -696,7 +743,8 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   const isDownloadingPdf = useSignal(false);
   const isPrinting = useSignal(false);
   const isOpeningWhatsApp = useSignal(false);
-  const downloadToast = useSignal<string | null>(null);
+  const copiedWhatsAppText = useSignal(false);
+  const downloadToast = useSignal<DownloadToastPayload | null>(null);
   const einvoiceInfo = useSignal<any | null>(null);
   const attachedMedia = useSignal<MediaItem | null>(null);
   const loadingMedia = useSignal(false);
@@ -948,6 +996,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
     isPrinting.value = true;
     try {
+      await nextPaintFrame();
       const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
       const fileName = `${inv.doc_number || "invoice"}.pdf`;
 
@@ -995,54 +1044,24 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
     if (!printElement) return;
     isDownloadingPdf.value = true;
     try {
+      await nextPaintFrame();
       const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
       const fileName = `${inv.doc_number || "invoice"}.pdf`;
-
-      // 1. Try Tauri Native Download (saves to public /storage/emulated/0/Download on Android or ~/Downloads on Desktop)
-      try {
-        const res = await invoke<{ file_path: string; file_name: string; directory: string }>("shop_download_pdf", {
-          fileName,
-          base64Data: pdfBase64,
-        });
-        if (res?.file_path) {
-          downloadToast.value = `✓ Saved to Downloads (${res.file_name})`;
-          setTimeout(() => { downloadToast.value = null; }, 4500);
-          return;
-        }
-      } catch (tauriErr) {
-        console.warn("[InvoicePrintModal] shop_download_pdf fallback:", tauriErr);
-      }
-
-      // 2. Mobile (Android / iOS): Save via Web Share Sheet file export
-      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
-        try {
-          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: `Save Invoice ${inv.doc_number || ""}`,
-              text: `Download Invoice ${inv.doc_number || ""}`,
-            });
-            return;
-          }
-        } catch (shareErr) {
-          console.warn("[InvoicePrintModal] Mobile download/share sheet fallback:", shareErr);
-        }
-      }
-
-      // 3. Standard Web Browser File Download
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(pdfBlob);
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
-      downloadToast.value = `✓ Downloaded ${fileName}`;
-      setTimeout(() => { downloadToast.value = null; }, 4500);
+      const saved = await saveGeneratedPdf({
+        fileName,
+        pdfBase64,
+        pdfBlob,
+        title: `Save Invoice ${inv.doc_number || ""}`,
+      });
+      showDownloadToast(downloadToast, {
+        message: saved.message,
+        filePath: saved.filePath,
+        fileName: saved.fileName,
+        blobKey: saved.blobKey,
+      });
     } catch (err) {
       console.error("[InvoicePrintModal] PDF download error:", err);
+      showDownloadToast(downloadToast, { message: "Failed to export PDF" });
     } finally {
       isDownloadingPdf.value = false;
     }
@@ -1061,13 +1080,43 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
     }
   });
 
+  const handleCopyWhatsAppText = $(async () => {
+    try {
+      let fullInv = inv;
+      if ((!inv.lines || inv.lines.length === 0) && inv.id) {
+        try {
+          const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+          if (detail && detail.lines) {
+            fullInv = detail;
+          }
+        } catch { /* noop */ }
+      }
+      const text = buildInvoiceWhatsAppMessage(fullInv, storeInfo.value.name);
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else if (typeof document !== "undefined") {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      copiedWhatsAppText.value = true;
+      showDownloadToast(downloadToast, { message: "✓ Copied invoice summary", durationMs: 2500 });
+      setTimeout(() => {
+        copiedWhatsAppText.value = false;
+      }, 2500);
+    } catch (e) {
+      console.error("[InvoicePrintModal] Copy failed:", e);
+    }
+  });
+
   return (
     <div class="print-overlay" data-modal-overlay="true" style={props.zIndex ? { zIndex: props.zIndex } : undefined} onClick$={() => { props.open.value = false; }}>
-      {downloadToast.value && (
-        <div class="toast-banner">
-          <span>{downloadToast.value}</span>
-        </div>
-      )}
+      <DownloadToastBanner toast={downloadToast} />
 
       <div class="print-modal" onClick$={(e) => e.stopPropagation()}>
         {/* ── Modal Topbar ────────────────────────────────────────── */}
@@ -1223,17 +1272,31 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
             <button
               type="button"
+              onClick$={handleCopyWhatsAppText}
+              title="Copy invoice message (same as WhatsApp)"
+              class="action-btn action-btn-copy"
+            >
+              {copiedWhatsAppText.value ? (
+                <LuCheck style="width:0.875rem;height:0.875rem;color:#10b981;" />
+              ) : (
+                <LuCopy style="width:0.875rem;height:0.875rem;" />
+              )}
+              {copiedWhatsAppText.value ? "Copied" : "Copy"}
+            </button>
+
+            <button
+              type="button"
               onClick$={handleWhatsApp}
               disabled={isOpeningWhatsApp.value}
               title="Share invoice on WhatsApp"
+              aria-label="Share invoice on WhatsApp"
               class="action-btn action-btn-whatsapp"
             >
               {isOpeningWhatsApp.value ? (
-                <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
+                <LuLoader2 style="width:1rem;height:1rem;animation:spin 1s linear infinite;flex-shrink:0;" />
               ) : (
-                <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
+                <WhatsAppIcon style={{ width: "1.05rem", height: "1.05rem", flexShrink: 0 }} />
               )}
-              {isOpeningWhatsApp.value ? "Opening…" : "WhatsApp"}
             </button>
           </div>
         </div>
@@ -1669,9 +1732,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
                   {/* Watermark Branding Footer */}
                   {storeInfo.value.watermark !== 0 && (
-                    <div style={{ textAlign: "center", fontSize: "8.5px", color: "#555", marginTop: "8px", letterSpacing: "0.5px" }}>
-                      Bill Generated on BusinessKit App
-                    </div>
+                    <BusinessKitWatermarkFooter variant="dotmatrix" />
                   )}
                 </div>
               </div>
@@ -1827,9 +1888,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     {storeInfo.value.terms || "Goods once sold will not be returned."}
                   </div>
                   {storeInfo.value.watermark !== 0 && (
-                    <div style={{ marginTop: "6px", fontSize: "8px", color: "#666", letterSpacing: "0.4px" }}>
-                      Bill Generated on BusinessKit App
-                    </div>
+                    <BusinessKitWatermarkFooter variant="thermal" />
                   )}
                 </div>
               </div>
@@ -2119,9 +2178,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
                 {/* Footer Watermark */}
                 {storeInfo.value.watermark !== 0 && (
-                  <div style={{ textAlign: "center", fontSize: "9px", color: "#9ca3af", marginTop: "18px", letterSpacing: "0.5px", borderTop: "1px solid #f3f4f6", paddingTop: "8px" }}>
-                    Bill Generated on BusinessKit App
-                  </div>
+                  <BusinessKitWatermarkFooter variant="standard" />
                 )}
               </div>
             )}
@@ -2136,8 +2193,21 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                 loadingMedia={loadingMedia.value}
                 title="Bill File"
                 emptyMessage={`No bill photo or document was attached to invoice ${inv.doc_number}.`}
+                downloadFileName={`Invoice_${inv.doc_number || "Attachment"}`}
                 rotation={imageRotation}
                 imgDims={imgDims}
+                onNotify$={$((payload: string | DownloadAttachmentResult) => {
+                  if (typeof payload === "string") {
+                    showDownloadToast(downloadToast, { message: payload });
+                  } else {
+                    showDownloadToast(downloadToast, {
+                      message: payload.message,
+                      filePath: payload.filePath,
+                      fileName: payload.fileName,
+                      blobKey: payload.blobKey,
+                    });
+                  }
+                })}
               />
             )}
 

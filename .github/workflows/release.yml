@@ -313,7 +313,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Upload to Google Play (Internal Track)
+      - name: Upload to Google Play (Closed Testing / Alpha Track)
         if: env.HAVE_PLAY_JSON == 'true'
         env:
           HAVE_PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
@@ -323,13 +323,13 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: io.businesskit.desktop
           releaseFiles: src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
-          track: internal
+          tracks: alpha
 
   release-ios:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'ios-only' || inputs.target_job == 'ios-and-linux'))
     permissions:
       contents: write
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
         with:
@@ -351,16 +351,20 @@ jobs:
           echo "Resolved release tag: $TAG"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
 
-      - name: Select Xcode 26+
+      - name: Select Xcode 27+
         run: |
-          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          XCODE_PATH=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$XCODE_PATH" ]; then
+            XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          fi
           if [ -n "$XCODE_PATH" ]; then
             echo "Selecting $XCODE_PATH..."
             sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           else
-            echo "Warning: No Xcode 26 found. Using system default."
+            echo "Warning: No Xcode 27/26 found. Using system default."
           fi
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable

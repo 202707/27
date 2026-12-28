@@ -1,19 +1,51 @@
-warning: static `ALLOW_APP_QUIT` is never used
-  --> src/lib.rs:15:8
+warning: unused import: `Emitter`
+  --> src/commands/agents/chat.rs:21:24
    |
-15 | static ALLOW_APP_QUIT: AtomicBool = AtomicBool::new(false);
-   |        ^^^^^^^^^^^^^^
+21 | use tauri::{AppHandle, Emitter, State};
+   |                        ^^^^^^^
    |
-   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-warning: function `should_hide_on_close` is never used
-  --> src/lib.rs:19:15
+warning: unused import: `Emitter`
+  --> src/commands/agents/cli.rs:36:24
    |
-19 | pub(crate) fn should_hide_on_close(
-   |               ^^^^^^^^^^^^^^^^^^^^
+36 | use tauri::{AppHandle, Emitter, State};
+   |                        ^^^^^^^
 
-warning: function `load_keep_running_in_background_pref` is never used
-  --> src/lib.rs:27:15
+warning: unused import: `Emitter`
+  --> src/commands/agents/pty.rs:26:24
    |
-27 | pub(crate) fn load_keep_running_in_background_pref() -> bool {
-   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+26 | use tauri::{AppHandle, Emitter, Manager, State};
+   |                        ^^^^^^^
+
+warning: unused import: `tauri::Emitter`
+    --> src/commands/artifacts.rs:1211:13
+     |
+1211 |         use tauri::Emitter;
+     |             ^^^^^^^^^^^^^^
+
+warning: unused import: `Emitter`
+  --> src/commands/deploy.rs:44:24
+   |
+44 | use tauri::{AppHandle, Emitter, State};
+   |                        ^^^^^^^
+
+warning: unused import: `Emitter`
+  --> src/commands/inbox/provider.rs:29:13
+   |
+29 | use tauri::{Emitter, State};
+   |             ^^^^^^^
+
+warning: unused import: `tauri::Emitter`
+ --> src/commands/social/inbox.rs:6:5
+  |
+6 | use tauri::Emitter;
+  |     ^^^^^^^^^^^^^^
+
+warning: unused import: `Emitter`
+  --> src/commands/social/posts.rs:12:13
+   |
+12 | use tauri::{Emitter, State};
+   |             ^^^^^^^
+
+    Building [=======================> ] 771/773: businesskit  

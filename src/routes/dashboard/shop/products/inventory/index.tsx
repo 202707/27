@@ -34,6 +34,7 @@ import { useNavigate } from "@builder.io/qwik-city";
 import {
   LuPlus,
   LuEye,
+  LuPencil,
   LuBell,
   LuRefreshCw,
   LuSearch,
@@ -414,7 +415,60 @@ const STYLES = `
       width: auto;
     }
   }
+  .inv-table-row:hover {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .inv-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    justify-content: flex-end;
+  }
+  .inv-action-btn {
+    padding: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+  }
+  .inv-action-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--accent, #3b82f6);
+  }
+  .inv-action-btn.view {
+    padding: 0.375rem 0.625rem;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
 `;
+
+const CHIP_TONES = {
+  green: { bg: "rgba(16,185,129,0.12)", text: "#10b981", border: "rgba(16,185,129,0.3)" },
+  amber: { bg: "rgba(245,158,11,0.12)", text: "#f59e0b", border: "rgba(245,158,11,0.3)" },
+  red:   { bg: "rgba(239,68,68,0.12)",  text: "#ef4444", border: "rgba(239,68,68,0.3)" },
+} as const;
+
+const statusChipStyle = (tone: keyof typeof CHIP_TONES) => {
+  const c = CHIP_TONES[tone];
+  return {
+    display: "inline-block",
+    padding: "0.15rem 0.6rem",
+    borderRadius: "9999px",
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    background: c.bg,
+    color: c.text,
+    border: `1px solid ${c.border}`,
+    whiteSpace: "nowrap" as const,
+  };
+};
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -1285,11 +1339,11 @@ export default component$(() => {
                     <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", color: pos.qty_on_hand <= 0 ? "var(--error)" : "var(--text-primary)" }}>{fmt(pos.qty_on_hand)}</td>
                     <td style={{ padding: "0.625rem 0.875rem", textAlign: "center" }}>
                       {pos.qty_on_hand <= 0 ? (
-                        <span style={{ background: "rgba(239,68,68,0.12)", color: "var(--error)", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Out of stock</span>
+                        <span style={statusChipStyle("red")}>Out of stock</span>
                       ) : pos.is_low ? (
-                        <span style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Low</span>
+                        <span style={statusChipStyle("amber")}>Low</span>
                       ) : (
-                        <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>OK</span>
+                        <span style={statusChipStyle("green")}>OK</span>
                       )}
                     </td>
                     <td style={{ padding: "0.625rem 0.75rem", textAlign: "center", whiteSpace: "nowrap" }}>
@@ -1538,6 +1592,7 @@ export default component$(() => {
                 {filteredReceipts.value.map(r => (
                   <tr
                     key={r.id}
+                    class="inv-table-row"
                     style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
                     onClick$={() => openEditReceipt(r)}
                   >
@@ -1571,8 +1626,15 @@ export default component$(() => {
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>
                       {fmtDate(r.vendor_bill_date || r.doc_date || r.created_at)}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontWeight: "500", whiteSpace: "nowrap" }}>
-                      {r.vendor_name || "—"}
+                    <td
+                      title={r.vendor_name || undefined}
+                      style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontWeight: "500", whiteSpace: "nowrap" }}
+                    >
+                      {r.vendor_name
+                        ? r.vendor_name.length > 18
+                          ? `${r.vendor_name.slice(0, 18)}...`
+                          : r.vendor_name
+                        : "—"}
                     </td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                       {r.warehouse_name || "Main Warehouse"}
@@ -1589,57 +1651,38 @@ export default component$(() => {
                     </td>
                     <td style={{ padding: "0.625rem 0.875rem", textAlign: "center", whiteSpace: "nowrap" }}>
                       {r.status === "paid" ? (
-                        <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600", whiteSpace: "nowrap" }}>Paid</span>
+                        <span style={statusChipStyle("green")}>Paid</span>
                       ) : r.status === "partial" ? (
-                        <span style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600", whiteSpace: "nowrap" }}>Partial</span>
+                        <span style={statusChipStyle("amber")}>Partial</span>
                       ) : (
-                        <span style={{ background: "rgba(239,68,68,0.12)", color: "var(--error)", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600", whiteSpace: "nowrap" }}>Unpaid / Credit</span>
+                        <span style={statusChipStyle("red")}>Unpaid / Credit</span>
                       )}
                     </td>
-                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center", whiteSpace: "nowrap" }}>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                      <div class="inv-row-actions">
                         <button
                           type="button"
+                          class="inv-action-btn view"
                           title="View / Print Invoice"
                           onClick$={(e) => {
                             e.stopPropagation();
                             openViewReceipt(r);
                           }}
-                          style={{
-                            background: "var(--surface-3)",
-                            border: "1px solid var(--border)",
-                            borderRadius: "0.375rem",
-                            padding: "0.25rem 0.5rem",
-                            fontSize: "0.75rem",
-                            fontWeight: "600",
-                            color: "var(--text-primary)",
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.25rem",
-                          }}
                         >
-                          <LuEye style={{ width: "0.875rem", height: "0.875rem" }} />
+                          <LuEye style={{ width: "1rem", height: "1rem" }} />
                           <span>View</span>
                         </button>
                         <button
                           type="button"
+                          class="inv-action-btn"
+                          title="Edit Purchase Receipt"
+                          aria-label="Edit Purchase Receipt"
                           onClick$={(e) => {
                             e.stopPropagation();
                             openEditReceipt(r);
                           }}
-                          style={{
-                            background: "var(--surface-3)",
-                            border: "1px solid var(--border)",
-                            borderRadius: "0.375rem",
-                            padding: "0.25rem 0.5rem",
-                            fontSize: "0.75rem",
-                            fontWeight: "600",
-                            color: "var(--accent)",
-                            cursor: "pointer",
-                          }}
                         >
-                          Edit
+                          <LuPencil style={{ width: "1rem", height: "1rem" }} />
                         </button>
                       </div>
                     </td>

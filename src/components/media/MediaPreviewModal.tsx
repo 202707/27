@@ -16,6 +16,7 @@ import {
   LuX,
   LuCopy,
   LuCheck,
+  LuDownload,
   LuExternalLink,
   LuImage,
   LuFile,
@@ -25,6 +26,12 @@ import {
   LuTrash2,
 } from "@qwikest/icons/lucide";
 import type { MediaItem } from "./MediaPickerModal";
+import {
+  downloadAttachmentFile,
+  getPdfEmbedUrl,
+  isAndroidDevice,
+  openExternalUrl,
+} from "~/lib/media-actions";
 
 export interface MediaPreviewModalProps {
   item: Signal<MediaItem | null>;
@@ -42,6 +49,8 @@ export const MediaPreviewModal = component$<MediaPreviewModalProps>(({
   onClose$,
 }) => {
   const isCopied = useSignal(false);
+  const isDownloading = useSignal(false);
+  const downloadNotice = useSignal<string | null>(null);
   const isSaving = useSignal(false);
   const isDeleting = useSignal(false);
   const saveSuccess = useSignal(false);
@@ -141,7 +150,36 @@ export const MediaPreviewModal = component$<MediaPreviewModalProps>(({
 
   const current = item.value;
   const isImage = current.file_type === "image" || current.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i);
-  const isPdfOrDoc = current.file_type === "document" || current.url.toLowerCase().endsWith(".pdf");
+  const isPdfOrDoc =
+    current.file_type === "document" ||
+    current.url.toLowerCase().endsWith(".pdf") ||
+    current.url.toLowerCase().includes(".pdf?") ||
+    current.mime_type === "application/pdf" ||
+    Boolean(current.mime_type?.includes("pdf"));
+  const isAndroid = isAndroidDevice();
+  const isRemoteHttp = current.url.startsWith("http://") || current.url.startsWith("https://");
+  const pdfSrc = getPdfEmbedUrl(current.url, current.url);
+
+  const handleDownload = $(async () => {
+    if (!current.url || isDownloading.value) return;
+    isDownloading.value = true;
+    downloadNotice.value = null;
+    try {
+      const res = await downloadAttachmentFile({
+        rawUrl: current.url,
+        displayUrl: current.url,
+        fileName: current.filename || current.name || "attachment",
+      });
+      downloadNotice.value = res.message;
+      setTimeout(() => {
+        if (downloadNotice.value === res.message) downloadNotice.value = null;
+      }, 4000);
+    } catch (err: any) {
+      downloadNotice.value = `Download failed: ${err?.message || String(err)}`;
+    } finally {
+      isDownloading.value = false;
+    }
+  });
 
   return (
     <div
@@ -273,10 +311,9 @@ export const MediaPreviewModal = component$<MediaPreviewModalProps>(({
               )}
             </button>
 
-            <a
-              href={current.url}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick$={() => openExternalUrl(current.url)}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -289,13 +326,39 @@ export const MediaPreviewModal = component$<MediaPreviewModalProps>(({
                 fontSize: "0.75rem",
                 fontWeight: 500,
                 color: "var(--text-primary, #ffffff)",
-                textDecoration: "none",
                 cursor: "pointer",
               }}
             >
               <LuExternalLink style="width:0.875rem;height:0.875rem;" />
               <span>Open</span>
-            </a>
+            </button>
+
+            <button
+              type="button"
+              onClick$={handleDownload}
+              disabled={isDownloading.value}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.35rem",
+                height: "2rem",
+                padding: "0 0.75rem",
+                background: "var(--surface-2, #18181b)",
+                border: "1px solid var(--border, rgba(255,255,255,0.1))",
+                borderRadius: "0.375rem",
+                fontSize: "0.75rem",
+                fontWeight: 500,
+                color: "var(--text-primary, #ffffff)",
+                cursor: isDownloading.value ? "wait" : "pointer",
+              }}
+            >
+              {isDownloading.value ? (
+                <LuLoader style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
+              ) : (
+                <LuDownload style="width:0.875rem;height:0.875rem;" />
+              )}
+              <span>{isDownloading.value ? "Saving…" : "Download"}</span>
+            </button>
 
             <button
               type="button"
@@ -378,35 +441,91 @@ export const MediaPreviewModal = component$<MediaPreviewModalProps>(({
               }}
             />
           ) : isPdfOrDoc ? (
-            <iframe
-              src={current.url}
-              title={current.filename}
-              style={{
-                width: "100%",
-                height: "52vh",
-                border: "none",
-                background: "#ffffff",
-              }}
-            />
+            <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              {downloadNotice.value && (
+                <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#10b981", textAlign: "center" }}>
+                  {downloadNotice.value}
+                </div>
+              )}
+              {isAndroid && !isRemoteHttp ? (
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem", color: "var(--text-secondary, #a1a1aa)", padding: "2rem" }}>
+                  <LuFile style="width:3.5rem;height:3.5rem;" />
+                  <div style={{ fontSize: "0.875rem", fontWeight: 500 }}>{current.filename}</div>
+                  <button
+                    type="button"
+                    onClick$={handleDownload}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      padding: "0.5rem 1rem",
+                      borderRadius: "0.375rem",
+                      background: "var(--accent, #6366f1)",
+                      color: "#ffffff",
+                      border: "none",
+                      fontSize: "0.8125rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <LuDownload style="width:0.875rem;height:0.875rem;" /> Download PDF
+                  </button>
+                </div>
+              ) : (
+                <iframe
+                  src={pdfSrc}
+                  title={current.filename}
+                  style={{
+                    width: "100%",
+                    height: "52vh",
+                    border: "none",
+                    background: "#ffffff",
+                  }}
+                />
+              )}
+            </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.75rem", color: "var(--text-secondary, #a1a1aa)", padding: "2rem" }}>
               <LuFile style="width:3.5rem;height:3.5rem;" />
               <div style={{ fontSize: "0.875rem", fontWeight: 500 }}>{current.filename}</div>
-              <a
-                href={current.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.35rem",
-                  fontSize: "0.8125rem",
-                  color: "var(--accent, #6366f1)",
-                  textDecoration: "underline",
-                }}
-              >
-                <LuExternalLink style="width:0.875rem;height:0.875rem;" /> Download / View File
-              </a>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick$={() => openExternalUrl(current.url)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                    padding: "0.45rem 0.85rem",
+                    borderRadius: "0.375rem",
+                    background: "var(--surface-2, #18181b)",
+                    border: "1px solid var(--border, rgba(255,255,255,0.1))",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-primary, #ffffff)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <LuExternalLink style="width:0.875rem;height:0.875rem;" /> Open in Browser
+                </button>
+                <button
+                  type="button"
+                  onClick$={handleDownload}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                    padding: "0.45rem 0.85rem",
+                    borderRadius: "0.375rem",
+                    background: "var(--accent, #6366f1)",
+                    border: "none",
+                    fontSize: "0.8125rem",
+                    color: "#ffffff",
+                    cursor: "pointer",
+                  }}
+                >
+                  <LuDownload style="width:0.875rem;height:0.875rem;" /> Download File
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -14,7 +14,7 @@ Every source file (Rust and TypeScript) MUST start with a 5–20 line comment ba
 
 ### Rust (Backend)
 
-- **Functions & Fields**: `snake_case` (e.g. `get_userdb_creds`, `active_profile_id`).
+- **Functions & Fields**: `snake_case` (e.g. `get_userdb_creds`, `window_profiles`).
 - **Command Prefixes**:
   - `fin_`: Financial, accounting, banking, tax, and reporting commands (shared across all business profiles).
   - `shop_` or feature name: Shop operations, items, billing, stock, restaurant, stays.
@@ -74,3 +74,4 @@ Every source file (Rust and TypeScript) MUST start with a 5–20 line comment ba
 - ❌ **No Unauthorized Modifications to `businesskit-web/`**: Keep `businesskit-web` UI routes consistent as the reference web codebase (`businesskit-web/src/automation/` runs Cloud Automations, and `businesskit-web/src/routes/(public)/` serves edge-cached `docs`/`guides`/`changelog`/`.md`/`llms`/`sitemap`/`robots` endpoints).
 - ❌ **No `println!` in MCP Code Paths**: Use `eprintln!` exclusively in `mcp_server.rs` and related tool execution logic; writing to stdout corrupts JSON-RPC 2.0 frames.
 - ❌ **No Blocking Trust Prompts in Agents**: Never spawn CLI agents in untrusted directories without auto-scaffolding trust configs (`trusted_folders.json`), which would cause silent background hangs.
+- ❌ **No Plaintext Turso Tokens or Destructive Resets in Workspaces**: Never copy plaintext `TURSO_*` values into workspace `.env`/`.env.bak`/MCP configs, and never run `git reset --hard` on user workspaces (use `git merge --ff-only` and warn visibly when skipped).

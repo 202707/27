@@ -40,6 +40,8 @@ export interface OutstandingInvoicesListProps {
   toggleColor?: string;
   marginTop?: string;
   paddingTop?: string;
+  horizontalPadding?: string;
+  bleedX?: string;
   onSelect$: PropFunction<(inv: QuickInvoiceTarget) => void>;
 }
 
@@ -52,37 +54,55 @@ export const OutstandingInvoicesList = component$<OutstandingInvoicesListProps>(
     toggleColor = "var(--accent)",
     marginTop = "0.625rem",
     paddingTop = "0.5rem",
+    horizontalPadding = "1rem",
+    bleedX = "0px",
     onSelect$,
   }) => {
     if (!invoices || invoices.length === 0) return null;
 
     return (
-      <div style={{ marginTop, borderTop: "1px solid var(--border)", paddingTop }}>
-        <button
-          type="button"
-          onClick$={() => { open.value = !open.value; }}
-          style={{
-            background: "transparent",
-            border: "none",
-            color: toggleColor,
-            fontSize,
-            cursor: "pointer",
-            padding: 0,
-            textDecoration: "underline",
-          }}
-        >
-          {open.value
-            ? "Hide prior unpaid invoices"
-            : `View ${invoices.length} prior unpaid invoice(s)`}
-        </button>
+      <div
+        style={{
+          marginTop,
+          marginLeft: bleedX !== "0px" ? `calc(-1 * ${bleedX})` : undefined,
+          marginRight: bleedX !== "0px" ? `calc(-1 * ${bleedX})` : undefined,
+          borderTop: "1px solid var(--border)",
+        }}
+      >
+        <div style={{ padding: `${paddingTop} ${horizontalPadding}` }}>
+          <button
+            type="button"
+            onClick$={() => { open.value = !open.value; }}
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              background: "transparent",
+              border: "none",
+              color: toggleColor,
+              fontSize,
+              fontWeight: "500",
+              cursor: "pointer",
+              padding: 0,
+              textDecoration: "none",
+              textAlign: "left",
+            }}
+          >
+            <span>
+              {open.value
+                ? "Hide prior unpaid invoices"
+                : `View ${invoices.length} prior unpaid invoice(s)`}
+            </span>
+            <span style={{ fontSize: "0.85em", opacity: 0.85 }}>{open.value ? "↑" : "→"}</span>
+          </button>
+        </div>
 
         {open.value && (
           <div
             style={{
-              marginTop: "0.35rem",
               display: "flex",
               flexDirection: "column",
-              gap: "0.2rem",
               maxHeight,
               overflowY: "auto",
             }}
@@ -99,25 +119,26 @@ export const OutstandingInvoicesList = component$<OutstandingInvoicesListProps>(
                   justifyContent: "space-between",
                   alignItems: "center",
                   fontSize,
-                  padding: "0.3rem 0.25rem",
+                  padding: `0.5rem ${horizontalPadding}`,
                   background: "transparent",
                   border: "none",
-                  borderBottom: "1px solid var(--border)",
-                  borderRadius: "0.25rem",
+                  borderTop: "1px solid var(--border)",
+                  borderRadius: 0,
                   cursor: "pointer",
                   textAlign: "left",
+                  boxSizing: "border-box",
                 }}
               >
                 <span
                   style={{
                     color: "var(--accent, #3b82f6)",
                     fontWeight: "600",
-                    textDecoration: "underline",
+                    textDecoration: "none",
                   }}
                 >
-                  {inv.doc_number}
+                  {inv.doc_number} →
                 </span>
-                <span style={{ color: "var(--error, #ef4444)", fontWeight: "600" }}>
+                <span style={{ color: "var(--error, #ef4444)", fontWeight: "600", fontVariantNumeric: "tabular-nums" }}>
                   Due: {fmtMoney(inv.amount_due)}
                 </span>
               </button>

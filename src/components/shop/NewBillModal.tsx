@@ -3736,6 +3736,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             toggleColor="var(--text-secondary)"
                             marginTop="0.35rem"
                             paddingTop="0.35rem"
+                            horizontalPadding="0.65rem"
+                            bleedX="0.65rem"
                             onSelect$={$((inv: QuickInvoiceTarget) => {
                               selectedOutstandingInvoice.value = {
                                 ...inv,

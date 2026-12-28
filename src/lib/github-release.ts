@@ -12,8 +12,8 @@ export interface ReleaseDownloadInfo {
 }
 
 const DEFAULT_REPO = "businesskitai/businesskit";
-const FALLBACK_TAG = "v0.0.32";
-const FALLBACK_VER = "0.0.32";
+const FALLBACK_TAG = "v0.0.33";
+const FALLBACK_VER = "0.0.33";
 const REPO_BASE = `https://github.com/${DEFAULT_REPO}`;
 
 const IN_MEMORY_CACHE = new Map<string, { data: any; cachedAt: number }>();

@@ -32,6 +32,9 @@ import {
   LuImage,
   LuCreditCard,
   LuHistory,
+  LuCopy,
+  LuCheck,
+  LuChevronDown,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney, fmtDateTime, paymentDateInputToUnix, toLocalDateStr } from "~/lib/fin-format";
@@ -39,8 +42,65 @@ import { WhatsAppIcon } from "./InvoicePrintModal";
 import type { DocumentPayment } from "./InvoiceDetailSlideOver";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
 import { OriginalAttachmentViewer } from "./OriginalAttachmentViewer";
+import { DownloadToastBanner, showDownloadToast, type DownloadToastPayload } from "./DownloadToastBanner";
+import { buildWhatsAppSendUrl, nextPaintFrame, openExternalUrl, saveGeneratedPdf, type DownloadAttachmentResult } from "~/lib/media-actions";
 
 export type PurchasePrintFormat = "dotmatrix" | "thermal" | "standard" | "original";
+
+const VendorPaymentsList = component$<{ payments: DocumentPayment[]; compact?: boolean; naked?: boolean }>(({ payments, compact, naked }) => {
+  if (!payments || payments.length === 0) return null;
+  return (
+    <div
+      style={naked
+        ? { background: "transparent", border: "none", padding: "0.125rem 0.125rem 0" }
+        : { background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: compact ? "0.625rem" : "0.75rem" }}
+    >
+      <div style={{ fontSize: "0.72rem", fontWeight: "700", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.35rem", display: "flex", alignItems: "center", gap: "0.35rem" }}>
+        <LuHistory style={{ width: "0.85rem", height: "0.85rem" }} />
+        Payments Made ({payments.length})
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: naked ? "0" : "0.35rem", maxHeight: compact || naked ? "160px" : undefined, overflowY: compact || naked ? "auto" : undefined }}>
+        {payments.map((p, idx) => (
+          <div
+            key={p.id}
+            style={naked
+              ? {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "0.35rem 0",
+                  borderTop: idx > 0 ? "1px solid var(--border)" : "none",
+                  fontSize: "0.78rem",
+                }
+              : {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "0.425rem 0.6rem",
+                  background: "var(--surface-1)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.375rem",
+                  fontSize: "0.78rem",
+                }}
+          >
+            <div>
+              <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>
+                {(p.payment_mode || "cash").toUpperCase()}
+                {p.reference ? <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontFamily: "monospace", marginLeft: "0.3rem" }}>({p.reference})</span> : null}
+              </div>
+              <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
+                {fmtDateTime(p.payment_date)} {p.notes ? `• ${p.notes}` : ""}
+              </div>
+            </div>
+            <div style={{ fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+              {fmtMoney(p.amount)}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 export interface PurchaseLineDetail {
   id: string;
@@ -233,6 +293,54 @@ function numberToWords(num: number): string {
   return convert(rounded).trim();
 }
 
+export function buildPurchaseWhatsAppMessage(receipt: PurchaseInvoiceData, storeName: string): string {
+  const dateVal = receipt.vendor_bill_date || receipt.doc_date || receipt.created_at || Math.floor(Date.now() / 1000);
+  const dateObj = new Date(dateVal > 10000000000 ? dateVal : dateVal * 1000);
+  const dateStr = dateObj.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  const subtotal = receipt.subtotal || 0;
+  const cashDiscAmt =
+    receipt.cash_discount_amt ||
+    (receipt.cash_discount_pct ? (subtotal * receipt.cash_discount_pct) / 100 : 0);
+  const inwardFreight = receipt.inward_expense || 0;
+  const grandTotal = receipt.grand_total || 0;
+  const paidAmt = receipt.amount_paid || 0;
+  const dueAmt = receipt.amount_due || Math.max(0, grandTotal - paidAmt);
+  const vendorName = (receipt.vendor_name || "VENDOR / SUPPLIER").toUpperCase();
+  const lines = receipt.lines || [];
+
+  const linesSummary = lines
+    .map(
+      (l, i) =>
+        `${i + 1}. *${l.item_name}* (Qty: ${l.qty}${l.free_qty ? ` + Free: ${l.free_qty}` : ""}) @ ₹${(l.cost || l.unit_price || 0).toFixed(2)}`,
+    )
+    .join("\n");
+
+  return (
+    `*PURCHASE RECEIPT / GOODS INWARD*\n` +
+    `*${(storeName || "MY STORE").toUpperCase()}*\n` +
+    `─────────────────────\n` +
+    `Receipt #: *${receipt.doc_number}*\n` +
+    (receipt.ref_number ? `Bill/Ref #: *${receipt.ref_number}*\n` : "") +
+    `Date: ${dateStr}\n` +
+    `Supplier: *${vendorName}*\n` +
+    `─────────────────────\n` +
+    `*Items (${lines.length}):*\n${linesSummary || "—"}\n` +
+    `─────────────────────\n` +
+    `Subtotal: ₹${subtotal.toFixed(2)}\n` +
+    (cashDiscAmt > 0 ? `Cash Discount: -₹${cashDiscAmt.toFixed(2)}\n` : "") +
+    (inwardFreight > 0 ? `Inward Freight: +₹${inwardFreight.toFixed(2)}\n` : "") +
+    `*Grand Total: ₹${grandTotal.toFixed(2)}*\n` +
+    `Paid: ₹${paidAmt.toFixed(2)}\n` +
+    (dueAmt > 0 ? `*Balance Due: ₹${dueAmt.toFixed(2)}*\n` : "") +
+    `Status: *${(receipt.status || "CONFIRMED").toUpperCase()}*\n\n` +
+    `Download App https://businesskit.io`
+  );
+}
+
 const STYLES = `
   .print-overlay {
     position: fixed;
@@ -256,7 +364,7 @@ const STYLES = `
   }
 
   .print-modal {
-    background: var(--surface-1, #121214);
+    background: var(--surface-2, #18181b);
     border: 1px solid var(--border);
     border-radius: 0.75rem;
     width: 95vw;
@@ -367,7 +475,7 @@ const STYLES = `
   .thermal-select {
     height: 2rem;
     padding: 0 0.5rem;
-    background: var(--surface-3);
+    background: var(--field-fill);
     border: 1px solid var(--border);
     border-radius: 0.375rem;
     font-size: 0.75rem;
@@ -376,7 +484,7 @@ const STYLES = `
   }
 
   .action-btn {
-    height: 2rem;
+    height: 2.25rem;
     padding: 0 0.875rem;
     border-radius: 0.375rem;
     font-size: 0.8125rem;
@@ -388,24 +496,48 @@ const STYLES = `
     gap: 0.35rem;
     white-space: nowrap;
     width: auto;
-  }
-
-  .action-btn-print {
-    background: var(--button-primary-bg);
-    color: var(--button-primary-text);
-    border: none;
-  }
-
-  .action-btn-pdf {
-    background: var(--surface-3);
+    background: var(--field-fill);
     color: var(--text-primary);
     border: 1px solid var(--border);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .action-btn:hover:not(:disabled) {
+    border-color: var(--accent);
   }
 
   .action-btn-whatsapp {
-    background: #25D366;
-    color: #ffffff;
-    border: none;
+    width: 2.25rem;
+    min-width: 2.25rem;
+    padding: 0;
+    flex-shrink: 0;
+    color: #25D366;
+  }
+
+  .mobile-pay-arrow-btn {
+    display: none;
+  }
+
+  .mobile-payments-drawer {
+    display: none;
+  }
+
+  .vendor-pay-bar {
+    width: calc(100% - 2.5rem);
+    margin: 0.625rem 1.25rem 0;
+    padding: 0.375rem 0.75rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+
+  .vendor-pay-bar.has-form {
+    width: calc(100% - 2.5rem);
   }
 
   .preview-container {
@@ -511,6 +643,91 @@ const STYLES = `
       padding: 0 0.35rem;
       font-size: 0.75rem;
     }
+    .action-btn-whatsapp {
+      flex: 0 0 2.25rem !important;
+      width: 2.25rem !important;
+      min-width: 2.25rem !important;
+      height: 2.25rem !important;
+      padding: 0 !important;
+    }
+    .vendor-pay-bar {
+      width: calc(100% - 1.5rem) !important;
+      margin: 0.5rem 0.75rem 0 !important;
+      padding: 0 0.25rem 0 0.5rem !important;
+      background: var(--surface-2) !important;
+      border: 1px solid var(--border) !important;
+      border-radius: 0.5rem !important;
+      gap: 0.5rem !important;
+      box-sizing: border-box;
+    }
+    .vendor-pay-bar.is-expanded {
+      padding: 0.25rem 0.5rem 0.5rem !important;
+    }
+    .vendor-pay-bar.has-form {
+      width: calc(100% - 1.5rem) !important;
+    }
+    .vendor-pay-header {
+      flex-direction: column !important;
+      align-items: stretch !important;
+      gap: 0.5rem !important;
+    }
+    .vendor-pay-status-box {
+      height: 2rem !important;
+      min-height: 2rem !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      flex: 0 0 auto !important;
+      flex-wrap: nowrap !important;
+      gap: 0.375rem !important;
+      padding: 0 !important;
+      background: transparent !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-sizing: border-box;
+    }
+    .vendor-pay-status-info {
+      flex-wrap: nowrap !important;
+      white-space: nowrap !important;
+      overflow-x: auto !important;
+      scrollbar-width: none;
+      gap: 0.45rem !important;
+      font-size: 0.75rem !important;
+    }
+    .vendor-pay-status-info::-webkit-scrollbar {
+      display: none;
+    }
+    .mobile-pay-arrow-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2rem;
+      height: 2rem;
+      padding: 0;
+      border-radius: 0.375rem;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: color 0.15s ease;
+    }
+    .mobile-pay-arrow-btn:hover {
+      color: var(--text-primary);
+    }
+    .vendor-pay-trigger {
+      display: none !important;
+      width: 100%;
+      justify-content: center;
+    }
+    .vendor-pay-trigger.is-revealed {
+      display: inline-flex !important;
+    }
+    .mobile-payments-drawer.is-revealed {
+      display: block !important;
+    }
+    .original-payments-card {
+      display: none !important;
+    }
     .preview-container {
       padding: 0.75rem 0.375rem;
       min-height: 0;
@@ -521,18 +738,17 @@ const STYLES = `
       flex: 1 1 auto;
     }
     .preview-container.is-original {
-      padding: 0 !important;
+      padding: 0.5rem !important;
       overflow-x: hidden;
     }
     .print-canvas.is-original {
-      padding: 0.25rem 0 1rem !important;
+      padding: 0.5rem !important;
       border: none !important;
-      border-radius: 0 !important;
       box-shadow: none !important;
       background: transparent !important;
     }
     .original-meta-bar {
-      padding: 0.625rem 0.875rem 0.75rem !important;
+      padding: 0.25rem 0.25rem 0.5rem !important;
     }
     .standard-canvas {
       min-width: 740px !important;
@@ -647,13 +863,15 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
   const isDownloadingPdf = useSignal(false);
   const isPrinting = useSignal(false);
   const isOpeningWhatsApp = useSignal(false);
-  const downloadToast = useSignal<string | null>(null);
+  const copiedWhatsAppText = useSignal(false);
+  const downloadToast = useSignal<DownloadToastPayload | null>(null);
   const fetchedReceipt = useSignal<PurchaseInvoiceData | null>(null);
   const attachedMedia = useSignal<MediaItem | null>(null);
   const loadingMedia = useSignal(false);
   const imageRotation = useSignal<0 | 90 | 180 | 270>(0);
   const imgDims = useSignal<{ w: number; h: number } | null>(null);
   const showPayForm = useSignal(false);
+  const showMobilePayTrigger = useSignal(false);
   const payAmount = useSignal("");
   const payMode = useSignal("cash");
   const payDate = useSignal(toLocalDateStr());
@@ -747,11 +965,14 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
 
     if (!isOpen) {
       showPayForm.value = false;
+      showMobilePayTrigger.value = false;
       payError.value = null;
+      fetchedReceipt.value = null;
       return;
     }
 
     if (docIdVal) {
+      fetchedReceipt.value = null;
       try {
         const detail = await invoke<PurchaseInvoiceData>("shop_get_goods_receipt", { docId: docIdVal });
         if (detail) {
@@ -813,6 +1034,219 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
       console.warn("[PurchaseInvoiceView] Media fetch error:", e);
     } finally {
       loadingMedia.value = false;
+    }
+  });
+
+  const resolveCurrentReceipt = $(async (): Promise<PurchaseInvoiceData | null> => {
+    const direct = props.receipt && "value" in props.receipt ? props.receipt.value : props.receipt;
+    let curr = direct || fetchedReceipt.value;
+    const docIdVal = (typeof props.docId === "string" ? props.docId : props.docId?.value) || curr?.id;
+    if ((!curr || !curr.lines || curr.lines.length === 0 || !curr.vendor_phone) && docIdVal && docIdVal !== "preview-id") {
+      try {
+        const detail = await invoke<PurchaseInvoiceData>("shop_get_goods_receipt", { docId: docIdVal });
+        if (detail) {
+          fetchedReceipt.value = detail;
+          curr = detail;
+        }
+      } catch (e) {
+        console.warn("[PurchaseInvoiceView] On-demand receipt fetch failed:", e);
+      }
+    }
+    return curr;
+  });
+
+  // ── Native PDF Generation Helper ──────────────────────────────────────────
+  const generatePdfBlobAndDataUri = $(async (printElement: HTMLElement) => {
+    if (typeof document !== "undefined" && document.fonts) {
+      try { await document.fonts.ready; } catch (e) { console.debug(e); }
+    }
+
+    const { toCanvas } = await import("html-to-image");
+    const { jsPDF } = await import("jspdf");
+
+    // Temporarily apply light print theme styles to ensure black-on-white text in exported PDF
+    printElement.classList.add("force-print-light");
+
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await toCanvas(printElement, {
+        pixelRatio: 2,
+        backgroundColor: "#ffffff",
+        cacheBust: true,
+        style: {
+          boxShadow: "none",
+          margin: "0",
+          borderRadius: "0",
+        },
+      });
+    } finally {
+      printElement.classList.remove("force-print-light");
+    }
+
+    const imgData = canvas.toDataURL("image/jpeg", 0.98);
+    const isThermal = activeFormat.value === "thermal";
+    const pdfWidthMm = isThermal ? (thermalWidth.value === "58mm" ? 58 : 80) : 210;
+    const pdfHeightMm = isThermal ? Math.max(120, (canvas.height * pdfWidthMm) / canvas.width + 4) : 297;
+    const marginMm = isThermal ? 1 : 0;
+    const contentWidthMm = pdfWidthMm - (marginMm * 2);
+    const contentHeightMm = (canvas.height * contentWidthMm) / canvas.width;
+
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: isThermal ? [pdfWidthMm, pdfHeightMm] : "a4",
+    });
+
+    pdf.addImage(imgData, "JPEG", marginMm, marginMm, contentWidthMm, contentHeightMm);
+    const pdfBase64 = pdf.output("datauristring");
+    const pdfBlob = pdf.output("blob");
+
+    return { pdfBase64, pdfBlob };
+  });
+
+  // ── Native Print Handler ──────────────────────────────────────────────────
+  const handlePrint = $(async () => {
+    const printElement = (document.querySelector("#purchase-invoice-print-canvas .print-canvas") as HTMLElement) || document.getElementById("purchase-invoice-print-canvas");
+    if (!printElement) {
+      window.print();
+      return;
+    }
+
+    isPrinting.value = true;
+    try {
+      await nextPaintFrame();
+      const curr = await resolveCurrentReceipt();
+      const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
+      const fileName = `Purchase_${curr?.ref_number || curr?.doc_number || "Invoice"}.pdf`;
+
+      // Mobile share
+      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
+        try {
+          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: `Print Purchase ${curr?.doc_number || ""}`,
+              text: `Print Purchase ${curr?.doc_number || ""}`,
+            });
+            return;
+          }
+        } catch (shareErr) {
+          console.warn("[PurchaseInvoiceView] Mobile print fallback:", shareErr);
+        }
+      }
+
+      // Desktop Tauri
+      try {
+        await invoke<string>("shop_open_pdf", {
+          fileName,
+          base64Data: pdfBase64,
+        });
+        return;
+      } catch (tauriErr) {
+        console.warn("[PurchaseInvoiceView] Tauri shop_open_pdf fallback:", tauriErr);
+      }
+
+      window.print();
+    } catch (err) {
+      console.error("[PurchaseInvoiceView] Native print error:", err);
+      window.print();
+    } finally {
+      isPrinting.value = false;
+    }
+  });
+
+  // ── Native PDF Download Handler ───────────────────────────────────────────
+  const handleDownloadPdf = $(async () => {
+    const printElement = (document.querySelector("#purchase-invoice-print-canvas .print-canvas") as HTMLElement) || document.getElementById("purchase-invoice-print-canvas");
+    if (!printElement) return;
+    isDownloadingPdf.value = true;
+    try {
+      await nextPaintFrame();
+      const curr = await resolveCurrentReceipt();
+      const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
+      const fileName = `Purchase_${curr?.ref_number || curr?.doc_number || "Invoice"}.pdf`;
+      const saved = await saveGeneratedPdf({
+        fileName,
+        pdfBase64,
+        pdfBlob,
+        title: `Save Purchase ${curr?.doc_number || ""}`,
+      });
+      showDownloadToast(downloadToast, {
+        message: saved.message,
+        filePath: saved.filePath,
+        fileName: saved.fileName,
+        blobKey: saved.blobKey,
+      });
+    } catch (err) {
+      console.error("[PurchaseInvoiceView] PDF export error:", err);
+      showDownloadToast(downloadToast, { message: "Failed to export PDF" });
+    } finally {
+      isDownloadingPdf.value = false;
+    }
+  });
+
+  // ── WhatsApp Share Handler ────────────────────────────────────────────────
+  const handleWhatsApp = $(async () => {
+    isOpeningWhatsApp.value = true;
+    try {
+      const curr = await resolveCurrentReceipt();
+      if (!curr) return;
+      const text = buildPurchaseWhatsAppMessage(curr, storeInfo.value.name);
+      const url = buildWhatsAppSendUrl(text, curr.vendor_phone);
+
+      const opened = await openExternalUrl(url);
+      if (opened) return;
+
+      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: `Purchase ${curr.doc_number}`, text });
+          return;
+        } catch { /* cancelled or unsupported */ }
+      }
+
+      if (typeof window !== "undefined") {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    } finally {
+      isOpeningWhatsApp.value = false;
+    }
+  });
+
+  const handleCopyWhatsAppText = $(async () => {
+    try {
+      const curr = await resolveCurrentReceipt();
+      if (!curr) return;
+      const text = buildPurchaseWhatsAppMessage(curr, storeInfo.value.name);
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else if (typeof document !== "undefined") {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      copiedWhatsAppText.value = true;
+      showDownloadToast(downloadToast, { message: "✓ Copied purchase summary", durationMs: 2500 });
+      setTimeout(() => {
+        copiedWhatsAppText.value = false;
+      }, 2500);
+    } catch (e) {
+      console.error("[PurchaseInvoiceView] Copy failed:", e);
+    }
+  });
+
+  const handleClose = $(() => {
+    if (props.onClose$) {
+      props.onClose$();
+    } else {
+      props.open.value = false;
     }
   });
 
@@ -878,228 +1312,6 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
     const net = Math.max(0, g - disc);
     return sum + (t > 0 ? (net * t / 100) : 0);
   }, 0);
-
-  // ── Native PDF Generation Helper ──────────────────────────────────────────
-  const generatePdfBlobAndDataUri = $(async (printElement: HTMLElement) => {
-    if (typeof document !== "undefined" && document.fonts) {
-      try { await document.fonts.ready; } catch (e) { console.debug(e); }
-    }
-
-    const { toCanvas } = await import("html-to-image");
-    const { jsPDF } = await import("jspdf");
-
-    // Temporarily apply light print theme styles to ensure black-on-white text in exported PDF
-    printElement.classList.add("force-print-light");
-
-    let canvas: HTMLCanvasElement;
-    try {
-      canvas = await toCanvas(printElement, {
-        pixelRatio: 2,
-        backgroundColor: "#ffffff",
-        cacheBust: true,
-        style: {
-          boxShadow: "none",
-          margin: "0",
-          borderRadius: "0",
-        },
-      });
-    } finally {
-      printElement.classList.remove("force-print-light");
-    }
-
-    const imgData = canvas.toDataURL("image/jpeg", 0.98);
-    const isThermal = activeFormat.value === "thermal";
-    const pdfWidthMm = isThermal ? (thermalWidth.value === "58mm" ? 58 : 80) : 210;
-    const pdfHeightMm = isThermal ? Math.max(120, (canvas.height * pdfWidthMm) / canvas.width + 4) : 297;
-    const marginMm = isThermal ? 1 : 0;
-    const contentWidthMm = pdfWidthMm - (marginMm * 2);
-    const contentHeightMm = (canvas.height * contentWidthMm) / canvas.width;
-
-    const pdf = new jsPDF({
-      orientation: "portrait",
-      unit: "mm",
-      format: isThermal ? [pdfWidthMm, pdfHeightMm] : "a4",
-    });
-
-    pdf.addImage(imgData, "JPEG", marginMm, marginMm, contentWidthMm, contentHeightMm);
-    const pdfBase64 = pdf.output("datauristring");
-    const pdfBlob = pdf.output("blob");
-
-    return { pdfBase64, pdfBlob };
-  });
-
-  // ── Native Print Handler ──────────────────────────────────────────────────
-  const handlePrint = $(async () => {
-    const printElement = (document.querySelector("#purchase-invoice-print-canvas .print-canvas") as HTMLElement) || document.getElementById("purchase-invoice-print-canvas");
-    if (!printElement) {
-      window.print();
-      return;
-    }
-
-    isPrinting.value = true;
-    try {
-      const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
-      const fileName = `Purchase_${receipt.ref_number || receipt.doc_number || "Invoice"}.pdf`;
-
-      // Mobile share
-      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
-        try {
-          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: `Print Purchase ${receipt.doc_number || ""}`,
-              text: `Print Purchase ${receipt.doc_number || ""}`,
-            });
-            return;
-          }
-        } catch (shareErr) {
-          console.warn("[PurchaseInvoiceView] Mobile print fallback:", shareErr);
-        }
-      }
-
-      // Desktop Tauri
-      try {
-        await invoke<string>("shop_open_pdf", {
-          fileName,
-          base64Data: pdfBase64,
-        });
-        return;
-      } catch (tauriErr) {
-        console.warn("[PurchaseInvoiceView] Tauri shop_open_pdf fallback:", tauriErr);
-      }
-
-      window.print();
-    } catch (err) {
-      console.error("[PurchaseInvoiceView] Native print error:", err);
-      window.print();
-    } finally {
-      isPrinting.value = false;
-    }
-  });
-
-  // ── Native PDF Download Handler ───────────────────────────────────────────
-  const handleDownloadPdf = $(async () => {
-    const printElement = (document.querySelector("#purchase-invoice-print-canvas .print-canvas") as HTMLElement) || document.getElementById("purchase-invoice-print-canvas");
-    if (!printElement) return;
-    isDownloadingPdf.value = true;
-    try {
-      const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
-      const fileName = `Purchase_${receipt.ref_number || receipt.doc_number || "Invoice"}.pdf`;
-
-      // 1. Try Tauri Native Download (saves to Downloads folder)
-      try {
-        const res = await invoke<{ file_path: string; file_name: string; directory: string }>("shop_download_pdf", {
-          fileName,
-          base64Data: pdfBase64,
-        });
-        if (res?.file_path) {
-          downloadToast.value = `✓ Saved to Downloads (${res.file_name})`;
-          setTimeout(() => { downloadToast.value = null; }, 4500);
-          return;
-        }
-      } catch (tauriErr) {
-        console.warn("[PurchaseInvoiceView] shop_download_pdf fallback:", tauriErr);
-      }
-
-      // 2. Mobile web share fallback
-      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
-        try {
-          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: `Save Purchase ${receipt.doc_number || ""}`,
-              text: `Download Purchase ${receipt.doc_number || ""}`,
-            });
-            return;
-          }
-        } catch (shareErr) {
-          console.warn("[PurchaseInvoiceView] Mobile web share fallback:", shareErr);
-        }
-      }
-
-      // 3. Browser direct blob download
-      const url = URL.createObjectURL(pdfBlob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => {
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      }, 1000);
-
-      downloadToast.value = `✓ Downloaded ${fileName}`;
-      setTimeout(() => { downloadToast.value = null; }, 4000);
-    } catch (err) {
-      console.error("[PurchaseInvoiceView] PDF export error:", err);
-      downloadToast.value = "Failed to export PDF";
-      setTimeout(() => { downloadToast.value = null; }, 3500);
-    } finally {
-      isDownloadingPdf.value = false;
-    }
-  });
-
-  // ── WhatsApp Share Handler ────────────────────────────────────────────────
-  const handleWhatsApp = $(async () => {
-    isOpeningWhatsApp.value = true;
-    try {
-      const linesSummary = receipt.lines.map((l, i) =>
-        `${i + 1}. *${l.item_name}* (Qty: ${l.qty}${l.free_qty ? ` + Free: ${l.free_qty}` : ""}) @ ₹${(l.cost || l.unit_price || 0).toFixed(2)}`
-      ).join("\n");
-
-      const text = `*PURCHASE RECEIPT / GOODS INWARD*\n` +
-        `*${storeInfo.value.name.toUpperCase()}*\n` +
-        `─────────────────────\n` +
-        `Receipt #: *${receipt.doc_number}*\n` +
-        (receipt.ref_number ? `Bill/Ref #: *${receipt.ref_number}*\n` : "") +
-        `Date: ${dateStr}\n` +
-        `Supplier: *${vendorName}*\n` +
-        `─────────────────────\n` +
-        `*Items (${receipt.lines.length}):*\n${linesSummary}\n` +
-        `─────────────────────\n` +
-        `Subtotal: ₹${subtotal.toFixed(2)}\n` +
-        (cashDiscAmt > 0 ? `Cash Discount: -₹${cashDiscAmt.toFixed(2)}\n` : "") +
-        (inwardFreight > 0 ? `Inward Freight: +₹${inwardFreight.toFixed(2)}\n` : "") +
-        `*Grand Total: ₹${grandTotal.toFixed(2)}*\n` +
-        `Paid: ₹${paidAmt.toFixed(2)}\n` +
-        (dueAmt > 0 ? `*Balance Due: ₹${dueAmt.toFixed(2)}*\n` : "") +
-        `Status: *${(receipt.status || "CONFIRMED").toUpperCase()}*\n\n` +
-        `_Generated via BusinessKit App_`;
-
-      let cleanPhone = (receipt.vendor_phone || "").replace(/\D/g, "");
-      if (cleanPhone.length === 10) cleanPhone = "91" + cleanPhone;
-
-      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      const baseUrl = isMobile ? "https://api.whatsapp.com/send" : "https://web.whatsapp.com/send";
-      const url = cleanPhone
-        ? `${baseUrl}?phone=${cleanPhone}&text=${encodeURIComponent(text)}`
-        : `${baseUrl}?text=${encodeURIComponent(text)}`;
-
-      try {
-        await invoke("shop_open_url", { url });
-        return;
-      } catch {
-        if (typeof window !== "undefined") {
-          window.open(url, "_blank");
-        }
-      }
-    } finally {
-      isOpeningWhatsApp.value = false;
-    }
-  });
-
-  const handleClose = $(() => {
-    if (props.onClose$) {
-      props.onClose$();
-    } else {
-      props.open.value = false;
-    }
-  });
 
   return (
     <div class="print-overlay" data-modal-overlay="true" onClick$={handleClose}>
@@ -1225,48 +1437,68 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
         {/* ── Interactive Vendor Installment Payment Bar (Not included in Print Canvas) ── */}
         {receipt.id && (
           <div
-            style={{
-              padding: "0.625rem 1.25rem",
-              background: "var(--surface-1)",
-              borderBottom: "1px solid var(--border)",
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.625rem",
-              flexShrink: 0,
-            }}
+            class={[
+              "vendor-pay-bar",
+              (showMobilePayTrigger.value || showPayForm.value) ? "is-expanded" : "",
+              showPayForm.value ? "has-form" : "",
+            ]}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap", fontSize: "0.8125rem" }}>
-                <span
-                  style={{
-                    padding: "0.15rem 0.5rem",
-                    borderRadius: "999px",
-                    fontSize: "0.72rem",
-                    fontWeight: "700",
-                    background: dueAmt < 0.005 ? "rgba(16,185,129,0.12)" : paidAmt > 0.005 ? "rgba(245,158,11,0.12)" : "rgba(239,68,68,0.12)",
-                    color: dueAmt < 0.005 ? "#10b981" : paidAmt > 0.005 ? "#f59e0b" : "#ef4444",
-                  }}
-                >
-                  {dueAmt < 0.005 ? "Paid" : paidAmt > 0.005 ? "Partially Paid" : "Unpaid"}
-                </span>
-                <span style={{ color: "var(--text-secondary)" }}>
-                  Paid: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(paidAmt)}</strong>
-                </span>
-                {dueAmt > 0.005 && (
-                  <span style={{ color: "#ef4444", fontWeight: "600" }}>
-                    Due: {fmtMoney(dueAmt)}
+            <div class="vendor-pay-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
+              <div class="vendor-pay-status-box" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flex: "1 1 auto", minWidth: 0 }}>
+                <div class="vendor-pay-status-info" style={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap", fontSize: "0.8125rem", flex: "1 1 auto", minWidth: 0 }}>
+                  <span
+                    style={{
+                      padding: "0.15rem 0.5rem",
+                      borderRadius: "999px",
+                      fontSize: "0.72rem",
+                      fontWeight: "700",
+                      background: dueAmt < 0.005 ? "rgba(16,185,129,0.12)" : paidAmt > 0.005 ? "rgba(245,158,11,0.12)" : "rgba(239,68,68,0.12)",
+                      color: dueAmt < 0.005 ? "#10b981" : paidAmt > 0.005 ? "#f59e0b" : "#ef4444",
+                    }}
+                  >
+                    {dueAmt < 0.005 ? "Paid" : paidAmt > 0.005 ? "Partially Paid" : "Unpaid"}
                   </span>
-                )}
-                {receipt.payments && receipt.payments.length > 0 && (
-                  <span style={{ color: "var(--text-secondary)", fontSize: "0.75rem" }}>
-                    ({receipt.payments.length} payment{receipt.payments.length > 1 ? "s" : ""})
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Paid: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(paidAmt)}</strong>
                   </span>
+                  {dueAmt > 0.005 && (
+                    <span style={{ color: "#ef4444", fontWeight: "600" }}>
+                      Due: {fmtMoney(dueAmt)}
+                    </span>
+                  )}
+                  {receipt.payments && receipt.payments.length > 0 && (
+                    <span style={{ color: "var(--text-secondary)", fontSize: "0.75rem" }}>
+                      ({receipt.payments.length} payment{receipt.payments.length > 1 ? "s" : ""})
+                    </span>
+                  )}
+                </div>
+
+                {((dueAmt > 0.005 && receipt.status !== "cancelled") || (receipt.payments && receipt.payments.length > 0)) && (
+                  <button
+                    type="button"
+                    class="mobile-pay-arrow-btn"
+                    aria-label="Toggle vendor payment actions and history"
+                    style={{ color: (showMobilePayTrigger.value || showPayForm.value) ? "var(--text-primary)" : "var(--text-secondary)" }}
+                    onClick$={() => {
+                      showMobilePayTrigger.value = !showMobilePayTrigger.value;
+                    }}
+                  >
+                    <LuChevronDown
+                      style={{
+                        width: "1.125rem",
+                        height: "1.125rem",
+                        transform: (showMobilePayTrigger.value || showPayForm.value) ? "rotate(180deg)" : "rotate(0deg)",
+                        transition: "transform 150ms ease",
+                      }}
+                    />
+                  </button>
                 )}
               </div>
 
               {dueAmt > 0.005 && receipt.status !== "cancelled" && (
                 <button
                   type="button"
+                  class={["vendor-pay-trigger", (showMobilePayTrigger.value || showPayForm.value) ? "is-revealed" : ""]}
                   onClick$={() => {
                     payAmount.value = dueAmt.toFixed(2);
                     payMode.value = receipt.payment_method && receipt.payment_method !== "credit" ? receipt.payment_method : "cash";
@@ -1292,7 +1524,15 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   }}
                 >
                   <LuCreditCard style={{ width: "0.875rem", height: "0.875rem" }} />
-                  Record Vendor Payment ({fmtMoney(dueAmt)})
+                  <span>Record Vendor Payment ({fmtMoney(dueAmt)})</span>
+                  <LuChevronDown
+                    style={{
+                      width: "0.875rem",
+                      height: "0.875rem",
+                      transform: showPayForm.value ? "rotate(180deg)" : "rotate(0deg)",
+                      transition: "transform 150ms ease",
+                    }}
+                  />
                 </button>
               )}
             </div>
@@ -1396,8 +1636,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                           props.receipt.value = refreshed;
                         }
                         showPayForm.value = false;
-                        downloadToast.value = "Vendor payment recorded!";
-                        setTimeout(() => { downloadToast.value = null; }, 3000);
+                        showDownloadToast(downloadToast, { message: "Vendor payment recorded!", durationMs: 3000 });
                         if (props.onPaymentRecorded$) await props.onPaymentRecorded$();
                       } catch (err: any) {
                         payError.value = String(err?.message || err);
@@ -1410,6 +1649,12 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                     {isRecordingPayment.value ? "Saving…" : `Confirm ${payAmount.value ? fmtMoney(parseFloat(payAmount.value) || 0) : ""} Payment`}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {receipt.payments && receipt.payments.length > 0 && (
+              <div class={["mobile-payments-drawer", (showMobilePayTrigger.value || showPayForm.value) ? "is-revealed" : ""]}>
+                <VendorPaymentsList payments={receipt.payments} naked />
               </div>
             )}
           </div>
@@ -2101,31 +2346,22 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   downloadFileName={`Invoice_${receipt.ref_number || receipt.doc_number || "Attachment"}`}
                   rotation={imageRotation}
                   imgDims={imgDims}
+                  onNotify$={$((payload: string | DownloadAttachmentResult) => {
+                    if (typeof payload === "string") {
+                      showDownloadToast(downloadToast, { message: payload });
+                    } else {
+                      showDownloadToast(downloadToast, {
+                        message: payload.message,
+                        filePath: payload.filePath,
+                        fileName: payload.fileName,
+                        blobKey: payload.blobKey,
+                      });
+                    }
+                  })}
                 />
                 {receipt.payments && receipt.payments.length > 0 && (
-                  <div style={{ marginTop: "1rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.75rem" }}>
-                    <div style={{ fontSize: "0.75rem", fontWeight: "700", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                      <LuHistory style={{ width: "0.85rem", height: "0.85rem" }} />
-                      Payments Made ({receipt.payments.length})
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                      {receipt.payments.map((p) => (
-                        <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.45rem 0.65rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8rem" }}>
-                          <div>
-                            <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>
-                              {(p.payment_mode || "cash").toUpperCase()}
-                              {p.reference ? <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontFamily: "monospace", marginLeft: "0.3rem" }}>({p.reference})</span> : null}
-                            </div>
-                            <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                              {fmtDateTime(p.payment_date)} {p.notes ? `• ${p.notes}` : ""}
-                            </div>
-                          </div>
-                          <div style={{ fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
-                            {fmtMoney(p.amount)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                  <div class="original-payments-card" style={{ marginTop: "0.75rem" }}>
+                    <VendorPaymentsList payments={receipt.payments} naked />
                   </div>
                 )}
               </>
@@ -2144,44 +2380,10 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             <button
               type="button"
-              onClick$={handleWhatsApp}
-              disabled={isOpeningWhatsApp.value}
-              style={{
-                height: "2.25rem",
-                padding: "0 0.875rem",
-                background: "#25D366",
-                border: "none",
-                borderRadius: "0.375rem",
-                color: "#ffffff",
-                fontSize: "0.8125rem",
-                fontWeight: "600",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.35rem",
-              }}
-            >
-              {isOpeningWhatsApp.value ? <LuLoader2 style={{ width: "0.875rem", height: "0.875rem", animation: "spin 1s linear infinite" }} /> : <WhatsAppIcon style={{ width: "0.875rem", height: "0.875rem" }} />}
-              WhatsApp
-            </button>
-            <button
-              type="button"
               onClick$={handlePrint}
               disabled={isPrinting.value}
-              style={{
-                height: "2.25rem",
-                padding: "0 1rem",
-                background: "var(--surface-3)",
-                border: "1px solid var(--border)",
-                borderRadius: "0.375rem",
-                color: "var(--text-primary)",
-                fontSize: "0.8125rem",
-                fontWeight: "600",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.4rem",
-              }}
+              class="action-btn"
+              title="Print purchase receipt"
             >
               {isPrinting.value ? <LuLoader2 style={{ width: "1rem", height: "1rem", animation: "spin 1s linear infinite" }} /> : <LuPrinter style={{ width: "1rem", height: "1rem" }} />}
               Print
@@ -2190,35 +2392,36 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
               type="button"
               onClick$={handleDownloadPdf}
               disabled={isDownloadingPdf.value}
-              style={{
-                height: "2.25rem",
-                padding: "0 1.25rem",
-                background: "var(--button-primary-bg, #2563eb)",
-                border: "none",
-                borderRadius: "0.375rem",
-                color: "var(--button-primary-text, #ffffff)",
-                fontSize: "0.875rem",
-                fontWeight: "700",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.45rem",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
-              }}
+              class="action-btn"
+              title="Download purchase receipt as PDF"
             >
               {isDownloadingPdf.value ? <LuLoader2 style={{ width: "1rem", height: "1rem", animation: "spin 1s linear infinite" }} /> : <LuDownload style={{ width: "1rem", height: "1rem" }} />}
               {isDownloadingPdf.value ? "Saving…" : "PDF"}
+            </button>
+            <button
+              type="button"
+              onClick$={handleCopyWhatsAppText}
+              class="action-btn"
+              title="Copy purchase summary (same as WhatsApp)"
+            >
+              {copiedWhatsAppText.value ? <LuCheck style={{ width: "0.95rem", height: "0.95rem", color: "#10b981" }} /> : <LuCopy style={{ width: "0.95rem", height: "0.95rem" }} />}
+              {copiedWhatsAppText.value ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              onClick$={handleWhatsApp}
+              disabled={isOpeningWhatsApp.value}
+              class="action-btn action-btn-whatsapp"
+              title="Share purchase receipt on WhatsApp"
+              aria-label="Share purchase receipt on WhatsApp"
+            >
+              {isOpeningWhatsApp.value ? <LuLoader2 style={{ width: "1.05rem", height: "1.05rem", animation: "spin 1s linear infinite", flexShrink: 0 }} /> : <WhatsAppIcon style={{ width: "1.05rem", height: "1.05rem", flexShrink: 0 }} />}
             </button>
           </div>
         </div>
 
         {/* ── Toast Notification ── */}
-        {downloadToast.value && (
-          <div class="toast-banner">
-            <LuDownload style={{ width: "1rem", height: "1rem" }} />
-            {downloadToast.value}
-          </div>
-        )}
+        <DownloadToastBanner toast={downloadToast} />
       </div>
     </div>
   );

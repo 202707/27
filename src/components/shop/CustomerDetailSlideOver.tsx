@@ -735,125 +735,125 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
             </div>
 
             {/* ── Credit Line & Account Balance (TOP) ──────────────────── */}
-            <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-                <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
-                  Credit Line &amp; Balance
-                </span>
-                <button
-                  type="button"
-                  onClick$={() => { isEditingCreditLimit.value = !isEditingCreditLimit.value; }}
-                  style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.8125rem", cursor: "pointer", padding: 0 }}
-                >
-                  {isEditingCreditLimit.value ? "Cancel" : "Edit"}
-                </button>
-              </div>
-
-              {/* Edit Credit Limit & Prior Dues inline */}
-              {isEditingCreditLimit.value && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginBottom: "0.75rem" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.7rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>
-                        Credit Limit (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="0"
-                        value={newCreditLimit.value}
-                        onInput$={(e) => { newCreditLimit.value = (e.target as HTMLInputElement).value; }}
-                        style={inputStyle}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.7rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>
-                        {creditContext.value && creditContext.value.outstanding_invoices.length > 0 ? "Prior / Opening Dues (₹)" : "Prior Dues (₹)"}
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="0"
-                        value={newPriorDues.value}
-                        onInput$={(e) => { newPriorDues.value = (e.target as HTMLInputElement).value; }}
-                        style={inputStyle}
-                      />
-                    </div>
-                  </div>
-                  {creditContext.value && creditContext.value.outstanding_invoices.length > 0 && (() => {
-                    const invDue = creditContext.value.outstanding_invoices.reduce((s, inv) => s + (inv.amount_due || 0), 0);
-                    return (
-                      <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
-                        + {fmt(invDue)} from {creditContext.value.outstanding_invoices.length} unpaid invoice(s) = {fmt((Math.max(0, parseFloat(newPriorDues.value) || 0)) + invDue)} total Prior Dues
-                      </div>
-                    );
-                  })()}
+            <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
+              <div style={{ padding: "0.875rem 1rem" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
+                  <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
+                    Credit Line &amp; Balance
+                  </span>
                   <button
                     type="button"
-                    onClick$={$(async () => {
-                      const limit = Math.max(0, parseFloat(newCreditLimit.value) || 0);
-                      const priorDues = Math.max(0, parseFloat(newPriorDues.value) || 0);
-                      await invoke("shop_update_customer", {
-                        data: {
-                          id: customer.value!.id,
-                          name: editName.value.trim() || customer.value!.name,
-                          email: editEmail.value.trim() || null,
-                          phone: editPhone.value.trim() || null,
-                          gstin: editGstin.value.trim() || null,
-                          pan: editPan.value.trim() || null,
-                          dl_no: editDlNo.value.trim() || null,
-                          billing_addr: editBillingAddr.value.trim() || null,
-                          city: editCity.value.trim() || null,
-                          state: editState.value.trim() || null,
-                          pincode: editPincode.value.trim() || null,
-                          credit_limit: limit,
-                          credit_used: priorDues,
-                          wallet_balance: storeCredit.value,
-                          notes: noteText.value || null,
-                          tags: JSON.stringify(tagsList.value),
-                          collect_taxes: collectTaxes.value ? 1 : 0,
-                          accepts_email_marketing: emailMarketing.value ? 1 : 0,
-                          accepts_sms_marketing: smsMarketing.value ? 1 : 0,
-                          accepts_whatsapp_marketing: whatsappMarketing.value ? 1 : 0,
-                          date_of_birth: dob.value || null,
-                          anniversary: anniversary.value || null,
-                          addresses: JSON.stringify(addressesList.value),
-                          gst_supply_type: gstSupplyType.value,
-                          media_id: mediaId.value || null,
-                          image_url: avatarUrl.value || null,
-                          price_list_id: selectedPriceListId.value || null,
-                        },
-                      });
-                      const invDue = creditContext.value
-                        ? creditContext.value.outstanding_invoices.reduce((s, inv) => s + (inv.amount_due || 0), 0)
-                        : 0;
-                      const totalUsed = priorDues + invDue;
-                      if (creditContext.value) {
-                        creditContext.value = {
-                          ...creditContext.value,
-                          credit_limit: limit,
-                          opening_prior_dues: priorDues,
-                          credit_used: totalUsed,
-                          available_credit: Math.max(0, limit - totalUsed),
-                          is_over_limit: limit > 0 && totalUsed > limit,
-                        };
-                      }
-                      const updatedCust = { ...customer.value!, credit_limit: limit, credit_used: totalUsed };
-                      customer.value = updatedCust;
-                      isEditingCreditLimit.value = false;
-                      if (onCustomerUpdated$) await onCustomerUpdated$(updatedCust);
-                    })}
-                    style={{ alignSelf: "flex-end", height: "2rem", padding: "0 1rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                    onClick$={() => { isEditingCreditLimit.value = !isEditingCreditLimit.value; }}
+                    style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.8125rem", cursor: "pointer", padding: 0 }}
                   >
-                    Save
+                    {isEditingCreditLimit.value ? "Cancel" : "Edit"}
                   </button>
                 </div>
-              )}
 
-              {creditContext.value ? (
-                <div>
+                {/* Edit Credit Limit & Prior Dues inline */}
+                {isEditingCreditLimit.value && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "0.7rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>
+                          Credit Limit (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0"
+                          value={newCreditLimit.value}
+                          onInput$={(e) => { newCreditLimit.value = (e.target as HTMLInputElement).value; }}
+                          style={inputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontSize: "0.7rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>
+                          {creditContext.value && creditContext.value.outstanding_invoices.length > 0 ? "Prior / Opening Dues (₹)" : "Prior Dues (₹)"}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0"
+                          value={newPriorDues.value}
+                          onInput$={(e) => { newPriorDues.value = (e.target as HTMLInputElement).value; }}
+                          style={inputStyle}
+                        />
+                      </div>
+                    </div>
+                    {creditContext.value && creditContext.value.outstanding_invoices.length > 0 && (() => {
+                      const invDue = creditContext.value.outstanding_invoices.reduce((s, inv) => s + (inv.amount_due || 0), 0);
+                      return (
+                        <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
+                          + {fmt(invDue)} from {creditContext.value.outstanding_invoices.length} unpaid invoice(s) = {fmt((Math.max(0, parseFloat(newPriorDues.value) || 0)) + invDue)} total Prior Dues
+                        </div>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick$={$(async () => {
+                        const limit = Math.max(0, parseFloat(newCreditLimit.value) || 0);
+                        const priorDues = Math.max(0, parseFloat(newPriorDues.value) || 0);
+                        await invoke("shop_update_customer", {
+                          data: {
+                            id: customer.value!.id,
+                            name: editName.value.trim() || customer.value!.name,
+                            email: editEmail.value.trim() || null,
+                            phone: editPhone.value.trim() || null,
+                            gstin: editGstin.value.trim() || null,
+                            pan: editPan.value.trim() || null,
+                            dl_no: editDlNo.value.trim() || null,
+                            billing_addr: editBillingAddr.value.trim() || null,
+                            city: editCity.value.trim() || null,
+                            state: editState.value.trim() || null,
+                            pincode: editPincode.value.trim() || null,
+                            credit_limit: limit,
+                            credit_used: priorDues,
+                            wallet_balance: storeCredit.value,
+                            notes: noteText.value || null,
+                            tags: JSON.stringify(tagsList.value),
+                            collect_taxes: collectTaxes.value ? 1 : 0,
+                            accepts_email_marketing: emailMarketing.value ? 1 : 0,
+                            accepts_sms_marketing: smsMarketing.value ? 1 : 0,
+                            accepts_whatsapp_marketing: whatsappMarketing.value ? 1 : 0,
+                            date_of_birth: dob.value || null,
+                            anniversary: anniversary.value || null,
+                            addresses: JSON.stringify(addressesList.value),
+                            gst_supply_type: gstSupplyType.value,
+                            media_id: mediaId.value || null,
+                            image_url: avatarUrl.value || null,
+                            price_list_id: selectedPriceListId.value || null,
+                          },
+                        });
+                        const invDue = creditContext.value
+                          ? creditContext.value.outstanding_invoices.reduce((s, inv) => s + (inv.amount_due || 0), 0)
+                          : 0;
+                        const totalUsed = priorDues + invDue;
+                        if (creditContext.value) {
+                          creditContext.value = {
+                            ...creditContext.value,
+                            credit_limit: limit,
+                            opening_prior_dues: priorDues,
+                            credit_used: totalUsed,
+                            available_credit: Math.max(0, limit - totalUsed),
+                            is_over_limit: limit > 0 && totalUsed > limit,
+                          };
+                        }
+                        const updatedCust = { ...customer.value!, credit_limit: limit, credit_used: totalUsed };
+                        customer.value = updatedCust;
+                        isEditingCreditLimit.value = false;
+                        if (onCustomerUpdated$) await onCustomerUpdated$(updatedCust);
+                      })}
+                      style={{ alignSelf: "flex-end", height: "2rem", padding: "0 1rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+
+                {creditContext.value ? (
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", padding: "0.25rem 0" }}>
                     <div>
                       <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Credit Limit</div>
@@ -874,40 +874,45 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                       </div>
                     </div>
                   </div>
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", padding: "0.25rem 0" }}>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Credit Limit</div>
+                      <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", marginTop: "0.15rem" }}>
+                        {fmt(c.credit_limit || 0)}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Prior Dues</div>
+                      <div style={{ fontWeight: "600", fontSize: "0.875rem", color: (c.credit_used || 0) > 0 ? "var(--error, #ef4444)" : "var(--text-primary)", marginTop: "0.15rem" }}>
+                        {fmt(c.credit_used || 0)}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Available Credit</div>
+                      <div style={{ fontWeight: "700", fontSize: "0.875rem", color: Math.max(0, (c.credit_limit || 0) - (c.credit_used || 0)) > 0 ? "#10b981" : "var(--error, #ef4444)", marginTop: "0.15rem" }}>
+                        {fmt(Math.max(0, (c.credit_limit || 0) - (c.credit_used || 0)))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
 
-                  <OutstandingInvoicesList
-                    invoices={creditContext.value.outstanding_invoices}
-                    open={showOutstanding}
-                    onSelect$={$((inv: QuickInvoiceTarget) => {
-                      selectedInvoice.value = {
-                        ...inv,
-                        customer_name: creditContext.value?.customer_name || c.name,
-                        customer_phone: creditContext.value?.phone || c.phone || null,
-                      };
-                    })}
-                  />
-                </div>
-              ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", padding: "0.25rem 0" }}>
-                  <div>
-                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Credit Limit</div>
-                    <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", marginTop: "0.15rem" }}>
-                      {fmt(c.credit_limit || 0)}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Prior Dues</div>
-                    <div style={{ fontWeight: "600", fontSize: "0.875rem", color: (c.credit_used || 0) > 0 ? "var(--error, #ef4444)" : "var(--text-primary)", marginTop: "0.15rem" }}>
-                      {fmt(c.credit_used || 0)}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Available Credit</div>
-                    <div style={{ fontWeight: "700", fontSize: "0.875rem", color: Math.max(0, (c.credit_limit || 0) - (c.credit_used || 0)) > 0 ? "#10b981" : "var(--error, #ef4444)", marginTop: "0.15rem" }}>
-                      {fmt(Math.max(0, (c.credit_limit || 0) - (c.credit_used || 0)))}
-                    </div>
-                  </div>
-                </div>
+              {creditContext.value && (
+                <OutstandingInvoicesList
+                  invoices={creditContext.value.outstanding_invoices}
+                  open={showOutstanding}
+                  marginTop="0"
+                  paddingTop="0.55rem"
+                  horizontalPadding="1rem"
+                  onSelect$={$((inv: QuickInvoiceTarget) => {
+                    selectedInvoice.value = {
+                      ...inv,
+                      customer_name: creditContext.value?.customer_name || c.name,
+                      customer_phone: creditContext.value?.phone || c.phone || null,
+                    };
+                  })}
+                />
               )}
             </div>
 
@@ -1675,6 +1680,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                   })}
                   style={{
                     ...inputStyle,
+                    height: "2rem",
                     fontSize: "0.8125rem",
                     cursor: "pointer",
                   }}
@@ -1727,6 +1733,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                   })}
                   style={{
                     ...inputStyle,
+                    height: "2rem",
                     fontSize: "0.8125rem",
                     cursor: "pointer",
                   }}

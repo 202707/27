@@ -169,7 +169,7 @@ flowchart LR
    - Publishes drafted release under tag `v0.0.22`.
    - Attaches `.dmg` (ARM64 & x64), `-setup.exe` (Win 10/11), `-win7-setup.exe` & `latest-win7.json` (Win 7), `.AppImage`, `.deb`, and universal `.apk` files for direct user download from GitHub and the app's topbar update notification.
 2. **Google Play Console**:
-   - Uses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret to publish `src-tauri/gen/android/app/build/outputs/bundle/**/*.aab` directly to the `internal` testing track.
+   - Uses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret to publish `src-tauri/gen/android/app/build/outputs/bundle/**/*.aab` directly to the closed testing (`alpha`) track.
 
 ---
 
