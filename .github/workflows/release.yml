@@ -13,6 +13,8 @@ on:
         options:
           - all
           - mac-only
+          - mac-arm64-only
+          - mac-x86_64-only
           - win7-only
           - ios-only
           - android-only
@@ -25,7 +27,7 @@ on:
 
 jobs:
   release:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'mac-only' || inputs.target_job == 'linux-only' || inputs.target_job == 'ios-and-linux'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'mac-only' || inputs.target_job == 'mac-arm64-only' || inputs.target_job == 'mac-x86_64-only' || inputs.target_job == 'linux-only' || inputs.target_job == 'ios-and-linux'))
     permissions:
       contents: write
     strategy:
@@ -62,6 +64,18 @@ jobs:
             if [ "${{ matrix.target }}" != "aarch64-apple-darwin" ] && [ "${{ matrix.target }}" != "x86_64-apple-darwin" ]; then
               echo "skip=true" >> $GITHUB_OUTPUT
               echo "Skipping non-macOS target ${{ matrix.target }} for $TARGET_JOB"
+              exit 0
+            fi
+          elif [ "$TARGET_JOB" = "mac-arm64-only" ]; then
+            if [ "${{ matrix.target }}" != "aarch64-apple-darwin" ]; then
+              echo "skip=true" >> $GITHUB_OUTPUT
+              echo "Skipping non-ARM64 macOS target ${{ matrix.target }} for $TARGET_JOB"
+              exit 0
+            fi
+          elif [ "$TARGET_JOB" = "mac-x86_64-only" ]; then
+            if [ "${{ matrix.target }}" != "x86_64-apple-darwin" ]; then
+              echo "skip=true" >> $GITHUB_OUTPUT
+              echo "Skipping non-x86_64 macOS target ${{ matrix.target }} for $TARGET_JOB"
               exit 0
             fi
           fi
