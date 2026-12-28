@@ -703,18 +703,43 @@ fn mark_profile_initialized(profile_id: &str) {
     set.insert(profile_id.to_string());
 }
 
+fn emit_workspace_update_warning(app: &AppHandle, session_id: &str, profile_id: &str, warning: Option<String>) {
+    if let Some(msg) = warning {
+        let banner = format!("\n> **Warning:** {}\n\n", msg);
+        crate::emit_to_session_bg(
+            app,
+            session_id,
+            "chat-token",
+            TokenEvent {
+                request_id: String::new(),
+                session_id: session_id.to_string(),
+                token: banner,
+            },
+        );
+        crate::emit_to_session_bg(
+            app,
+            session_id,
+            "workspace-update-warning",
+            serde_json::json!({
+                "profile_id": profile_id,
+                "message": msg,
+            }),
+        );
+    }
+}
+
 /// Writes `.mcp.json`, commands, and skills into the workspace for Claude Code (cached per profile).
-fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<PathBuf, String> {
+fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<(PathBuf, Option<String>), String> {
     let config_path = workspace.join(".mcp.json");
     if is_profile_initialized(profile_id, &config_path) {
-        update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
-        return Ok(config_path);
+        let warning = update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
+        return Ok((config_path, warning));
     }
 
     scaffold_profile_workspace(workspace, profile_id, system_prompt)?;
     mark_profile_initialized(profile_id);
 
-    Ok(config_path)
+    Ok((config_path, None))
 }
 
 /// Writes `AGENTS.md`, `GEMINI.md`, rules, skills, commands, and MCP configs for Antigravity CLI (cached per profile).
@@ -722,17 +747,16 @@ fn write_antigravity_workspace_config(
     workspace: &Path,
     profile_id: &str,
     system_prompt: &str,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let marker = workspace.join(".agents").join("mcp_config.json");
     if is_profile_initialized(profile_id, &marker) {
-        update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
-        return Ok(());
+        return update_existing_workspace_once_per_session(workspace, profile_id, system_prompt);
     }
 
     scaffold_profile_workspace(workspace, profile_id, system_prompt)?;
     mark_profile_initialized(profile_id);
 
-    Ok(())
+    Ok(None)
 }
 
 /// Registers the global `businesskit` MCP server in `agy` for `profile_id` and holds
@@ -811,16 +835,15 @@ pub(super) fn ensure_businesskit_mcp_registered_for_agy(
 }
 
 /// Writes `AGENTS.md`, instructions, commands, and skills for OpenAI Codex CLI (cached per profile).
-fn write_codex_workspace_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<(), String> {
+fn write_codex_workspace_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<Option<String>, String> {
     let marker = workspace.join("instructions.md");
     if is_profile_initialized(profile_id, &marker) {
-        update_existing_workspace_once_per_session(workspace, profile_id, system_prompt)?;
-        return Ok(());
+        return update_existing_workspace_once_per_session(workspace, profile_id, system_prompt);
     }
 
     scaffold_profile_workspace(workspace, profile_id, system_prompt)?;
     mark_profile_initialized(profile_id);
-    Ok(())
+    Ok(None)
 }
 
 /// Enriches environment PATH for spawned child processes and strips API keys that would hijack local subscription auth.
@@ -1389,7 +1412,9 @@ pub async fn run_cli_turn_for_profile(
             "Claude Code CLI ('claude') not found in PATH or standard directories. Please install it globally via: npm install -g @anthropic-ai/claude-code".to_string()
         })?;
 
-        let mcp_config_path = write_claude_mcp_config(&workspace_dir, &profile_id, &system_prompt)?;
+        let (mcp_config_path, ws_warning) =
+            write_claude_mcp_config(&workspace_dir, &profile_id, &system_prompt)?;
+        emit_workspace_update_warning(app, session_id, &profile_id, ws_warning);
 
         // Ensure a persistent process is alive for this session_id.
         let process_alive = claude_process_alive(session_id);
@@ -1815,7 +1840,11 @@ pub async fn run_cli_turn_for_profile(
             "OpenAI Codex CLI ('codex') not found in PATH or standard directories. Please install it via: npm install -g @openai/codex".to_string()
         })?;
 
-        let _ = write_codex_workspace_config(&workspace_dir, &profile_id, &system_prompt);
+        if let Ok(ws_warning) =
+            write_codex_workspace_config(&workspace_dir, &profile_id, &system_prompt)
+        {
+            emit_workspace_update_warning(app, session_id, &profile_id, ws_warning);
+        }
 
         let mut cmd = Command::new(&codex_bin);
         cmd.current_dir(&workspace_dir);
@@ -1966,7 +1995,11 @@ pub async fn run_cli_turn_for_profile(
                 "Antigravity CLI ('agy') not found in PATH or standard directories. Please install it to use Antigravity CLI Chat.".to_string()
             })?;
 
-        let _ = write_antigravity_workspace_config(&workspace_dir, &profile_id, &system_prompt);
+        if let Ok(ws_warning) =
+            write_antigravity_workspace_config(&workspace_dir, &profile_id, &system_prompt)
+        {
+            emit_workspace_update_warning(app, session_id, &profile_id, ws_warning);
+        }
         let _agy_guard =
             ensure_businesskit_mcp_registered_for_agy(&agy_bin, &current_exe_str, &profile_id)?;
 

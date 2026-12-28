@@ -19,6 +19,7 @@ use serde_json::json;
 use log::{info, warn};
 
 static SESSION_SYNCED_PROFILES: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+static SESSION_SKIP_WARNINGS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 fn snapshot_dir_recursive(base: &Path, dir: &Path, out: &mut HashMap<PathBuf, Vec<u8>>) {
     if let Ok(entries) = fs::read_dir(dir) {
@@ -145,9 +146,10 @@ fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String
         }
         let dirty_tracked = String::from_utf8_lossy(&status_res.stdout).trim().to_string();
         if !dirty_tracked.is_empty() {
+            let files = dirty_tracked.lines().collect::<Vec<_>>().join(", ");
             let msg = format!(
-                "Skipped workspace update: local edits to tracked files detected ({}). Commit, stash, or revert them to update.",
-                dirty_tracked.lines().collect::<Vec<_>>().join(", ")
+                "Skipped workspace update: local edits to tracked file(s) blocked updating businesskit-agent ({}). This workspace may be missing security fixes from the latest release. To update, commit, stash, or revert those files (or move custom notes into untracked files), then restart the session or click Sync Workspace.",
+                files
             );
             warn!("{}", msg);
             return Err(msg);
@@ -195,9 +197,16 @@ fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String
             .output()
             .map_err(|e| format!("Failed to execute git merge --ff-only: {}", e))?;
         if !merge_res.status.success() {
+            let local_tip = Command::new(&git_bin)
+                .args(["-C", ws_str, "log", "-n", "1", "--oneline"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "local branch".to_string());
             let msg = format!(
-                "Skipped workspace update: local commit(s) or diverged history detected (fast-forward refused): {}",
-                String::from_utf8_lossy(&merge_res.stderr).trim()
+                "Skipped workspace update: local commit(s) or diverged history blocked fast-forwarding businesskit-agent (HEAD: {}). This workspace may be missing security fixes from the latest release. To update, back up your local commits and reset or re-sync to origin/main, then restart the session or click Sync Workspace.",
+                local_tip
             );
             warn!("{}", msg);
             return Err(msg);
@@ -274,12 +283,13 @@ pub fn format_workspace_prompt(system_prompt: &str) -> String {
 /// app session per profile (keeping user `context/`, `memory/`, `output/`, custom
 /// skills/commands, and `.env` vars intact), and always refreshes `.env` (`PROFILE_ID`,
 /// no Turso tokens) and the `"businesskit"` MCP config entry.
-/// Offline / network failures are logged and never block opening the workspace.
+/// Returns `Ok(Some(warning))` when the update was skipped due to local edits/commits
+/// so the app and terminal can show a visible warning.
 pub fn update_existing_workspace_once_per_session(
     workspace: &Path,
     profile_id: &str,
     system_prompt: &str,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let should_sync = {
         let mut guard = SESSION_SYNCED_PROFILES
             .lock()
@@ -292,18 +302,40 @@ pub fn update_existing_workspace_once_per_session(
         }
     };
 
+    let mut warning_msg: Option<String> = None;
     if should_sync {
         if let Err(err) = sync_repo_from_github(workspace) {
             warn!(
                 "Could not update existing businesskit-agent clone for profile '{}': {}",
                 profile_id, err
             );
+            if err.starts_with("Skipped workspace update:") {
+                let mut wguard = SESSION_SKIP_WARNINGS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                wguard
+                    .get_or_insert_with(HashMap::new)
+                    .insert(profile_id.to_string(), err.clone());
+                warning_msg = Some(err);
+            }
         } else {
+            let mut wguard = SESSION_SKIP_WARNINGS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(map) = wguard.as_mut() {
+                map.remove(profile_id);
+            }
             let _ = scaffold_workspace_mirrors_and_configs(workspace, profile_id, system_prompt);
         }
+    } else {
+        let wguard = SESSION_SKIP_WARNINGS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        warning_msg = wguard.as_ref().and_then(|m| m.get(profile_id).cloned());
     }
 
-    ensure_workspace_env_and_mcp(workspace, profile_id)
+    ensure_workspace_env_and_mcp(workspace, profile_id)?;
+    Ok(warning_msg)
 }
 
 /// Fully scaffolds the agent workspace for a given profile.

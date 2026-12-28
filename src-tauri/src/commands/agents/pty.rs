@@ -517,7 +517,7 @@ pub async fn start_terminal_session(
     // Checklist 4: ensure output/ scaffold (idempotent, catches existing profiles).
     ensure_output_scaffold(&workspace_dir);
     // Safely pull latest businesskit-agent clone once per session and refresh .env + MCP config.
-    super::scaffold::update_existing_workspace_once_per_session(
+    let workspace_update_warning = super::scaffold::update_existing_workspace_once_per_session(
         &workspace_dir,
         &profile_id,
         "BusinessKit autonomous business operations",
@@ -693,6 +693,7 @@ pub async fn start_terminal_session(
     let app_handle_exit = app_handle.clone();
     let pty_win_label = window.label().to_string();
     let pty_win_label_exit = pty_win_label.clone();
+    let pty_win_label_warn = pty_win_label.clone();
     let sid_exit = sid.clone();
     let profile_id_exit = profile_id.clone();
     let model_exit = model_name.clone();
@@ -756,6 +757,31 @@ pub async fn start_terminal_session(
 
     let output_dir = workspace_dir.join("output").to_string_lossy().to_string();
     let workspace_path = workspace_dir.to_string_lossy().to_string();
+
+    if let Some(ref warn_msg) = workspace_update_warning {
+        let ansi_banner = format!("\r\n\x1b[33m[BusinessKit Warning] {}\x1b[0m\r\n\r\n", warn_msg);
+        if let Ok(mut hist) = history.lock() {
+            hist.extend_from_slice(ansi_banner.as_bytes());
+        }
+        crate::emit_to_window(
+            &app,
+            &pty_win_label_warn,
+            "pty-output",
+            PtyOutputEvent {
+                session_id: session_id.clone(),
+                data: ansi_banner,
+            },
+        );
+        crate::emit_to_window(
+            &app,
+            &pty_win_label_warn,
+            "workspace-update-warning",
+            serde_json::json!({
+                "profile_id": profile_id,
+                "message": warn_msg,
+            }),
+        );
+    }
 
     {
         let mut sessions = pty_manager.0.lock().unwrap();
