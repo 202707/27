@@ -16,16 +16,23 @@ import {
   LuRefreshCw,
   LuExternalLink,
   LuSearch,
+  LuDownload,
+  LuCopy,
+  LuHistory,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import {
+  exportApprovalHistory,
+  getApprovalRetentionDays,
   listAgentNotifications,
+  listApprovalHistory,
   markAgentNotificationRead,
   rejectAllAgentApprovals,
   resolveAgentApproval,
+  setApprovalRetentionDays,
 } from "~/lib/ipc";
 import { formatNotificationOutput, formatSendErrorWarning } from "~/lib/send-warning";
-import type { AgentNotificationItem } from "~/lib/types";
+import type { AgentNotificationItem, ApprovalHistoryRow } from "~/lib/types";
 
 const STYLES = `
   .an-page {
@@ -380,6 +387,62 @@ const STYLES = `
     color: #ef4444;
     font-size: 0.8125rem;
   }
+  .an-hist-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .an-select {
+    height: 2rem;
+    padding: 0 0.6rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    font-size: 0.78rem;
+  }
+  .an-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text-primary);
+  }
+  .an-badge.is-approved, .an-badge.is-executed {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.3);
+    color: #10b981;
+  }
+  .an-badge.is-rejected, .an-badge.is-blocked_mismatch {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: #ef4444;
+  }
+  .an-badge.is-invalidated {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.3);
+    color: #d97706;
+  }
+  .an-snapshot-pre {
+    margin-top: 0.5rem;
+    padding: 0.65rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text-primary);
+    font-family: monospace;
+    font-size: 0.72rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 220px;
+    overflow: auto;
+  }
 `;
 
 function formatRelTime(ts: number): string {
@@ -404,7 +467,7 @@ export default component$(() => {
   useStylesScoped$(STYLES);
   const ctx = useAppContext();
 
-  const activeFilter = useSignal<"all" | "approvals" | "unread" | "completed" | "failed">("all");
+  const activeFilter = useSignal<"all" | "approvals" | "unread" | "completed" | "failed" | "history">("all");
   const searchQuery = useSignal("");
   const loading = useSignal(true);
   const busyId = useSignal<string | null>(null);
@@ -413,12 +476,45 @@ export default component$(() => {
   const unreadCount = useSignal(0);
   const pendingApprovals = useSignal(0);
   const items = useSignal<AgentNotificationItem[]>([]);
+  const historyRows = useSignal<ApprovalHistoryRow[]>([]);
+  const historyType = useSignal("all");
+  const historyDecision = useSignal("all");
+  const retentionDays = useSignal(365);
+  const expandedHistoryId = useSignal<string | null>(null);
+  const copiedHashId = useSignal<string | null>(null);
+  const exporting = useSignal(false);
 
-  const loadData = $(async (filterVal?: string) => {
+  const loadHistory = $(async () => {
     loading.value = true;
     errMsg.value = "";
     try {
-      const f = filterVal || activeFilter.value;
+      const [rows, ret] = await Promise.all([
+        listApprovalHistory({
+          approval_type: historyType.value,
+          decision: historyDecision.value,
+          query: searchQuery.value.trim() || undefined,
+          limit: 300,
+        }),
+        getApprovalRetentionDays(),
+      ]);
+      historyRows.value = Array.isArray(rows) ? rows : [];
+      if (typeof ret === "number") retentionDays.value = ret;
+    } catch (e: any) {
+      errMsg.value = e?.message || String(e);
+    } finally {
+      loading.value = false;
+    }
+  });
+
+  const loadData = $(async (filterVal?: string) => {
+    const f = filterVal || activeFilter.value;
+    if (f === "history") {
+      await loadHistory();
+      return;
+    }
+    loading.value = true;
+    errMsg.value = "";
+    try {
       const res = await listAgentNotifications(f, 100);
       if (res) {
         unreadCount.value = res.unreadCount ?? 0;
@@ -429,6 +525,46 @@ export default component$(() => {
       errMsg.value = e?.message || String(e);
     } finally {
       loading.value = false;
+    }
+  });
+
+  const handleExport = $(async (format: "csv" | "json") => {
+    exporting.value = true;
+    errMsg.value = "";
+    try {
+      const res = await exportApprovalHistory(format, {
+        approval_type: historyType.value,
+        decision: historyDecision.value,
+        query: searchQuery.value.trim() || undefined,
+        limit: 2000,
+      });
+      if (!res) {
+        errMsg.value = "Failed to export approval history.";
+        return;
+      }
+      const mime = format === "json" ? "application/json" : "text/csv";
+      const blob = new Blob([res.content], { type: `${mime};charset=utf-8` });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      errMsg.value = e?.message || String(e);
+    } finally {
+      exporting.value = false;
+    }
+  });
+
+  const handleRetentionChange = $(async (days: number) => {
+    try {
+      const saved = await setApprovalRetentionDays(days);
+      retentionDays.value = saved;
+    } catch (e: any) {
+      errMsg.value = e?.message || String(e);
     }
   });
 
@@ -604,6 +740,15 @@ export default component$(() => {
           >
             Failed / Rejected
           </button>
+          <button
+            type="button"
+            data-filter="history"
+            onClick$={handleFilterClick}
+            class={`an-tab ${activeFilter.value === "history" ? "is-active" : ""}`}
+          >
+            <LuHistory style="width:0.8rem;height:0.8rem;margin-right:0.25rem;vertical-align:-1px;" />
+            History
+          </button>
         </div>
 
         <div class="an-actions">
@@ -645,7 +790,181 @@ export default component$(() => {
 
       {errMsg.value && <div class="an-error">{errMsg.value}</div>}
 
-      {loading.value && items.value.length === 0 ? (
+      {activeFilter.value === "history" ? (
+        <>
+          <div class="an-hist-controls">
+            <select
+              class="an-select"
+              value={historyType.value}
+              onChange$={async (_e, el) => {
+                historyType.value = el.value;
+                await loadHistory();
+              }}
+              aria-label="Filter by approval type"
+            >
+              <option value="all">All types</option>
+              <option value="email_send">Email send</option>
+              <option value="email_scheduled_send">Scheduled email</option>
+              <option value="social_post">Social post</option>
+              <option value="social_reply">Social reply</option>
+              <option value="social_broadcast">Social broadcast</option>
+            </select>
+
+            <select
+              class="an-select"
+              value={historyDecision.value}
+              onChange$={async (_e, el) => {
+                historyDecision.value = el.value;
+                await loadHistory();
+              }}
+              aria-label="Filter by decision"
+            >
+              <option value="all">All decisions</option>
+              <option value="requested">Requested</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="invalidated">Invalidated</option>
+              <option value="blocked_mismatch">Blocked (changed)</option>
+              <option value="executed">Executed</option>
+            </select>
+
+            <select
+              class="an-select"
+              value={String(retentionDays.value)}
+              onChange$={async (_e, el) => {
+                await handleRetentionChange(Number(el.value));
+              }}
+              aria-label="Approval history retention"
+              title="How long to retain approval history"
+            >
+              <option value="180">Keep 180 days</option>
+              <option value="365">Keep 365 days (Default)</option>
+              <option value="730">Keep 2 years</option>
+              <option value="1095">Keep 3 years</option>
+              <option value="0">Keep forever</option>
+            </select>
+
+            <button
+              type="button"
+              disabled={exporting.value}
+              onClick$={() => handleExport("csv")}
+              class="an-btn"
+            >
+              <LuDownload style="width:0.8rem;height:0.8rem;" />
+              Export CSV
+            </button>
+            <button
+              type="button"
+              disabled={exporting.value}
+              onClick$={() => handleExport("json")}
+              class="an-btn"
+            >
+              <LuDownload style="width:0.8rem;height:0.8rem;" />
+              Export JSON
+            </button>
+          </div>
+
+          {loading.value && historyRows.value.length === 0 ? (
+            <div class="an-empty">Loading approval history…</div>
+          ) : historyRows.value.length === 0 ? (
+            <div class="an-empty">
+              <LuHistory style="width:1.75rem;height:1.75rem;opacity:0.65;" />
+              <div>No approval history records yet.</div>
+            </div>
+          ) : (
+            <div class="an-list">
+              {historyRows.value
+                .filter((row) => {
+                  if (!q) return true;
+                  const hay = [
+                    row.approval_type,
+                    row.decision,
+                    row.actor_name || "",
+                    row.actor_email || "",
+                    row.actor_user_id || "",
+                    row.entity_table,
+                    row.entity_id,
+                    row.content_sha256,
+                    row.reason || "",
+                    `v${row.content_version}`,
+                  ]
+                    .join(" ")
+                    .toLowerCase();
+                  return hay.includes(q);
+                })
+                .map((row) => {
+                const who = row.actor_name || row.actor_email || row.actor_user_id || "system";
+                const shortSha = row.content_sha256 ? row.content_sha256.slice(0, 8) : "—";
+                const isExpanded = expandedHistoryId.value === row.id;
+                let prettySnapshot = row.snapshot_json;
+                if (isExpanded) {
+                  try {
+                    prettySnapshot = JSON.stringify(JSON.parse(row.snapshot_json), null, 2);
+                  } catch {
+                    prettySnapshot = row.snapshot_json;
+                  }
+                }
+                return (
+                  <div key={row.id} class="an-card">
+                    <div class="an-card-main">
+                      <div class="an-hist-controls">
+                        <span class={`an-badge is-${row.decision}`}>{row.decision}</span>
+                        <span class="an-badge">{row.approval_type}</span>
+                        <span class="an-badge">v{row.content_version}</span>
+                        <span class="an-badge" style="font-family:monospace;" title={row.content_sha256}>
+                          #{shortSha}
+                        </span>
+                      </div>
+                      <div class="an-card-title" style="font-size:0.84rem;">
+                        {who}
+                        {row.actor_email && row.actor_name ? ` (${row.actor_email})` : ""} · {row.entity_table}:{row.entity_id}
+                      </div>
+                      {row.reason && <div class="an-reason">{row.reason}</div>}
+                      {isExpanded && (
+                        <div>
+                          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:0.4rem;font-size:0.72rem;color:var(--text-secondary);">
+                            <span style="font-family:monospace;word-break:break-all;">SHA-256: {row.content_sha256}</span>
+                            <button
+                              type="button"
+                              class="an-btn"
+                              style="height:1.6rem;padding:0 0.5rem;font-size:0.7rem;"
+                              onClick$={() => {
+                                navigator.clipboard?.writeText(row.content_sha256);
+                                copiedHashId.value = row.id;
+                                setTimeout(() => {
+                                  if (copiedHashId.value === row.id) copiedHashId.value = null;
+                                }, 1500);
+                              }}
+                            >
+                              <LuCopy style="width:0.7rem;height:0.7rem;" />
+                              {copiedHashId.value === row.id ? "Copied" : "Copy hash"}
+                            </button>
+                          </div>
+                          <pre class="an-snapshot-pre">{prettySnapshot}</pre>
+                        </div>
+                      )}
+                    </div>
+                    <div class="an-card-side">
+                      <span class="an-time" title={formatTimestamp(row.decided_at)}>
+                        {formatRelTime(row.decided_at)}
+                      </span>
+                      <button
+                        type="button"
+                        class="btn-reject"
+                        onClick$={() => {
+                          expandedHistoryId.value = isExpanded ? null : row.id;
+                        }}
+                      >
+                        {isExpanded ? "Hide snapshot" : "View snapshot"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : loading.value && items.value.length === 0 ? (
         <div class="an-empty">Loading notifications…</div>
       ) : items.value.length === 0 ? (
         <div class="an-empty">

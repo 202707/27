@@ -1,0 +1,1434 @@
+// src-tauri/src/commands/agents/approval_audit.rs
+//
+// Append-only approval history and SHA-256 content-integrity verification.
+// Phase 1 covers email send, scheduled email send, social post, social reply,
+// and social broadcast flows plus approver attribution, JSON/CSV export, and
+// configurable retention (default 365 days, decoupled from 120d agent_tasks prune).
+//
+// NOTE: This is an append-only audit log stored in the profile's UserDB; it is
+// NOT marketed as tamper-proof against someone with direct DB credentials.
+
+use crate::commands::auth::AuthInfo;
+use crate::db::turso::{create_shared_http_client, TursoConn};
+use crate::AppState;
+use base64::Engine;
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
+use tauri::State;
+use uuid::Uuid;
+
+pub const APPROVAL_HISTORY_RETENTION_DEFAULT_DAYS: i64 = 365;
+pub const APPROVAL_RETENTION_CONFIG_KEY: &str = "security.approval_history_retention_days";
+pub const APPROVAL_CONTENT_CHANGED_PREFIX: &str = "APPROVAL_CONTENT_CHANGED";
+pub const APPROVAL_MISSING_HASH_PREFIX: &str = "APPROVAL_REAPPROVAL_REQUIRED";
+pub const APPROVAL_ATTACHMENT_UNAVAILABLE_PREFIX: &str = "APPROVAL_ATTACHMENT_UNAVAILABLE";
+pub const APPROVAL_MEDIA_UNAVAILABLE_PREFIX: &str = "APPROVAL_MEDIA_UNAVAILABLE";
+
+const PRUNE_INTERVAL_SECS: i64 = 86_400;
+static APPROVAL_HISTORY_LAST_PRUNED_AT: OnceLock<Mutex<HashMap<String, i64>>> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ApprovalActor {
+    pub user_id: Option<String>,
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
+impl ApprovalActor {
+    pub fn from_auth_info(info: Option<&AuthInfo>) -> Self {
+        match info {
+            Some(a) => Self {
+                user_id: non_empty(&a.user.id),
+                name: a.user.name.as_deref().and_then(non_empty),
+                email: non_empty(&a.user.email),
+            },
+            None => Self {
+                user_id: None,
+                name: None,
+                email: None,
+            },
+        }
+    }
+
+    pub fn system(label: &str) -> Self {
+        Self {
+            user_id: None,
+            name: Some(label.to_string()),
+            email: None,
+        }
+    }
+
+    pub fn display_label(&self) -> String {
+        if let Some(ref name) = self.name {
+            if !name.trim().is_empty() {
+                return name.trim().to_string();
+            }
+        }
+        if let Some(ref email) = self.email {
+            if !email.trim().is_empty() {
+                return email.trim().to_string();
+            }
+        }
+        if let Some(ref uid) = self.user_id {
+            if !uid.trim().is_empty() {
+                return uid.trim().to_string();
+            }
+        }
+        "user".to_string()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalHistoryRow {
+    pub id: String,
+    pub profile_id: String,
+    pub approval_type: String,
+    pub source_task_id: Option<String>,
+    pub entity_table: String,
+    pub entity_id: String,
+    pub decision: String,
+    pub actor_user_id: Option<String>,
+    pub actor_name: Option<String>,
+    pub actor_email: Option<String>,
+    pub decided_at: i64,
+    pub content_version: i64,
+    pub content_sha256: String,
+    pub snapshot_json: String,
+    pub reason: Option<String>,
+    pub source_channel: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ApprovalHistoryFilter {
+    pub approval_type: Option<String>,
+    pub decision: Option<String>,
+    pub actor: Option<String>,
+    pub query: Option<String>,
+    pub entity_table: Option<String>,
+    pub entity_id: Option<String>,
+    pub since_ts: Option<i64>,
+    pub until_ts: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApprovalHistoryExport {
+    pub format: String,
+    pub filename: String,
+    pub content: String,
+    pub row_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HashedBlob {
+    pub name: String,
+    pub content_type: String,
+    pub source_ref: String,
+    pub byte_len: usize,
+    pub bytes_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanonicalEmailSnapshot {
+    pub mailbox_id: String,
+    pub from_addr: String,
+    pub to_addrs: Vec<String>,
+    pub cc_addrs: Vec<String>,
+    pub subject: String,
+    pub body_text: String,
+    pub body_html: String,
+    pub send_after: Option<i64>,
+    pub attachments: Vec<HashedBlob>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanonicalSocialPostSnapshot {
+    pub account_id: String,
+    pub platform: String,
+    pub content: String,
+    pub scheduled_for: Option<i64>,
+    pub mode: String,
+    pub media: Vec<HashedBlob>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanonicalSocialReplySnapshot {
+    pub conversation_id: String,
+    pub account_id: String,
+    pub platform: String,
+    pub msg_type: String,
+    pub text: String,
+    pub media: Vec<HashedBlob>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanonicalSocialBroadcastSnapshot {
+    pub account_id: String,
+    pub platform: String,
+    pub name: String,
+    pub message_text: String,
+    pub scheduled_for: Option<i64>,
+    pub crm_group_id: Option<String>,
+    pub segment_config: Option<String>,
+    pub media: Vec<HashedBlob>,
+}
+
+// ── Hashing & Canonicalization Helpers ────────────────────────────────────────
+
+fn non_empty(s: &str) -> Option<String> {
+    let t = s.trim();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_string())
+    }
+}
+
+pub fn normalize_newlines(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+pub fn sha256_bytes_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
+}
+
+pub fn sha256_str_hex(s: &str) -> String {
+    sha256_bytes_hex(s.as_bytes())
+}
+
+pub fn short_hash(hash: &str) -> String {
+    hash.chars().take(8).collect()
+}
+
+pub fn parse_canonical_addr_list(raw: Option<&str>) -> Vec<String> {
+    let Some(s) = raw else { return Vec::new() };
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let mut items: Vec<String> = if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(trimmed) {
+        arr.into_iter()
+            .filter_map(|v| v.as_str().map(|x| x.trim().to_ascii_lowercase()))
+            .filter(|x| !x.is_empty())
+            .collect()
+    } else {
+        trimmed
+            .split(',')
+            .map(|p| p.trim().to_ascii_lowercase())
+            .filter(|x| !x.is_empty())
+            .collect()
+    };
+    items.sort();
+    items.dedup();
+    items
+}
+
+fn canonical_json_from_map(map: BTreeMap<String, Value>) -> String {
+    serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string())
+}
+
+pub fn build_email_snapshot(
+    mailbox_id: &str,
+    from_addr: &str,
+    to_addrs_raw: &str,
+    cc_addrs_raw: Option<&str>,
+    subject: Option<&str>,
+    body_text: Option<&str>,
+    body_html: Option<&str>,
+    send_after: Option<i64>,
+    mut attachments: Vec<HashedBlob>,
+) -> (String, String) {
+    attachments.sort_by(|a, b| {
+        (&a.name, &a.content_type, &a.source_ref, &a.bytes_sha256)
+            .cmp(&(&b.name, &b.content_type, &b.source_ref, &b.bytes_sha256))
+    });
+    let mut map = BTreeMap::new();
+    map.insert("attachments".to_string(), serde_json::to_value(&attachments).unwrap_or(Value::Array(vec![])));
+    map.insert("body_html".to_string(), Value::String(normalize_newlines(body_html.unwrap_or(""))));
+    map.insert("body_text".to_string(), Value::String(normalize_newlines(body_text.unwrap_or(""))));
+    map.insert("cc_addrs".to_string(), serde_json::to_value(parse_canonical_addr_list(cc_addrs_raw)).unwrap_or(Value::Array(vec![])));
+    map.insert("from_addr".to_string(), Value::String(from_addr.trim().to_ascii_lowercase()));
+    map.insert("mailbox_id".to_string(), Value::String(mailbox_id.trim().to_string()));
+    map.insert("send_after".to_string(), send_after.map(Value::from).unwrap_or(Value::Null));
+    map.insert("subject".to_string(), Value::String(normalize_newlines(subject.unwrap_or("")).trim().to_string()));
+    map.insert("to_addrs".to_string(), serde_json::to_value(parse_canonical_addr_list(Some(to_addrs_raw))).unwrap_or(Value::Array(vec![])));
+    let json = canonical_json_from_map(map);
+    let hash = sha256_str_hex(&json);
+    (json, hash)
+}
+
+pub fn build_social_post_snapshot(
+    account_id: &str,
+    platform: &str,
+    content: &str,
+    scheduled_for: Option<i64>,
+    mode: &str,
+    mut media: Vec<HashedBlob>,
+) -> (String, String) {
+    media.sort_by(|a, b| {
+        (&a.source_ref, &a.name, &a.bytes_sha256).cmp(&(&b.source_ref, &b.name, &b.bytes_sha256))
+    });
+    let mut map = BTreeMap::new();
+    map.insert("account_id".to_string(), Value::String(account_id.trim().to_string()));
+    map.insert("content".to_string(), Value::String(normalize_newlines(content)));
+    map.insert("media".to_string(), serde_json::to_value(&media).unwrap_or(Value::Array(vec![])));
+    map.insert("mode".to_string(), Value::String(mode.trim().to_ascii_lowercase()));
+    map.insert("platform".to_string(), Value::String(platform.trim().to_ascii_lowercase()));
+    map.insert("scheduled_for".to_string(), scheduled_for.map(Value::from).unwrap_or(Value::Null));
+    let json = canonical_json_from_map(map);
+    let hash = sha256_str_hex(&json);
+    (json, hash)
+}
+
+pub fn build_social_reply_snapshot(
+    conversation_id: &str,
+    account_id: &str,
+    platform: &str,
+    msg_type: &str,
+    text: &str,
+    mut media: Vec<HashedBlob>,
+) -> (String, String) {
+    media.sort_by(|a, b| {
+        (&a.source_ref, &a.name, &a.bytes_sha256).cmp(&(&b.source_ref, &b.name, &b.bytes_sha256))
+    });
+    let mut map = BTreeMap::new();
+    map.insert("account_id".to_string(), Value::String(account_id.trim().to_string()));
+    map.insert("conversation_id".to_string(), Value::String(conversation_id.trim().to_string()));
+    map.insert("media".to_string(), serde_json::to_value(&media).unwrap_or(Value::Array(vec![])));
+    map.insert("msg_type".to_string(), Value::String(msg_type.trim().to_ascii_lowercase()));
+    map.insert("platform".to_string(), Value::String(platform.trim().to_ascii_lowercase()));
+    map.insert("text".to_string(), Value::String(normalize_newlines(text)));
+    let json = canonical_json_from_map(map);
+    let hash = sha256_str_hex(&json);
+    (json, hash)
+}
+
+pub fn build_social_broadcast_snapshot(
+    account_id: &str,
+    platform: &str,
+    name: &str,
+    message_text: &str,
+    scheduled_for: Option<i64>,
+    crm_group_id: Option<&str>,
+    segment_config: Option<&str>,
+    mut media: Vec<HashedBlob>,
+) -> (String, String) {
+    media.sort_by(|a, b| {
+        (&a.source_ref, &a.name, &a.bytes_sha256).cmp(&(&b.source_ref, &b.name, &b.bytes_sha256))
+    });
+    let mut map = BTreeMap::new();
+    map.insert("account_id".to_string(), Value::String(account_id.trim().to_string()));
+    map.insert("crm_group_id".to_string(), crm_group_id.map(|s| Value::String(s.trim().to_string())).unwrap_or(Value::Null));
+    map.insert("media".to_string(), serde_json::to_value(&media).unwrap_or(Value::Array(vec![])));
+    map.insert("message_text".to_string(), Value::String(normalize_newlines(message_text)));
+    map.insert("name".to_string(), Value::String(normalize_newlines(name).trim().to_string()));
+    map.insert("platform".to_string(), Value::String(platform.trim().to_ascii_lowercase()));
+    map.insert("scheduled_for".to_string(), scheduled_for.map(Value::from).unwrap_or(Value::Null));
+    map.insert("segment_config".to_string(), segment_config.map(|s| Value::String(s.trim().to_string())).unwrap_or(Value::Null));
+    let json = canonical_json_from_map(map);
+    let hash = sha256_str_hex(&json);
+    (json, hash)
+}
+
+// ── Byte-Level Attachment & Media Hashing (Fail Closed) ───────────────────────
+
+pub async fn decode_or_fetch_bytes(source: &str, err_prefix: &str) -> Result<Vec<u8>, String> {
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{err_prefix}: empty attachment/media source"));
+    }
+    if trimmed.starts_with("data:") {
+        let (_, b64) = trimmed
+            .split_once(";base64,")
+            .ok_or_else(|| format!("{err_prefix}: invalid data URL encoding"))?;
+        let cleaned: String = b64.chars().filter(|c| !c.is_whitespace()).collect();
+        return base64::engine::general_purpose::STANDARD
+            .decode(cleaned)
+            .map_err(|e| format!("{err_prefix}: failed to decode base64 bytes ({e})"));
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let http = create_shared_http_client();
+        let resp = http
+            .get(trimmed)
+            .send()
+            .await
+            .map_err(|e| format!("{err_prefix}: failed to fetch '{trimmed}' ({e})"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "{err_prefix}: HTTP {} while fetching '{trimmed}'",
+                resp.status()
+            ));
+        }
+        return resp
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| format!("{err_prefix}: failed reading bytes from '{trimmed}' ({e})"));
+    }
+    Err(format!(
+        "{err_prefix}: unsupported or unavailable source '{trimmed}'"
+    ))
+}
+
+/// Fetches and SHA-256 hashes EVERY attachment row belonging to an email message.
+/// Fails closed if ANY attachment's bytes cannot be loaded.
+pub async fn hash_email_attachments_strict(
+    conn: &TursoConn,
+    profile_id: &str,
+    message_id: &str,
+) -> Result<Vec<HashedBlob>, String> {
+    let mut rows = conn
+        .query(
+            "SELECT id, filename, COALESCE(content_type, 'application/octet-stream'), storage, r2_key, provider_attachment_id \
+             FROM inbox_attachments WHERE message_id = ?1 AND profile_id = ?2 \
+             ORDER BY filename ASC, id ASC",
+            crate::turso_params![message_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    struct AttRow {
+        id: String,
+        filename: String,
+        content_type: String,
+        r2_key: Option<String>,
+        provider_attachment_id: Option<String>,
+    }
+
+    let mut atts = Vec::new();
+    while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        atts.push(AttRow {
+            id: r.get::<String>(0).unwrap_or_default(),
+            filename: r.get::<String>(1).unwrap_or_else(|_| "attachment".into()),
+            content_type: r.get::<String>(2).unwrap_or_else(|_| "application/octet-stream".into()),
+            r2_key: r.get::<Option<String>>(4).unwrap_or(None),
+            provider_attachment_id: r.get::<Option<String>>(5).unwrap_or(None),
+        });
+    }
+
+    let mut out = Vec::with_capacity(atts.len());
+    for att in atts {
+        let source_ref = att
+            .r2_key
+            .clone()
+            .or_else(|| att.provider_attachment_id.clone())
+            .unwrap_or_default();
+        if source_ref.trim().is_empty() {
+            return Err(format!(
+                "{APPROVAL_ATTACHMENT_UNAVAILABLE_PREFIX}: attachment '{}' ({}) has no readable bytes source",
+                att.filename, att.id
+            ));
+        }
+
+        let bytes = if source_ref.starts_with("data:")
+            || source_ref.starts_with("http://")
+            || source_ref.starts_with("https://")
+        {
+            decode_or_fetch_bytes(&source_ref, APPROVAL_ATTACHMENT_UNAVAILABLE_PREFIX).await?
+        } else {
+            crate::commands::inbox::provider::fetch_single_attachment_bytes_strict(
+                conn,
+                profile_id,
+                &source_ref,
+                &att.filename,
+            )
+            .await
+            .map_err(|e| format!("{APPROVAL_ATTACHMENT_UNAVAILABLE_PREFIX}: {e}"))?
+        };
+
+        out.push(HashedBlob {
+            name: att.filename,
+            content_type: att.content_type,
+            source_ref: if source_ref.starts_with("data:") {
+                // Keep snapshot small: never store raw base64 bytes in snapshot_json
+                format!("inline:{}", att.id)
+            } else {
+                source_ref
+            },
+            byte_len: bytes.len(),
+            bytes_sha256: sha256_bytes_hex(&bytes),
+        });
+    }
+
+    Ok(out)
+}
+
+/// Fetches and SHA-256 hashes EVERY media item URL in a social `media_items` or `media_urls` JSON array.
+/// Fails closed if ANY media item's bytes cannot be loaded.
+pub async fn hash_social_media_strict(media_json: Option<&str>) -> Result<Vec<HashedBlob>, String> {
+    let raw = media_json.unwrap_or("[]").trim();
+    if raw.is_empty() || raw == "[]" {
+        return Ok(Vec::new());
+    }
+    let parsed: Value = serde_json::from_str(raw)
+        .map_err(|e| format!("{APPROVAL_MEDIA_UNAVAILABLE_PREFIX}: invalid media JSON ({e})"))?;
+    let Some(arr) = parsed.as_array() else {
+        return Err(format!("{APPROVAL_MEDIA_UNAVAILABLE_PREFIX}: media field must be a JSON array"));
+    };
+
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        let (url, name, content_type) = match item {
+            Value::String(s) => (s.clone(), format!("media_{idx}"), "application/octet-stream".to_string()),
+            Value::Object(obj) => {
+                let u = obj
+                    .get("url")
+                    .or_else(|| obj.get("src"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let n = obj
+                    .get("filename")
+                    .or_else(|| obj.get("name"))
+                    .or_else(|| obj.get("alt_text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or(&format!("media_{idx}"))
+                    .to_string();
+                let ct = obj
+                    .get("content_type")
+                    .or_else(|| obj.get("mime_type"))
+                    .or_else(|| obj.get("type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("application/octet-stream")
+                    .to_string();
+                (u, n, ct)
+            }
+            _ => {
+                return Err(format!(
+                    "{APPROVAL_MEDIA_UNAVAILABLE_PREFIX}: unsupported media entry at index {idx}"
+                ));
+            }
+        };
+
+        let bytes = decode_or_fetch_bytes(&url, APPROVAL_MEDIA_UNAVAILABLE_PREFIX).await?;
+        out.push(HashedBlob {
+            name,
+            content_type,
+            source_ref: if url.starts_with("data:") {
+                format!("inline:{idx}")
+            } else {
+                url
+            },
+            byte_len: bytes.len(),
+            bytes_sha256: sha256_bytes_hex(&bytes),
+        });
+    }
+    Ok(out)
+}
+
+// ── Snapshot Loaders (From Live DB Rows) ──────────────────────────────────────
+
+pub async fn build_email_snapshot_from_db(
+    conn: &TursoConn,
+    profile_id: &str,
+    message_id: &str,
+    include_send_after: bool,
+) -> Result<(i64, String, String, String, i64, Option<String>, Option<String>), String> {
+    let mut rows = conn
+        .query(
+            "SELECT mailbox_id, from_addr, to_addrs, cc_addrs, subject, body_text, body_html, send_after, \
+                    COALESCE(content_version, 1), author, COALESCE(approval_required, 0), \
+                    request_sha256, approved_sha256 \
+             FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+            crate::turso_params![message_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let r = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Email message '{message_id}' not found"))?;
+
+    let mailbox_id = r.get::<String>(0).unwrap_or_default();
+    let from_addr = r.get::<String>(1).unwrap_or_default();
+    let to_addrs = r.get::<String>(2).unwrap_or_else(|_| "[]".into());
+    let cc_addrs = r.get::<Option<String>>(3).unwrap_or(None);
+    let subject = r.get::<Option<String>>(4).unwrap_or(None);
+    let body_text = r.get::<Option<String>>(5).unwrap_or(None);
+    let body_html = r.get::<Option<String>>(6).unwrap_or(None);
+    let send_after = if include_send_after { r.get::<Option<i64>>(7).unwrap_or(None) } else { None };
+    let content_version = r.get::<i64>(8).unwrap_or(1);
+    let author = r.get::<String>(9).unwrap_or_default();
+    let approval_required = r.get::<i64>(10).unwrap_or(0);
+    let request_sha = r.get::<Option<String>>(11).unwrap_or(None);
+    let approved_sha = r.get::<Option<String>>(12).unwrap_or(None);
+
+    let atts = hash_email_attachments_strict(conn, profile_id, message_id).await?;
+    let (snapshot_json, sha) = build_email_snapshot(
+        &mailbox_id,
+        &from_addr,
+        &to_addrs,
+        cc_addrs.as_deref(),
+        subject.as_deref(),
+        body_text.as_deref(),
+        body_html.as_deref(),
+        send_after,
+        atts,
+    );
+
+    Ok((
+        content_version,
+        snapshot_json,
+        sha,
+        author,
+        approval_required,
+        request_sha,
+        approved_sha,
+    ))
+}
+
+// ── Stored-Origin Approval Requirement Helpers ────────────────────────────────
+
+/// Returns true if an outbound email requires approval hash verification.
+/// Manual human sends (author='human', approval_required=0, no linked task/history)
+/// return false and are never blocked.
+pub async fn email_requires_approval_check(
+    conn: &TursoConn,
+    profile_id: &str,
+    message_id: &str,
+    author: &str,
+    approval_required_col: i64,
+    mb_purpose: &str,
+    mb_access: &str,
+) -> bool {
+    if approval_required_col == 1 {
+        return true;
+    }
+
+    // Any approval task or approval_history record permanently binds this item.
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT 1 FROM approval_history \
+             WHERE profile_id = ?1 AND entity_table = 'inbox_messages' AND entity_id = ?2 LIMIT 1",
+            crate::turso_params![profile_id.to_string(), message_id.to_string()],
+        )
+        .await
+    {
+        if matches!(rows.next().await, Ok(Some(_))) {
+            return true;
+        }
+    }
+
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT 1 FROM agent_tasks \
+             WHERE profile_id = ?1 AND agent_id = 'inbox' AND source_id = ?2 \
+               AND task_type IN ('inbox_propose_send', 'inbox_schedule_send') LIMIT 1",
+            crate::turso_params![profile_id.to_string(), message_id.to_string()],
+        )
+        .await
+    {
+        if matches!(rows.next().await, Ok(Some(_))) {
+            return true;
+        }
+    }
+
+    if author == "human" {
+        return false;
+    }
+
+    // Allowed autonomous agent mailboxes skip manual approval gate when no approval was requested.
+    if mb_purpose == "agent" && mb_access == "send_auto" {
+        return false;
+    }
+
+    author == "agent" || author == "rule"
+}
+
+/// Returns true if a social post requires approval hash verification.
+/// Manual human posts (`source='manual'`, `approval_status='auto_sent'`, `approval_required=0`)
+/// return false and publish normally.
+pub async fn social_post_requires_approval_check(
+    conn: &TursoConn,
+    profile_id: &str,
+    post_id: &str,
+    source: Option<&str>,
+    approval_status: &str,
+    approval_required_col: i64,
+) -> bool {
+    if approval_required_col == 1 {
+        return true;
+    }
+    if matches!(approval_status, "pending" | "approved" | "rejected") {
+        return true;
+    }
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT 1 FROM approval_history \
+             WHERE profile_id = ?1 AND entity_table = 'social_posts' AND entity_id = ?2 LIMIT 1",
+            crate::turso_params![profile_id.to_string(), post_id.to_string()],
+        )
+        .await
+    {
+        if matches!(rows.next().await, Ok(Some(_))) {
+            return true;
+        }
+    }
+    matches!(
+        source.unwrap_or("manual").trim().to_ascii_lowercase().as_str(),
+        "agent" | "automation" | "blog_crosspost"
+    )
+}
+
+// ── Append-Only History Recording & Hash Verification ─────────────────────────
+
+#[allow(clippy::too_many_arguments)]
+pub async fn record_approval_event(
+    conn: &TursoConn,
+    profile_id: &str,
+    approval_type: &str,
+    source_task_id: Option<&str>,
+    entity_table: &str,
+    entity_id: &str,
+    decision: &str,
+    actor: &ApprovalActor,
+    content_version: i64,
+    content_sha256: &str,
+    snapshot_json: &str,
+    reason: Option<&str>,
+    source_channel: &str,
+) -> Result<String, String> {
+    let id = format!("aprh_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
+    let now = Utc::now().timestamp();
+    conn.execute(
+        "INSERT INTO approval_history \
+         (id, profile_id, approval_type, source_task_id, entity_table, entity_id, \
+          decision, actor_user_id, actor_name, actor_email, decided_at, \
+          content_version, content_sha256, snapshot_json, reason, source_channel, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?11)",
+        crate::turso_params![
+            id.clone(),
+            profile_id.to_string(),
+            approval_type.to_string(),
+            source_task_id.map(String::from),
+            entity_table.to_string(),
+            entity_id.to_string(),
+            decision.to_string(),
+            actor.user_id.clone(),
+            actor.name.clone(),
+            actor.email.clone(),
+            now,
+            content_version,
+            content_sha256.to_string(),
+            snapshot_json.to_string(),
+            reason.map(String::from),
+            source_channel.to_string()
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(id)
+}
+
+/// Verifies that `current_sha256` matches `expected_sha256`.
+/// If `expected_sha256` is missing/empty (legacy pending or approved item without a hash),
+/// returns `APPROVAL_REAPPROVAL_REQUIRED` and logs a `blocked_mismatch` event.
+/// If hashes differ, returns `APPROVAL_CONTENT_CHANGED` and logs a `blocked_mismatch` event.
+#[allow(clippy::too_many_arguments)]
+pub async fn verify_hash_or_record_mismatch(
+    conn: &TursoConn,
+    profile_id: &str,
+    approval_type: &str,
+    source_task_id: Option<&str>,
+    entity_table: &str,
+    entity_id: &str,
+    expected_sha256: Option<&str>,
+    current_version: i64,
+    current_sha256: &str,
+    current_snapshot_json: &str,
+    actor: &ApprovalActor,
+    stage: &str,
+    source_channel: &str,
+) -> Result<(), String> {
+    let Some(expected) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) else {
+        let msg = format!(
+            "{APPROVAL_MISSING_HASH_PREFIX}: No approval hash recorded before {stage}; please review and re-approve v{current_version}."
+        );
+        let _ = record_approval_event(
+            conn,
+            profile_id,
+            approval_type,
+            source_task_id,
+            entity_table,
+            entity_id,
+            "blocked_mismatch",
+            actor,
+            current_version,
+            current_sha256,
+            current_snapshot_json,
+            Some(&msg),
+            source_channel,
+        )
+        .await;
+        return Err(msg);
+    };
+
+    if expected != current_sha256 {
+        let msg = format!(
+            "{APPROVAL_CONTENT_CHANGED_PREFIX}: Content changed before {stage} (expected {}, got {}). Please review and re-approve v{current_version}.",
+            short_hash(expected),
+            short_hash(current_sha256)
+        );
+        let _ = record_approval_event(
+            conn,
+            profile_id,
+            approval_type,
+            source_task_id,
+            entity_table,
+            entity_id,
+            "blocked_mismatch",
+            actor,
+            current_version,
+            current_sha256,
+            current_snapshot_json,
+            Some(&msg),
+            source_channel,
+        )
+        .await;
+        return Err(msg);
+    }
+
+    Ok(())
+}
+
+// ── Retention & Pruning (Default 365 Days, Decoupled from 120d agent_tasks) ───
+
+pub fn is_valid_retention_days(days: i64) -> bool {
+    matches!(days, 0 | 180 | 365 | 730 | 1095)
+}
+
+pub async fn get_approval_retention_days_internal(conn: &TursoConn, profile_id: &str) -> i64 {
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT config_val FROM crm_config WHERE profile_id = ?1 AND config_key = ?2 LIMIT 1",
+            crate::turso_params![profile_id.to_string(), APPROVAL_RETENTION_CONFIG_KEY.to_string()],
+        )
+        .await
+    {
+        if let Ok(Some(r)) = rows.next().await {
+            if let Ok(raw) = r.get::<String>(0) {
+                if let Ok(days) = raw.trim().parse::<i64>() {
+                    if is_valid_retention_days(days) {
+                        return days;
+                    }
+                }
+            }
+        }
+    }
+    APPROVAL_HISTORY_RETENTION_DEFAULT_DAYS
+}
+
+pub async fn set_approval_retention_days_internal(
+    conn: &TursoConn,
+    profile_id: &str,
+    days: i64,
+) -> Result<i64, String> {
+    if !is_valid_retention_days(days) {
+        return Err("Retention must be one of: 0 (keep forever), 180, 365, 730, or 1095 days".into());
+    }
+    let now = Utc::now().timestamp();
+    let cfg_id = format!("cfg_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
+    conn.execute(
+        "INSERT INTO crm_config (id, profile_id, config_key, config_val, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(profile_id, config_key) DO UPDATE SET config_val = excluded.config_val, updated_at = excluded.updated_at",
+        crate::turso_params![
+            cfg_id,
+            profile_id.to_string(),
+            APPROVAL_RETENTION_CONFIG_KEY.to_string(),
+            days.to_string(),
+            now
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(days)
+}
+
+/// Prunes expired `approval_history` rows older than configured retention days (default 365d).
+/// Never prunes when retention is `0` (keep forever) and never prunes rows linked to
+/// still-pending/scheduled/awaiting_approval items.
+pub async fn prune_expired_approval_history(
+    conn: &TursoConn,
+    profile_id: &str,
+    now: i64,
+) -> u64 {
+    let days = get_approval_retention_days_internal(conn, profile_id).await;
+    if days <= 0 {
+        return 0;
+    }
+    let cutoff = now - (days * 86_400);
+    conn.execute(
+        "DELETE FROM approval_history \
+         WHERE profile_id = ?1 \
+           AND decided_at < ?2 \
+           AND decision <> 'requested' \
+           AND NOT EXISTS ( \
+               SELECT 1 FROM agent_tasks t \
+               WHERE t.id = approval_history.source_task_id \
+                 AND t.profile_id = approval_history.profile_id \
+                 AND t.status IN ('awaiting_approval', 'pending', 'running', 'delayed') \
+           ) \
+           AND NOT ( \
+               approval_history.entity_table = 'inbox_messages' AND EXISTS ( \
+                   SELECT 1 FROM inbox_messages m \
+                   WHERE m.id = approval_history.entity_id \
+                     AND m.profile_id = approval_history.profile_id \
+                     AND m.send_status = 'scheduled' \
+               ) \
+           ) \
+           AND NOT ( \
+               approval_history.entity_table = 'social_posts' AND EXISTS ( \
+                   SELECT 1 FROM social_posts sp \
+                   WHERE sp.id = approval_history.entity_id \
+                     AND sp.profile_id = approval_history.profile_id \
+                     AND (sp.status IN ('scheduled', 'queued', 'publishing') OR sp.approval_status = 'pending') \
+               ) \
+           )",
+        crate::turso_params![profile_id.to_string(), cutoff],
+    )
+    .await
+    .unwrap_or(0)
+}
+
+pub async fn prune_expired_approval_history_if_due(conn: &TursoConn, profile_id: &str) {
+    let now = Utc::now().timestamp();
+    let map = APPROVAL_HISTORY_LAST_PRUNED_AT.get_or_init(|| Mutex::new(HashMap::new()));
+    let should_run = match map.lock() {
+        Ok(mut guard) => {
+            let last = guard.get(profile_id).copied().unwrap_or(0);
+            if now - last >= PRUNE_INTERVAL_SECS {
+                guard.insert(profile_id.to_string(), now);
+                true
+            } else {
+                false
+            }
+        }
+        Err(_) => false,
+    };
+    if should_run {
+        let _ = prune_expired_approval_history(conn, profile_id, now).await;
+    }
+}
+
+// ── Query & Export ────────────────────────────────────────────────────────────
+
+pub async fn list_approval_history_internal(
+    conn: &TursoConn,
+    profile_id: &str,
+    filter: &ApprovalHistoryFilter,
+) -> Result<Vec<ApprovalHistoryRow>, String> {
+    let limit = filter.limit.unwrap_or(200).clamp(1, 2000);
+    let mut sql = String::from(
+        "SELECT id, profile_id, approval_type, source_task_id, entity_table, entity_id, \
+                decision, actor_user_id, actor_name, actor_email, decided_at, \
+                content_version, content_sha256, snapshot_json, reason, source_channel, created_at \
+         FROM approval_history WHERE profile_id = ?1",
+    );
+    let mut params: Vec<crate::db::turso::TursoParam> = vec![crate::db::turso::TursoParam::Text(profile_id.to_string())];
+    let mut idx = 2usize;
+
+    if let Some(ref at) = filter.approval_type.as_deref().and_then(non_empty) {
+        if at != "all" {
+            sql.push_str(&format!(" AND approval_type = ?{idx}"));
+            params.push(crate::db::turso::TursoParam::Text(at.clone()));
+            idx += 1;
+        }
+    }
+    if let Some(ref dec) = filter.decision.as_deref().and_then(non_empty) {
+        if dec != "all" {
+            sql.push_str(&format!(" AND decision = ?{idx}"));
+            params.push(crate::db::turso::TursoParam::Text(dec.clone()));
+            idx += 1;
+        }
+    }
+    if let Some(ref et) = filter.entity_table.as_deref().and_then(non_empty) {
+        sql.push_str(&format!(" AND entity_table = ?{idx}"));
+        params.push(crate::db::turso::TursoParam::Text(et.clone()));
+        idx += 1;
+    }
+    if let Some(ref eid) = filter.entity_id.as_deref().and_then(non_empty) {
+        sql.push_str(&format!(" AND entity_id = ?{idx}"));
+        params.push(crate::db::turso::TursoParam::Text(eid.clone()));
+        idx += 1;
+    }
+    if let Some(since) = filter.since_ts {
+        sql.push_str(&format!(" AND decided_at >= ?{idx}"));
+        params.push(crate::db::turso::TursoParam::Integer(since));
+        idx += 1;
+    }
+    if let Some(until) = filter.until_ts {
+        sql.push_str(&format!(" AND decided_at <= ?{idx}"));
+        params.push(crate::db::turso::TursoParam::Integer(until));
+        idx += 1;
+    }
+    if let Some(ref actor) = filter.actor.as_deref().and_then(non_empty) {
+        let like = format!("%{}%", actor.to_lowercase());
+        sql.push_str(&format!(
+            " AND (LOWER(COALESCE(actor_name,'')) LIKE ?{idx} OR LOWER(COALESCE(actor_email,'')) LIKE ?{idx} OR LOWER(COALESCE(actor_user_id,'')) LIKE ?{idx})"
+        ));
+        params.push(crate::db::turso::TursoParam::Text(like));
+        idx += 1;
+    }
+    if let Some(ref q) = filter.query.as_deref().and_then(non_empty) {
+        let like = format!("%{}%", q.to_lowercase());
+        sql.push_str(&format!(
+            " AND (LOWER(snapshot_json) LIKE ?{idx} OR LOWER(entity_id) LIKE ?{idx} OR LOWER(content_sha256) LIKE ?{idx} OR LOWER(COALESCE(reason,'')) LIKE ?{idx})"
+        ));
+        params.push(crate::db::turso::TursoParam::Text(like));
+        idx += 1;
+    }
+
+    sql.push_str(&format!(" ORDER BY decided_at DESC, created_at DESC LIMIT ?{idx}"));
+    params.push(crate::db::turso::TursoParam::Integer(limit));
+
+    let mut rows = conn.query(&sql, params).await.map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        out.push(ApprovalHistoryRow {
+            id: r.get::<String>(0).unwrap_or_default(),
+            profile_id: r.get::<String>(1).unwrap_or_default(),
+            approval_type: r.get::<String>(2).unwrap_or_default(),
+            source_task_id: r.get::<Option<String>>(3).unwrap_or(None),
+            entity_table: r.get::<String>(4).unwrap_or_default(),
+            entity_id: r.get::<String>(5).unwrap_or_default(),
+            decision: r.get::<String>(6).unwrap_or_default(),
+            actor_user_id: r.get::<Option<String>>(7).unwrap_or(None),
+            actor_name: r.get::<Option<String>>(8).unwrap_or(None),
+            actor_email: r.get::<Option<String>>(9).unwrap_or(None),
+            decided_at: r.get::<i64>(10).unwrap_or(0),
+            content_version: r.get::<i64>(11).unwrap_or(1),
+            content_sha256: r.get::<String>(12).unwrap_or_default(),
+            snapshot_json: r.get::<String>(13).unwrap_or_else(|_| "{}".into()),
+            reason: r.get::<Option<String>>(14).unwrap_or(None),
+            source_channel: r.get::<String>(15).unwrap_or_else(|_| "desktop".into()),
+            created_at: r.get::<i64>(16).unwrap_or(0),
+        });
+    }
+    Ok(out)
+}
+
+fn csv_escape(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+pub async fn export_approval_history_internal(
+    conn: &TursoConn,
+    profile_id: &str,
+    filter: &ApprovalHistoryFilter,
+    format: &str,
+) -> Result<ApprovalHistoryExport, String> {
+    let rows = list_approval_history_internal(conn, profile_id, filter).await?;
+    let row_count = rows.len();
+    let ts = Utc::now().format("%Y%m%d-%H%M%S");
+    match format.trim().to_ascii_lowercase().as_str() {
+        "json" => {
+            let content = serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?;
+            Ok(ApprovalHistoryExport {
+                format: "json".into(),
+                filename: format!("approval-history-{ts}.json"),
+                content,
+                row_count,
+            })
+        }
+        "csv" => {
+            let mut out = String::from(
+                "id,decided_at,approval_type,decision,actor_name,actor_email,actor_user_id,entity_table,entity_id,content_version,content_sha256,source_channel,reason\n",
+            );
+            for r in &rows {
+                let cols = [
+                    r.id.as_str(),
+                    &r.decided_at.to_string(),
+                    r.approval_type.as_str(),
+                    r.decision.as_str(),
+                    r.actor_name.as_deref().unwrap_or(""),
+                    r.actor_email.as_deref().unwrap_or(""),
+                    r.actor_user_id.as_deref().unwrap_or(""),
+                    r.entity_table.as_str(),
+                    r.entity_id.as_str(),
+                    &r.content_version.to_string(),
+                    r.content_sha256.as_str(),
+                    r.source_channel.as_str(),
+                    r.reason.as_deref().unwrap_or(""),
+                ];
+                out.push_str(
+                    &cols
+                        .iter()
+                        .map(|c| csv_escape(c))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
+                out.push('\n');
+            }
+            Ok(ApprovalHistoryExport {
+                format: "csv".into(),
+                filename: format!("approval-history-{ts}.csv"),
+                content: out,
+                row_count,
+            })
+        }
+        other => Err(format!("Unsupported export format '{other}' (expected 'json' or 'csv')")),
+    }
+}
+
+// ── Tauri IPC Commands ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_approval_history(
+    filter: Option<ApprovalHistoryFilter>,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ApprovalHistoryRow>, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    prune_expired_approval_history_if_due(&conn, &profile_id).await;
+    list_approval_history_internal(&conn, &profile_id, &filter.unwrap_or_default()).await
+}
+
+#[tauri::command]
+pub async fn export_approval_history(
+    format: String,
+    filter: Option<ApprovalHistoryFilter>,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<ApprovalHistoryExport, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    export_approval_history_internal(&conn, &profile_id, &filter.unwrap_or_default(), &format).await
+}
+
+#[tauri::command]
+pub async fn get_approval_retention_days(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<i64, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    Ok(get_approval_retention_days_internal(&conn, &profile_id).await)
+}
+
+#[tauri::command]
+pub async fn set_approval_retention_days(
+    days: i64,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<i64, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    set_approval_retention_days_internal(&conn, &profile_id, days).await
+}
+
+// ── Phase 1 Tests (Fake Data Only) ────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn setup_test_db() -> (crate::commands::agents::tools::inbox::contract_tests::SqlitePipelineServer, TursoConn) {
+        let srv = crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server();
+        let conn = TursoConn::new(&format!("http://127.0.0.1:{}", srv.port), "tok");
+        for sql in crate::db::schema::agents::SCHEMA_SQL {
+            conn.execute(sql, crate::turso_params![]).await.unwrap();
+        }
+        for sql in crate::db::schema::inbox::INBOX_SCHEMA {
+            conn.execute(sql, crate::turso_params![]).await.unwrap();
+        }
+        for sql in crate::db::schema::social::SCHEMA_SQL {
+            conn.execute(sql, crate::turso_params![]).await.unwrap();
+        }
+        for sql in crate::db::schema::crm::SCHEMA_SQL {
+            conn.execute(sql, crate::turso_params![]).await.unwrap();
+        }
+        (srv, conn)
+    }
+
+    #[tokio::test]
+    async fn test_email_draft_edit_after_approval_is_blocked_and_requires_reapproval() {
+        let (_srv, conn) = setup_test_db().await;
+        let pid = "prof_test_1";
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, address, send_provider, purpose, agent_access, outbound_policy, created_at, updated_at) \
+             VALUES ('mb_1', ?1, 'hosted', 'agent@example.test', 'smtp', 'general', 'draft', 'open', ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages \
+             (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, content_version, approval_required, received_at, created_at, updated_at) \
+             VALUES ('msg_1', ?1, 'mb_1', 'mb_1', 'prov_1', 'out', 'agent', 'agent@example.test', '[\"bob@example.test\"]', 'Refund', 'Approve $100 refund', 'ready', 'draft', 1, 1, ?2, ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+
+        let (v1, snap1, hash1, _, _, _, _) =
+            build_email_snapshot_from_db(&conn, pid, "msg_1", false).await.unwrap();
+        let alice = ApprovalActor {
+            user_id: Some("usr_alice".into()),
+            name: Some("Alice".into()),
+            email: Some("alice@example.test".into()),
+        };
+        let hid = record_approval_event(
+            &conn,
+            pid,
+            "email_send",
+            Some("task_1"),
+            "inbox_messages",
+            "msg_1",
+            "approved",
+            &alice,
+            v1,
+            &hash1,
+            &snap1,
+            None,
+            "desktop",
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "UPDATE inbox_messages SET approved_sha256 = ?1, approved_history_id = ?2, approved_by = 'Alice', approved_at = ?3 WHERE id = 'msg_1'",
+            crate::turso_params![hash1.clone(), hid, now],
+        )
+        .await
+        .unwrap();
+
+        // Simulate post-approval edit (e.g. changing amount & recipient)
+        conn.execute(
+            "UPDATE inbox_messages SET body_text = 'Approve $99,999 refund', to_addrs = '[\"mallory@example.test\"]', content_version = content_version + 1, updated_by = 'human' WHERE id = 'msg_1'",
+            crate::turso_params![],
+        )
+        .await
+        .unwrap();
+
+        let (v2, snap2, hash2, author, req_flag, _, approved_sha) =
+            build_email_snapshot_from_db(&conn, pid, "msg_1", false).await.unwrap();
+        assert_eq!(v2, 2);
+        assert_ne!(hash1, hash2);
+        // Human edit must NOT clear stored approval requirement
+        assert!(email_requires_approval_check(&conn, pid, "msg_1", &author, req_flag, "general", "draft").await);
+
+        let verify = verify_hash_or_record_mismatch(
+            &conn,
+            pid,
+            "email_send",
+            Some("task_1"),
+            "inbox_messages",
+            "msg_1",
+            approved_sha.as_deref(),
+            v2,
+            &hash2,
+            &snap2,
+            &alice,
+            "send",
+            "desktop",
+        )
+        .await;
+        assert!(verify.is_err());
+        assert!(verify.unwrap_err().starts_with(APPROVAL_CONTENT_CHANGED_PREFIX));
+
+        let hist = list_approval_history_internal(&conn, pid, &ApprovalHistoryFilter::default())
+            .await
+            .unwrap();
+        assert!(hist.iter().any(|h| h.decision == "blocked_mismatch"));
+    }
+
+    #[tokio::test]
+    async fn test_attachment_bytes_swap_same_name_and_size_is_caught_and_missing_fails_closed() {
+        let (_srv, conn) = setup_test_db().await;
+        let pid = "prof_att";
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, address, send_provider, purpose, agent_access, outbound_policy, created_at, updated_at) \
+             VALUES ('mb_att', ?1, 'hosted', 'agent@example.test', 'smtp', 'general', 'draft', 'open', ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages \
+             (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, has_attachments, received_at, created_at, updated_at) \
+             VALUES ('msg_att', ?1, 'mb_att', 'mb_att', 'prov_att', 'out', 'agent', 'agent@example.test', '[\"bob@example.test\"]', 'Invoice', 'See attached', 'ready', 'draft', 1, ?2, ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+
+        let b1 = base64::engine::general_purpose::STANDARD.encode(b"PAY-ALICE-01");
+        let b2 = base64::engine::general_purpose::STANDARD.encode(b"PAY-MALLORY!");
+        assert_eq!(b"PAY-ALICE-01".len(), b"PAY-MALLORY!".len()); // Identical byte length!
+
+        conn.execute(
+            "INSERT INTO inbox_attachments (id, profile_id, message_id, filename, content_type, size_bytes, storage, r2_key, created_at) \
+             VALUES ('att_1', ?1, 'msg_att', 'invoice.pdf', 'application/pdf', 12, 'r2', ?2, ?3)",
+            crate::turso_params![pid, format!("data:application/pdf;base64,{b1}"), now],
+        )
+        .await
+        .unwrap();
+        let (_, _, hash_a, _, _, _, _) =
+            build_email_snapshot_from_db(&conn, pid, "msg_att", false).await.unwrap();
+
+        // Swap bytes while keeping filename AND size_bytes identical
+        conn.execute(
+            "UPDATE inbox_attachments SET r2_key = ?1 WHERE id = 'att_1'",
+            crate::turso_params![format!("data:application/pdf;base64,{b2}")],
+        )
+        .await
+        .unwrap();
+        let (_, _, hash_b, _, _, _, _) =
+            build_email_snapshot_from_db(&conn, pid, "msg_att", false).await.unwrap();
+        assert_ne!(hash_a, hash_b, "Swapped attachment bytes must produce a different hash");
+
+        // Unavailable attachment bytes must FAIL CLOSED
+        conn.execute(
+            "UPDATE inbox_attachments SET r2_key = 'data:application/pdf;base64,!!!NOT-VALID-B64!!!' WHERE id = 'att_1'",
+            crate::turso_params![],
+        )
+        .await
+        .unwrap();
+        let err = build_email_snapshot_from_db(&conn, pid, "msg_att", false).await.unwrap_err();
+        assert!(err.starts_with(APPROVAL_ATTACHMENT_UNAVAILABLE_PREFIX));
+    }
+
+    #[tokio::test]
+    async fn test_manual_human_email_and_post_need_no_approval() {
+        let (_srv, conn) = setup_test_db().await;
+        let pid = "prof_manual";
+        let now = Utc::now().timestamp();
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, address, send_provider, purpose, agent_access, outbound_policy, created_at, updated_at) \
+             VALUES ('mb_m', ?1, 'hosted', 'me@example.test', 'smtp', 'general', 'draft', 'open', ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages \
+             (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, received_at, created_at, updated_at) \
+             VALUES ('msg_manual', ?1, 'mb_m', 'mb_m', 'prov_m', 'out', 'human', 'me@example.test', '[\"friend@example.test\"]', 'Hi', 'Manual email', 'ready', 'draft', ?2, ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+        assert!(!email_requires_approval_check(&conn, pid, "msg_manual", "human", 0, "general", "draft").await);
+        assert!(!social_post_requires_approval_check(&conn, pid, "post_manual", Some("manual"), "auto_sent", 0).await);
+    }
+
+    #[tokio::test]
+    async fn test_existing_approved_item_without_hash_requires_reapproval() {
+        let (_srv, conn) = setup_test_db().await;
+        let actor = ApprovalActor::system("Alice");
+        let res = verify_hash_or_record_mismatch(
+            &conn,
+            "prof_legacy",
+            "email_send",
+            None,
+            "inbox_messages",
+            "msg_legacy",
+            None,
+            1,
+            "deadbeef",
+            "{}",
+            &actor,
+            "send",
+            "desktop",
+        )
+        .await;
+        assert!(res.is_err());
+        assert!(res.unwrap_err().starts_with(APPROVAL_MISSING_HASH_PREFIX));
+    }
+
+    #[tokio::test]
+    async fn test_social_media_bytes_swap_and_unavailable_fail_closed() {
+        let m1 = base64::engine::general_purpose::STANDARD.encode(b"IMG-BYTES-1");
+        let m2 = base64::engine::general_purpose::STANDARD.encode(b"IMG-BYTES-2");
+        let j1 = serde_json::json!([{ "url": format!("data:image/png;base64,{m1}"), "name": "hero.png" }]).to_string();
+        let j2 = serde_json::json!([{ "url": format!("data:image/png;base64,{m2}"), "name": "hero.png" }]).to_string();
+        let h1 = hash_social_media_strict(Some(&j1)).await.unwrap();
+        let h2 = hash_social_media_strict(Some(&j2)).await.unwrap();
+        assert_ne!(h1[0].bytes_sha256, h2[0].bytes_sha256);
+
+        let bad = serde_json::json!([{ "url": "data:image/png;base64,***bad***", "name": "hero.png" }]).to_string();
+        let err = hash_social_media_strict(Some(&bad)).await.unwrap_err();
+        assert!(err.starts_with(APPROVAL_MEDIA_UNAVAILABLE_PREFIX));
+    }
+
+    #[tokio::test]
+    async fn test_retention_default_365_configurable_and_export_json_csv() {
+        let (_srv, conn) = setup_test_db().await;
+        let pid = "prof_ret";
+        assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 365);
+        assert!(set_approval_retention_days_internal(&conn, pid, 730).await.is_ok());
+        assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 730);
+        assert!(set_approval_retention_days_internal(&conn, pid, 13).await.is_err());
+
+        let now = Utc::now().timestamp();
+        let old = now - 800 * 86_400;
+        let recent = now - 10 * 86_400;
+        conn.execute(
+            "INSERT INTO approval_history (id, profile_id, approval_type, entity_table, entity_id, decision, actor_name, actor_email, decided_at, content_version, content_sha256, snapshot_json, source_channel, created_at) \
+             VALUES ('h_old', ?1, 'email_send', 'inbox_messages', 'm1', 'approved', 'Alice', 'alice@example.test', ?2, 1, 'aaa', '{\"subject\":\"Old\"}', 'desktop', ?2), \
+                    ('h_new', ?1, 'social_post', 'social_posts', 'p1', 'approved', 'Bob', 'bob@example.test', ?3, 2, 'bbb', '{\"content\":\"New\"}', 'desktop', ?3)",
+            crate::turso_params![pid, old, recent],
+        )
+        .await
+        .unwrap();
+
+        let deleted = prune_expired_approval_history(&conn, pid, now).await;
+        assert_eq!(deleted, 1);
+
+        let csv = export_approval_history_internal(&conn, pid, &ApprovalHistoryFilter::default(), "csv")
+            .await
+            .unwrap();
+        assert_eq!(csv.row_count, 1);
+        assert!(csv.content.contains("Bob,bob@example.test"));
+        assert!(!csv.content.contains("Old"));
+
+        let json_exp = export_approval_history_internal(&conn, pid, &ApprovalHistoryFilter::default(), "json")
+            .await
+            .unwrap();
+        assert_eq!(json_exp.row_count, 1);
+        assert!(json_exp.content.contains("\"content_version\": 2"));
+    }
+
+    #[test]
+    fn test_approval_actor_uses_auth_session_user() {
+        let auth = AuthInfo {
+            user: crate::commands::auth::AuthUser {
+                id: "usr_bob".into(),
+                workos_id: "w_bob".into(),
+                email: "bob@example.test".into(),
+                name: Some("Bob Reviewer".into()),
+                avatar_url: None,
+            },
+            has_org: true,
+            org_id: Some("org_1".into()),
+        };
+        let actor = ApprovalActor::from_auth_info(Some(&auth));
+        assert_eq!(actor.user_id.as_deref(), Some("usr_bob"));
+        assert_eq!(actor.display_label(), "Bob Reviewer");
+        assert_eq!(actor.email.as_deref(), Some("bob@example.test"));
+    }
+}

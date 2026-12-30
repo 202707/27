@@ -3502,3 +3502,42 @@ export interface StudioPreviewInfo {
   url: string;
 }
 
+export interface ApprovalHistoryRow {
+  id: string;
+  profile_id: string;
+  approval_type: string;
+  source_task_id: string | null;
+  entity_table: string;
+  entity_id: string;
+  decision: "requested" | "approved" | "rejected" | "invalidated" | "executed" | "blocked_mismatch" | string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  actor_email: string | null;
+  decided_at: number;
+  content_version: number;
+  content_sha256: string;
+  snapshot_json: string;
+  reason: string | null;
+  source_channel: string;
+  created_at: number;
+}
+
+export interface ApprovalHistoryFilter {
+  approval_type?: string;
+  decision?: string;
+  actor?: string;
+  query?: string;
+  entity_table?: string;
+  entity_id?: string;
+  since_ts?: number;
+  until_ts?: number;
+  limit?: number;
+}
+
+export interface ApprovalHistoryExport {
+  format: string;
+  filename: string;
+  content: string;
+  row_count: number;
+}
+

@@ -608,11 +608,87 @@ async fn inbox_tool_schedule_send_inner(
     if !can_schedule_directly {
         let task_id = format!("task_{}", &Uuid::new_v4().to_string().replace('-', "")[..16]);
         let idem = format!("sched:{message_id}:{send_after}");
+        let now = chrono::Utc::now().timestamp();
+
+        // Capture snapshot + SHA-256 (including target send_after and attachment bytes) at request time
+        let atts = crate::commands::agents::approval_audit::hash_email_attachments_strict(
+            ctx.user_db,
+            &ctx.profile_id,
+            message_id,
+        )
+        .await?;
+        let mut msg_row_q = ctx
+            .user_db
+            .query(
+                "SELECT from_addr, to_addrs, cc_addrs, body_text, body_html, COALESCE(content_version, 1) \
+                 FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                turso_params![message_id.to_string(), ctx.profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        let mr = msg_row_q
+            .next()
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Message '{message_id}' not found"))?;
+        let from_addr = mr.get::<String>(0).unwrap_or_default();
+        let to_addrs = mr.get::<String>(1).unwrap_or_else(|_| "[]".into());
+        let cc_addrs = mr.get::<Option<String>>(2).unwrap_or(None);
+        let body_text = mr.get::<Option<String>>(3).unwrap_or(None);
+        let body_html = mr.get::<Option<String>>(4).unwrap_or(None);
+        let content_version = mr.get::<i64>(5).unwrap_or(1);
+
+        let (snapshot_json, request_sha256) = crate::commands::agents::approval_audit::build_email_snapshot(
+            &mailbox_id,
+            &from_addr,
+            &to_addrs,
+            cc_addrs.as_deref(),
+            Some(&subject),
+            body_text.as_deref(),
+            body_html.as_deref(),
+            Some(send_after),
+            atts,
+        );
+        let req_actor = crate::commands::agents::approval_audit::ApprovalActor::system(&ctx.agent_name);
+        let request_history_id = crate::commands::agents::approval_audit::record_approval_event(
+            ctx.user_db,
+            &ctx.profile_id,
+            "email_scheduled_send",
+            Some(&task_id),
+            "inbox_messages",
+            message_id,
+            "requested",
+            &req_actor,
+            content_version,
+            &request_sha256,
+            &snapshot_json,
+            None,
+            "agent",
+        )
+        .await?;
+        let _ = ctx
+            .user_db
+            .execute(
+                "UPDATE inbox_messages SET approval_required = 1, request_sha256 = ?1, request_history_id = ?2, updated_at = ?3 \
+                 WHERE id = ?4 AND profile_id = ?5",
+                turso_params![
+                    request_sha256.clone(),
+                    request_history_id.clone(),
+                    now,
+                    message_id.to_string(),
+                    ctx.profile_id.clone()
+                ],
+            )
+            .await;
+
         let payload = json!({
             "message_id": message_id,
             "mailbox_id": mailbox_id,
             "send_after": send_after,
-            "subject": subject
+            "subject": subject,
+            "content_version": content_version,
+            "request_sha256": request_sha256,
+            "request_history_id": request_history_id
         })
         .to_string();
         let title = if subject.trim().is_empty() {
@@ -620,7 +696,6 @@ async fn inbox_tool_schedule_send_inner(
         } else {
             format!("Approve scheduled send: {subject}")
         };
-        let now = chrono::Utc::now().timestamp();
         ctx.user_db
             .execute(
                 "INSERT OR IGNORE INTO agent_tasks \
@@ -643,7 +718,9 @@ async fn inbox_tool_schedule_send_inner(
             "message_id": message_id,
             "send_after": send_after,
             "task_id": task_id,
-            "status": "awaiting_approval"
+            "status": "awaiting_approval",
+            "request_sha256": request_sha256,
+            "content_version": content_version
         }));
     }
 
@@ -1828,14 +1905,59 @@ pub async fn inbox_tool_propose_send(args: Value, ctx: &ToolCtx<'_>) -> Result<V
     } else {
         format!("Approve & send: {subject}")
     };
+    let now = chrono::Utc::now().timestamp();
+
+    // Capture canonical snapshot + SHA-256 (including attachment bytes) at request time
+    let (content_version, snapshot_json, request_sha256, _, _, _, _) =
+        crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+            ctx.user_db,
+            &ctx.profile_id,
+            message_id,
+            false,
+        )
+        .await?;
+    let req_actor = crate::commands::agents::approval_audit::ApprovalActor::system(&ctx.agent_name);
+    let request_history_id = crate::commands::agents::approval_audit::record_approval_event(
+        ctx.user_db,
+        &ctx.profile_id,
+        "email_send",
+        Some(&task_id),
+        "inbox_messages",
+        message_id,
+        "requested",
+        &req_actor,
+        content_version,
+        &request_sha256,
+        &snapshot_json,
+        None,
+        "agent",
+    )
+    .await?;
+    let _ = ctx
+        .user_db
+        .execute(
+            "UPDATE inbox_messages SET approval_required = 1, request_sha256 = ?1, request_history_id = ?2, updated_at = ?3 \
+             WHERE id = ?4 AND profile_id = ?5",
+            turso_params![
+                request_sha256.clone(),
+                request_history_id.clone(),
+                now,
+                message_id.to_string(),
+                ctx.profile_id.clone()
+            ],
+        )
+        .await;
+
     let payload = json!({
         "message_id": message_id,
         "mailbox_id": mailbox_id,
         "to_addrs": recipients,
-        "subject": subject
+        "subject": subject,
+        "content_version": content_version,
+        "request_sha256": request_sha256,
+        "request_history_id": request_history_id
     })
     .to_string();
-    let now = chrono::Utc::now().timestamp();
 
     ctx.user_db
         .execute(
@@ -1858,7 +1980,9 @@ pub async fn inbox_tool_propose_send(args: Value, ctx: &ToolCtx<'_>) -> Result<V
     Ok(json!({
         "message_id": message_id,
         "task_id": task_id,
-        "status": "awaiting_approval"
+        "status": "awaiting_approval",
+        "request_sha256": request_sha256,
+        "content_version": content_version
     }))
 }
 

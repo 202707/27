@@ -631,6 +631,22 @@ impl AppState {
         "owner".to_string()
     }
 
+    /// Returns the authenticated human actor (user_id, name, email) for approval audit logs.
+    /// Reads `auth_session` directly — never queries `users ORDER BY created_at ASC`.
+    pub async fn get_current_approval_actor(
+        &self,
+    ) -> commands::agents::approval_audit::ApprovalActor {
+        if let Some(ref session) = *self.auth_session.read().await {
+            return commands::agents::approval_audit::ApprovalActor::from_auth_info(Some(session));
+        }
+        if let Ok(Some(auth_info)) = commands::auth::auth_status_native(self).await {
+            return commands::agents::approval_audit::ApprovalActor::from_auth_info(Some(
+                &auth_info,
+            ));
+        }
+        commands::agents::approval_audit::ApprovalActor::from_auth_info(None)
+    }
+
     /// Returns active organization, self-healing from Central DB if state.organization is None.
     pub async fn require_organization(&self) -> std::result::Result<Organization, String> {
         let mut org_opt = self.organization.read().await.clone();
@@ -1356,6 +1372,10 @@ pub fn run() {
             commands::agents::mark_agent_notification_read,
             commands::agents::resolve_agent_approval,
             commands::agents::reject_all_agent_approvals,
+            commands::agents::list_approval_history,
+            commands::agents::export_approval_history,
+            commands::agents::get_approval_retention_days,
+            commands::agents::set_approval_retention_days,
             commands::agents::check_automation_cf_status,
             commands::agents::list_automations,
             commands::agents::create_automation,

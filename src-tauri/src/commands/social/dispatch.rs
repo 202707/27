@@ -754,23 +754,97 @@ pub async fn publish_social_post_by_id(
     let content = post_row.get::<String>(2).unwrap_or_default();
     let media_raw = post_row.get::<String>(3).ok();
 
-    // Atomic transition guard prevents double-publish races across background flusher / UI approve.
+    // Atomic CAS claim FIRST so no concurrent edit can slip in between hash verification and publish.
     let mut claimed = conn
         .query(
             "UPDATE social_posts
              SET status = 'publishing', error = NULL, updated_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2
                AND status IN ('draft', 'scheduled', 'queued', 'failed')
-             RETURNING id",
+             RETURNING account_id, platform, content, COALESCE(media_items, '[]'), scheduled_for, \
+                       source, approval_status, COALESCE(approval_required, 0), \
+                       COALESCE(content_version, 1), approved_sha256, approved_history_id",
             crate::turso_params![post_id.to_string(), profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
-    if claimed.next().await.map_err(|e| e.to_string())?.is_none() {
+    let Some(crow) = claimed.next().await.map_err(|e| e.to_string())? else {
         return Err(format!(
             "Post {} is not in a publishable state (already published or publishing)",
             post_id
         ));
+    };
+
+    // Always hash and publish the exact claimed row fields (never re-read mutable fields).
+    let account_id = crow
+        .get::<String>(0)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(account_id);
+    let platform = crow.get::<String>(1).unwrap_or(platform);
+    let content = crow.get::<String>(2).unwrap_or(content);
+    let media_raw = crow.get::<String>(3).ok().or(media_raw);
+    let scheduled_for = crow.get::<Option<i64>>(4).unwrap_or(None);
+    let source = crow.get::<Option<String>>(5).unwrap_or(None);
+    let approval_status = crow.get::<String>(6).unwrap_or_else(|_| "auto_sent".into());
+    let approval_required = crow.get::<i64>(7).unwrap_or(0);
+    let content_version = crow.get::<i64>(8).unwrap_or(1);
+    let approved_sha: Option<String> = crow.get(9).unwrap_or(None);
+    let _approved_hid: Option<String> = crow.get(10).unwrap_or(None);
+
+    let needs_check = crate::commands::agents::approval_audit::social_post_requires_approval_check(
+        conn,
+        profile_id,
+        post_id,
+        source.as_deref(),
+        &approval_status,
+        approval_required,
+    )
+    .await;
+    let mut verified_audit: Option<(String, String)> = None;
+    if needs_check {
+        let sys_actor = crate::commands::agents::approval_audit::ApprovalActor::system("publisher");
+        let check_res: Result<(String, String), String> = async {
+            let mh = crate::commands::agents::approval_audit::hash_social_media_strict(media_raw.as_deref()).await?;
+            let (snap, sha) = crate::commands::agents::approval_audit::build_social_post_snapshot(
+                &account_id,
+                &platform,
+                &content,
+                scheduled_for,
+                "publish",
+                mh,
+            );
+            crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+                conn,
+                profile_id,
+                "social_post",
+                None,
+                "social_posts",
+                post_id,
+                approved_sha.as_deref(),
+                content_version,
+                &sha,
+                &snap,
+                &sys_actor,
+                "publish",
+                "desktop",
+            )
+            .await?;
+            Ok((sha, snap))
+        }
+        .await;
+        match check_res {
+            Ok(pair) => verified_audit = Some(pair),
+            Err(err_msg) => {
+                let _ = conn
+                    .execute(
+                        "UPDATE social_posts SET status = 'draft', error = ?1, updated_at = unixepoch() WHERE id = ?2 AND profile_id = ?3 AND status = 'publishing'",
+                        crate::turso_params![err_msg.clone(), post_id.to_string(), profile_id.to_string()],
+                    )
+                    .await;
+                return Err(err_msg);
+            }
+        }
     }
 
     let mut dispatch = match resolve_social_dispatch_connection(
@@ -910,6 +984,28 @@ pub async fn publish_social_post_by_id(
     } else {
         None
     };
+
+    if let Some((sha, snap)) = verified_audit {
+        if outcome.final_status == "published" {
+            let sys_actor = crate::commands::agents::approval_audit::ApprovalActor::system("publisher");
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "social_post",
+                None,
+                "social_posts",
+                post_id,
+                "executed",
+                &sys_actor,
+                content_version,
+                &sha,
+                &snap,
+                None,
+                "desktop",
+            )
+            .await;
+        }
+    }
 
     conn.execute(
         "UPDATE social_posts

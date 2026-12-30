@@ -305,6 +305,26 @@ pub(crate) async fn resolve_inbox_approval_internal(
     approve: bool,
     reason: Option<String>,
 ) -> Result<Value, String> {
+    let default_actor = crate::commands::agents::approval_audit::ApprovalActor::system("local");
+    resolve_inbox_approval_internal_with_actor(
+        conn,
+        profile_id,
+        approval_id,
+        approve,
+        reason,
+        &default_actor,
+    )
+    .await
+}
+
+pub(crate) async fn resolve_inbox_approval_internal_with_actor(
+    conn: &TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    approve: bool,
+    reason: Option<String>,
+    actor: &crate::commands::agents::approval_audit::ApprovalActor,
+) -> Result<Value, String> {
     let now = Utc::now().timestamp();
     let mut rows = conn
         .query(
@@ -340,6 +360,34 @@ pub(crate) async fn resolve_inbox_approval_internal(
     let parsed: Value = serde_json::from_str(&input_str).unwrap_or_else(|_| json!({}));
 
     if !approve {
+        let rej_reason = reason.clone().unwrap_or_else(|| "Rejected by human".into());
+        if matches!(task_type.as_str(), "inbox_propose_send" | "inbox_schedule_send") {
+            if let Some(msg_id) = parsed.get("message_id").and_then(Value::as_str).or(source_id.as_deref()) {
+                let is_sched = task_type == "inbox_schedule_send";
+                let (ver, snap, sha) = crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+                    conn, profile_id, msg_id, is_sched,
+                )
+                .await
+                .map(|(v, s, h, _, _, _, _)| (v, s, h))
+                .unwrap_or_else(|_| (1, input_str.clone(), crate::commands::agents::approval_audit::sha256_str_hex(&input_str)));
+                let _ = crate::commands::agents::approval_audit::record_approval_event(
+                    conn,
+                    profile_id,
+                    if is_sched { "email_scheduled_send" } else { "email_send" },
+                    Some(approval_id),
+                    "inbox_messages",
+                    msg_id,
+                    "rejected",
+                    actor,
+                    ver,
+                    &sha,
+                    &snap,
+                    Some(&rej_reason),
+                    "desktop",
+                )
+                .await;
+            }
+        }
         let cooldown_key = parsed
             .get("cooldown_key")
             .and_then(Value::as_str)
@@ -376,7 +424,102 @@ pub(crate) async fn resolve_inbox_approval_internal(
 
     let exec_res = match task_type.as_str() {
         "inbox_release_held" => inbox_release_held_human_approved(args_for_human_exec, &ctx).await?,
-        "inbox_schedule_send" => inbox_schedule_send_human_approved(args_for_human_exec, &ctx).await?,
+        "inbox_schedule_send" => {
+            let msg_id = parsed
+                .get("message_id")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or(source_id.clone())
+                .ok_or("Approved inbox_schedule_send task is missing message_id")?;
+            let target_send_after = parsed.get("send_after").and_then(Value::as_i64);
+            let atts = crate::commands::agents::approval_audit::hash_email_attachments_strict(
+                conn,
+                profile_id,
+                &msg_id,
+            )
+            .await?;
+            let mut mrows = conn
+                .query(
+                    "SELECT mailbox_id, from_addr, to_addrs, cc_addrs, subject, body_text, body_html, COALESCE(content_version, 1), request_sha256 \
+                     FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                    turso_params![msg_id.clone(), profile_id.to_string()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let mr = mrows
+                .next()
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("Message '{msg_id}' not found"))?;
+            let mailbox_id = mr.get::<String>(0).unwrap_or_default();
+            let from_addr = mr.get::<String>(1).unwrap_or_default();
+            let to_addrs = mr.get::<String>(2).unwrap_or_else(|_| "[]".into());
+            let cc_addrs = mr.get::<Option<String>>(3).unwrap_or(None);
+            let subject = mr.get::<Option<String>>(4).unwrap_or(None);
+            let body_text = mr.get::<Option<String>>(5).unwrap_or(None);
+            let body_html = mr.get::<Option<String>>(6).unwrap_or(None);
+            let content_version = mr.get::<i64>(7).unwrap_or(1);
+            let row_req_sha: Option<String> = mr.get(8).unwrap_or(None);
+            let expected_sha = parsed
+                .get("request_sha256")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or(row_req_sha);
+
+            let (snap, cur_sha) = crate::commands::agents::approval_audit::build_email_snapshot(
+                &mailbox_id,
+                &from_addr,
+                &to_addrs,
+                cc_addrs.as_deref(),
+                subject.as_deref(),
+                body_text.as_deref(),
+                body_html.as_deref(),
+                target_send_after,
+                atts,
+            );
+            crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+                conn,
+                profile_id,
+                "email_scheduled_send",
+                Some(approval_id),
+                "inbox_messages",
+                &msg_id,
+                expected_sha.as_deref(),
+                content_version,
+                &cur_sha,
+                &snap,
+                actor,
+                "approve",
+                "desktop",
+            )
+            .await?;
+
+            let out = inbox_schedule_send_human_approved(args_for_human_exec, &ctx).await?;
+            let hid = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "email_scheduled_send",
+                Some(approval_id),
+                "inbox_messages",
+                &msg_id,
+                "approved",
+                actor,
+                content_version,
+                &cur_sha,
+                &snap,
+                None,
+                "desktop",
+            )
+            .await?;
+            let _ = conn
+                .execute(
+                    "UPDATE inbox_messages SET approval_required = 1, approved_sha256 = ?1, approved_history_id = ?2, \
+                     approved_by = ?3, approved_at = ?4 WHERE id = ?5 AND profile_id = ?6",
+                    turso_params![cur_sha, hid, actor.display_label(), now, msg_id, profile_id.to_string()],
+                )
+                .await;
+            out
+        }
         "inbox_create_mailbox" => inbox_create_mailbox_human_approved(args_for_human_exec, &ctx).await?,
         "inbox_propose_send" => {
             let msg_id = parsed
@@ -385,10 +528,62 @@ pub(crate) async fn resolve_inbox_approval_internal(
                 .map(String::from)
                 .or(source_id.clone())
                 .ok_or("Approved propose_send task is missing message_id")?;
+            let (content_version, snap, cur_sha, _, _, row_req_sha, _) =
+                crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+                    conn, profile_id, &msg_id, false,
+                )
+                .await?;
+            let expected_sha = parsed
+                .get("request_sha256")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or(row_req_sha);
+            crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+                conn,
+                profile_id,
+                "email_send",
+                Some(approval_id),
+                "inbox_messages",
+                &msg_id,
+                expected_sha.as_deref(),
+                content_version,
+                &cur_sha,
+                &snap,
+                actor,
+                "approve",
+                "desktop",
+            )
+            .await?;
+            let hid = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "email_send",
+                Some(approval_id),
+                "inbox_messages",
+                &msg_id,
+                "approved",
+                actor,
+                content_version,
+                &cur_sha,
+                &snap,
+                None,
+                "desktop",
+            )
+            .await?;
+            let _ = conn
+                .execute(
+                    "UPDATE inbox_messages SET approval_required = 1, approved_sha256 = ?1, approved_history_id = ?2, \
+                     approved_by = ?3, approved_at = ?4 WHERE id = ?5 AND profile_id = ?6",
+                    turso_params![cur_sha.clone(), hid.clone(), actor.display_label(), now, msg_id.clone(), profile_id.to_string()],
+                )
+                .await;
             json!({
                 "message_id": msg_id,
                 "ready_to_send": true,
-                "status": "approved"
+                "status": "approved",
+                "approved_sha256": cur_sha,
+                "approved_history_id": hid,
+                "content_version": content_version
             })
         }
         "inbox_rule_proposal" => {
@@ -917,9 +1112,10 @@ pub async fn inbox_resolve_approval(
     state.require_license_for_window(window.label()).await?;
     let profile_id = state.require_profile_for_window(window.label()).await?;
     let db = state.require_user_db_for_window(window.label()).await?;
+    let actor = state.get_current_approval_actor().await;
     let res = {
         let conn = db.conn().map_err(|e| e.to_string())?;
-        resolve_inbox_approval_internal(&conn, &profile_id, &approval_id, approve, reason).await?
+        resolve_inbox_approval_internal_with_actor(&conn, &profile_id, &approval_id, approve, reason, &actor).await?
     };
 
     // If an approved `inbox_propose_send` item returned ready_to_send, dispatch immediately via inbox_send.

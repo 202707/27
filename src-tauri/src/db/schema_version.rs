@@ -1,5 +1,8 @@
 use crate::db::schema::agents::{
-    AGENT_CHAT_SESSIONS_IDX_GROUP_SQL, BOT_GROUPS_CREATE_SQL, BOT_GROUPS_IDX_PROFILE_SQL,
+    AGENT_CHAT_SESSIONS_IDX_GROUP_SQL, APPROVAL_HISTORY_CREATE_SQL,
+    APPROVAL_HISTORY_IDX_ENTITY_SQL, APPROVAL_HISTORY_IDX_PROFILE_TIME_SQL,
+    APPROVAL_HISTORY_IDX_TASK_SQL, APPROVAL_HISTORY_IDX_TYPE_TIME_SQL, BOT_GROUPS_CREATE_SQL,
+    BOT_GROUPS_IDX_PROFILE_SQL,
 };
 use crate::db::schema::artifacts::ARTIFACTS_CREATE_SQL;
 use crate::db::schema::inbox::{
@@ -11,7 +14,7 @@ use crate::db::schema::Migration;
 
 /// Current schema version maintained independently of the app binary version (`Cargo.toml`).
 /// Bump this only when adding a new `VersionMigrations` bucket below.
-pub const SCHEMA_VERSION: &str = "0.0.32";
+pub const SCHEMA_VERSION: &str = "0.0.33";
 
 #[derive(Clone, Copy)]
 pub struct VersionMigrations {
@@ -201,6 +204,71 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
             table: "profiles",
             sql: "ALTER TABLE profiles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1",
         }],
+    },
+    VersionMigrations {
+        version: "0.0.33",
+        migrations: &[
+            Migration {
+                id: "approval_history_create_v1",
+                table: "approval_history",
+                sql: APPROVAL_HISTORY_CREATE_SQL,
+            },
+            Migration {
+                id: "approval_history_idx_profile_time_v1",
+                table: "approval_history",
+                sql: APPROVAL_HISTORY_IDX_PROFILE_TIME_SQL,
+            },
+            Migration {
+                id: "approval_history_idx_entity_v1",
+                table: "approval_history",
+                sql: APPROVAL_HISTORY_IDX_ENTITY_SQL,
+            },
+            Migration {
+                id: "approval_history_idx_task_v1",
+                table: "approval_history",
+                sql: APPROVAL_HISTORY_IDX_TASK_SQL,
+            },
+            Migration {
+                id: "approval_history_idx_type_time_v1",
+                table: "approval_history",
+                sql: APPROVAL_HISTORY_IDX_TYPE_TIME_SQL,
+            },
+            // inbox_messages approval tracking & version columns
+            Migration { id: "inbox_messages_content_version_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "inbox_messages_approval_required_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN approval_required INTEGER NOT NULL DEFAULT 0" },
+            Migration { id: "inbox_messages_request_sha256_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN request_sha256 TEXT" },
+            Migration { id: "inbox_messages_request_history_id_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN request_history_id TEXT" },
+            Migration { id: "inbox_messages_approved_sha256_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN approved_sha256 TEXT" },
+            Migration { id: "inbox_messages_approved_history_id_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN approved_history_id TEXT" },
+            Migration { id: "inbox_messages_approved_by_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN approved_by TEXT" },
+            Migration { id: "inbox_messages_approved_at_v1", table: "inbox_messages", sql: "ALTER TABLE inbox_messages ADD COLUMN approved_at INTEGER" },
+            // social_posts approval tracking & version columns (approved_at already exists)
+            Migration { id: "social_posts_approved_by_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN approved_by TEXT" },
+            Migration { id: "social_posts_content_version_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "social_posts_approval_required_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN approval_required INTEGER NOT NULL DEFAULT 0" },
+            Migration { id: "social_posts_request_sha256_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN request_sha256 TEXT" },
+            Migration { id: "social_posts_request_history_id_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN request_history_id TEXT" },
+            Migration { id: "social_posts_approved_sha256_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN approved_sha256 TEXT" },
+            Migration { id: "social_posts_approved_history_id_v1", table: "social_posts", sql: "ALTER TABLE social_posts ADD COLUMN approved_history_id TEXT" },
+            // social_messages approval tracking & version columns
+            Migration { id: "social_messages_content_version_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "social_messages_approval_required_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN approval_required INTEGER NOT NULL DEFAULT 0" },
+            Migration { id: "social_messages_request_sha256_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN request_sha256 TEXT" },
+            Migration { id: "social_messages_request_history_id_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN request_history_id TEXT" },
+            Migration { id: "social_messages_approved_sha256_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN approved_sha256 TEXT" },
+            Migration { id: "social_messages_approved_history_id_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN approved_history_id TEXT" },
+            Migration { id: "social_messages_approved_by_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN approved_by TEXT" },
+            Migration { id: "social_messages_approved_at_v1", table: "social_messages", sql: "ALTER TABLE social_messages ADD COLUMN approved_at INTEGER" },
+            // social_broadcasts approval tracking & version columns
+            Migration { id: "social_broadcasts_content_version_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "social_broadcasts_approval_required_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN approval_required INTEGER NOT NULL DEFAULT 0" },
+            Migration { id: "social_broadcasts_request_sha256_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN request_sha256 TEXT" },
+            Migration { id: "social_broadcasts_request_history_id_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN request_history_id TEXT" },
+            Migration { id: "social_broadcasts_approved_sha256_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN approved_sha256 TEXT" },
+            Migration { id: "social_broadcasts_approved_history_id_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN approved_history_id TEXT" },
+            Migration { id: "social_broadcasts_approved_by_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN approved_by TEXT" },
+            Migration { id: "social_broadcasts_approved_at_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN approved_at INTEGER" },
+        ],
     },
 ];
 
@@ -416,8 +484,8 @@ mod tests {
 
     #[test]
     fn test_0_0_24_keeps_single_migration_and_0_0_27_has_clean_tables() {
-        assert_eq!(SCHEMA_VERSION, "0.0.32");
-        assert_eq!(VERSIONED_MIGRATIONS.len(), 7);
+        assert_eq!(SCHEMA_VERSION, "0.0.33");
+        assert_eq!(VERSIONED_MIGRATIONS.len(), 8);
         assert_eq!(VERSIONED_MIGRATIONS[0].version, "0.0.24");
         assert_eq!(VERSIONED_MIGRATIONS[0].migrations.len(), 1);
         assert_eq!(
@@ -429,6 +497,7 @@ mod tests {
         assert_eq!(VERSIONED_MIGRATIONS[4].version, "0.0.30");
         assert_eq!(VERSIONED_MIGRATIONS[5].version, "0.0.31");
         assert_eq!(VERSIONED_MIGRATIONS[6].version, "0.0.32");
+        assert_eq!(VERSIONED_MIGRATIONS[7].version, "0.0.33");
 
         let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.24"), "0.0.27")
             .into_iter()

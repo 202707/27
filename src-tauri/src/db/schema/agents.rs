@@ -93,6 +93,35 @@ pub const AGENT_TASKS_IDX_PARENT_SQL: &str =
 pub const AGENT_TASKS_IDX_IDEM_SQL: &str =
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tasks_idem ON agent_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL";
 
+pub const APPROVAL_HISTORY_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS approval_history (
+    id              TEXT PRIMARY KEY,
+    profile_id      TEXT NOT NULL,
+    approval_type   TEXT NOT NULL,
+    source_task_id  TEXT,
+    entity_table    TEXT NOT NULL,
+    entity_id       TEXT NOT NULL,
+    decision        TEXT NOT NULL CHECK (decision IN ('requested', 'approved', 'rejected', 'invalidated', 'executed', 'blocked_mismatch')),
+    actor_user_id   TEXT,
+    actor_name      TEXT,
+    actor_email     TEXT,
+    decided_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    content_version INTEGER NOT NULL DEFAULT 1,
+    content_sha256  TEXT NOT NULL,
+    snapshot_json   TEXT NOT NULL,
+    reason          TEXT,
+    source_channel  TEXT NOT NULL DEFAULT 'desktop',
+    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const APPROVAL_HISTORY_IDX_PROFILE_TIME_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_approval_history_profile_time ON approval_history (profile_id, decided_at DESC)";
+pub const APPROVAL_HISTORY_IDX_ENTITY_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_approval_history_entity ON approval_history (profile_id, entity_table, entity_id, content_version DESC)";
+pub const APPROVAL_HISTORY_IDX_TASK_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_approval_history_task ON approval_history (profile_id, source_task_id)";
+pub const APPROVAL_HISTORY_IDX_TYPE_TIME_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_approval_history_type_time ON approval_history (profile_id, approval_type, decided_at DESC)";
+
 pub const AGENT_CHAT_SESSIONS_IDX_GROUP_SQL: &str =
     "CREATE INDEX IF NOT EXISTS idx_agent_chat_sessions_group ON agent_chat_sessions (profile_id, group_id, updated_at DESC)";
 
@@ -255,6 +284,12 @@ pub const SCHEMA_SQL: &[&str] = &[
     AGENT_TASKS_IDX_WF_INSTANCE_SQL,
     AGENT_TASKS_IDX_PARENT_SQL,
     AGENT_TASKS_IDX_IDEM_SQL,
+    // ── approval_history (append-only audit log, decoupled from 120d agent_tasks prune) ──
+    APPROVAL_HISTORY_CREATE_SQL,
+    APPROVAL_HISTORY_IDX_PROFILE_TIME_SQL,
+    APPROVAL_HISTORY_IDX_ENTITY_SQL,
+    APPROVAL_HISTORY_IDX_TASK_SQL,
+    APPROVAL_HISTORY_IDX_TYPE_TIME_SQL,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[];

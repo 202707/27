@@ -627,7 +627,10 @@ pub async fn social_approve_broadcast(
     // Compute reachable non-opted-out social conversations for this account/platform
     let mut b_rows = conn
         .query(
-            "SELECT account_id, platform, COALESCE(scheduled_for, 0) FROM social_broadcasts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+            "SELECT account_id, platform, COALESCE(scheduled_for, 0), name, message_text, \
+                    COALESCE(media_urls, '[]'), crm_group_id, segment_config, \
+                    COALESCE(content_version, 1), COALESCE(approval_required, 0), request_sha256 \
+             FROM social_broadcasts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
             crate::turso_params![id.clone(), profile_id.clone()],
         )
         .await
@@ -638,7 +641,63 @@ pub async fn social_approve_broadcast(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Broadcast not found".to_string())?;
     let account_id = brow.get::<String>(0).unwrap_or_default();
+    let platform = brow.get::<String>(1).unwrap_or_default();
     let sched_ts = brow.get::<i64>(2).unwrap_or(0);
+    let b_name = brow.get::<String>(3).unwrap_or_default();
+    let b_text = brow.get::<String>(4).unwrap_or_default();
+    let b_media = brow.get::<String>(5).unwrap_or_else(|_| "[]".into());
+    let b_crm_group: Option<String> = brow.get(6).unwrap_or(None);
+    let b_segment: Option<String> = brow.get(7).unwrap_or(None);
+    let b_ver = brow.get::<i64>(8).unwrap_or(1);
+    let b_req_flag = brow.get::<i64>(9).unwrap_or(0);
+    let b_req_sha: Option<String> = brow.get(10).unwrap_or(None);
+
+    let actor = state.get_current_approval_actor().await;
+    let media_hashes = crate::commands::agents::approval_audit::hash_social_media_strict(Some(b_media.as_str())).await?;
+    let (snap_json, cur_sha) = crate::commands::agents::approval_audit::build_social_broadcast_snapshot(
+        &account_id,
+        &platform,
+        &b_name,
+        &b_text,
+        if sched_ts > 0 { Some(sched_ts) } else { None },
+        b_crm_group.as_deref(),
+        b_segment.as_deref(),
+        media_hashes,
+    );
+    if b_req_flag == 1 || b_req_sha.is_some() {
+        crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            &conn,
+            &profile_id,
+            "social_broadcast",
+            None,
+            "social_broadcasts",
+            &id,
+            b_req_sha.as_deref(),
+            b_ver,
+            &cur_sha,
+            &snap_json,
+            &actor,
+            "approve",
+            "desktop",
+        )
+        .await?;
+    }
+    let approved_hid = crate::commands::agents::approval_audit::record_approval_event(
+        &conn,
+        &profile_id,
+        "social_broadcast",
+        None,
+        "social_broadcasts",
+        &id,
+        "approved",
+        &actor,
+        b_ver,
+        &cur_sha,
+        &snap_json,
+        None,
+        "desktop",
+    )
+    .await?;
 
     let mut r_rows = conn
         .query(
@@ -675,9 +734,22 @@ pub async fn social_approve_broadcast(
          SET status = ?1,
              recipient_count = ?2,
              sent_at = CASE WHEN ?1 = 'sent' THEN unixepoch() ELSE sent_at END,
+             approval_required = 1,
+             approved_sha256 = ?3,
+             approved_history_id = ?4,
+             approved_by = ?5,
+             approved_at = unixepoch(),
              updated_at = unixepoch()
-         WHERE id = ?3 AND profile_id = ?4",
-        crate::turso_params![new_status, recipient_count, id.clone(), profile_id.clone()],
+         WHERE id = ?6 AND profile_id = ?7",
+        crate::turso_params![
+            new_status,
+            recipient_count,
+            cur_sha,
+            approved_hid,
+            actor.display_label(),
+            id.clone(),
+            profile_id.clone()
+        ],
     )
     .await
     .map_err(|e| e.to_string())?;

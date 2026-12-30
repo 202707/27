@@ -308,6 +308,13 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- 'pending' | 'approved' | 'rejected' | 'auto_sent'
     approval_requested_at INTEGER,
     approved_at INTEGER,
+    approved_by TEXT,
+    content_version INTEGER NOT NULL DEFAULT 1,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    request_sha256 TEXT,
+    request_history_id TEXT,
+    approved_sha256 TEXT,
+    approved_history_id TEXT,
 
     -- Content origin / attribution
     source TEXT,
@@ -637,6 +644,14 @@ pub const SCHEMA_SQL: &[&str] = &[
     agent_processed INTEGER NOT NULL DEFAULT 0,
     approval_status TEXT NOT NULL DEFAULT 'auto_sent',
     -- 'pending' | 'approved' | 'rejected' | 'auto_sent'
+    content_version INTEGER NOT NULL DEFAULT 1,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    request_sha256 TEXT,
+    request_history_id TEXT,
+    approved_sha256 TEXT,
+    approved_history_id TEXT,
+    approved_by TEXT,
+    approved_at INTEGER,
 
     -- Auto-reply tracking
     auto_reply_sent INTEGER NOT NULL DEFAULT 0,
@@ -893,6 +908,14 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- Send to everyone in a CRM campaign or specific contact group
     campaign_id TEXT,    -- FK → crm_campaigns.id
     crm_group_id TEXT,   -- FK → crm_contact_groups.group_id
+    content_version INTEGER NOT NULL DEFAULT 1,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    request_sha256 TEXT,
+    request_history_id TEXT,
+    approved_sha256 TEXT,
+    approved_history_id TEXT,
+    approved_by TEXT,
+    approved_at INTEGER,
 
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))

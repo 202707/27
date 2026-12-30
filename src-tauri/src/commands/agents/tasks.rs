@@ -891,6 +891,7 @@ pub async fn resolve_agent_approval(
     let profile_id = state.require_profile_for_window(window.label()).await?;
     let db = state.require_user_db_for_window(window.label()).await?;
 
+    let actor = state.get_current_approval_actor().await;
     let inbox_res = {
         let conn = db.conn().map_err(|e| e.to_string())?;
 
@@ -921,29 +922,43 @@ pub async fn resolve_agent_approval(
         }
 
         // Route Inbox agent_tasks through the Inbox executor + cooldown helper
-        match crate::commands::inbox::agent::resolve_inbox_approval_internal(
+        match crate::commands::inbox::agent::resolve_inbox_approval_internal_with_actor(
             &conn,
             &profile_id,
             &approval_id,
             approve,
             reason.clone(),
+            &actor,
         )
         .await
         {
             Ok(val) => Some(val),
+            Err(e) if e.starts_with(crate::commands::agents::approval_audit::APPROVAL_CONTENT_CHANGED_PREFIX)
+                || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_MISSING_HASH_PREFIX)
+                || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_ATTACHMENT_UNAVAILABLE_PREFIX) =>
+            {
+                return Err(e);
+            }
             Err(_) => {
-                if let Ok(sval) = crate::commands::social::agent::resolve_social_approval_internal(
+                match crate::commands::social::agent::resolve_social_approval_internal_with_actor(
                     &conn,
                     &profile_id,
                     &approval_id,
                     approve,
                     reason.clone(),
+                    &actor,
                 )
                 .await
                 {
-                    return Ok(sval);
+                    Ok(sval) => return Ok(sval),
+                    Err(e) if e.starts_with(crate::commands::agents::approval_audit::APPROVAL_CONTENT_CHANGED_PREFIX)
+                        || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_MISSING_HASH_PREFIX)
+                        || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_MEDIA_UNAVAILABLE_PREFIX) =>
+                    {
+                        return Err(e);
+                    }
+                    Err(_) => None,
                 }
-                None
             }
         }
     };

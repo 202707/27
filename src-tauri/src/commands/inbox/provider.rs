@@ -3141,22 +3141,136 @@ pub(crate) async fn inbox_send_by_id_internal(
     // 3. Guard: enforce agent_access, outbound_policy, address rules, and daily_send_cap
     enforce_outbound_send_gates(conn, profile_id, &msg, &mb, false).await?;
 
-    // 4. Atomic claim prevents racing a concurrent scheduled/manual flush
+    // 4. Atomic claim FIRST prevents any concurrent edit from slipping between hash check and send.
     let now = Utc::now().timestamp();
     let mut claimed = conn
         .query(
-            "UPDATE inbox_messages \
-             SET send_status = 'sending', send_error = '__dispatching:manual', updated_at = ?1 \
-             WHERE id = ?2 AND profile_id = ?3 \
-               AND send_status IN ('draft', 'scheduled') \
-               AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
-             RETURNING id",
+            &format!(
+                "UPDATE inbox_messages \
+                 SET send_status = 'sending', send_error = '__dispatching:manual', updated_at = ?1 \
+                 WHERE id = ?2 AND profile_id = ?3 \
+                   AND send_status IN ('draft', 'scheduled') \
+                   AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
+                 RETURNING id, author, COALESCE(approval_required, 0), COALESCE(content_version, 1), \
+                           approved_sha256, send_after, mailbox_id, from_addr, to_addrs, cc_addrs, \
+                           subject, body_text, body_html"
+            ),
             turso_params![now, draft_id.to_string(), profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;
-    if claimed.next().await.map_err(|e| e.to_string())?.is_none() {
+    let Some(claimed_row) = claimed.next().await.map_err(|e| e.to_string())? else {
         return Err(format!("Draft message {draft_id} is already being sent"));
+    };
+
+    // Use the exact claimed row fields (never re-fetch mutable fields from DB after claim)
+    let claimed_author = claimed_row.get::<String>(1).unwrap_or_default();
+    let claimed_req_flag = claimed_row.get::<i64>(2).unwrap_or(0);
+    let claimed_version = claimed_row.get::<i64>(3).unwrap_or(1);
+    let claimed_approved_sha: Option<String> = claimed_row.get(4).unwrap_or(None);
+    let claimed_send_after: Option<i64> = claimed_row.get(5).unwrap_or(None);
+    let claimed_mb_id = claimed_row.get::<String>(6).unwrap_or_else(|_| msg.mailbox_id.clone());
+    let claimed_from = claimed_row.get::<String>(7).unwrap_or_else(|_| msg.from_addr.clone());
+    let claimed_to = claimed_row.get::<String>(8).unwrap_or_else(|_| msg.to_addrs.clone());
+    let claimed_cc: Option<String> = claimed_row.get(9).unwrap_or(None);
+    let claimed_subject: Option<String> = claimed_row.get(10).unwrap_or(None);
+    let claimed_body_text: Option<String> = claimed_row.get(11).unwrap_or(None);
+    let claimed_body_html: Option<String> = claimed_row.get(12).unwrap_or(None);
+
+    let mut msg = msg;
+    msg.mailbox_id = claimed_mb_id.clone();
+    msg.from_addr = claimed_from.clone();
+    msg.to_addrs = claimed_to.clone();
+    msg.cc_addrs = claimed_cc.clone();
+    msg.subject = claimed_subject.clone();
+    msg.body_text = claimed_body_text.clone();
+    msg.body_html = claimed_body_html.clone();
+    msg.send_after = claimed_send_after;
+
+    // 4b. Verify SHA-256 of the exact claimed copy + attachment bytes ONLY for agent/approval-gated items.
+    // Manual human drafts and allowed send_auto agent mailboxes bypass this check.
+    let needs_approval_check = crate::commands::agents::approval_audit::email_requires_approval_check(
+        conn,
+        profile_id,
+        draft_id,
+        &claimed_author,
+        claimed_req_flag,
+        &mb.purpose,
+        &mb.agent_access,
+    )
+    .await;
+    let mut verified_audit: Option<(String, String, String)> = None;
+    if needs_approval_check {
+        let is_scheduled_send = msg.send_status.as_deref() == Some("scheduled");
+        let approval_type = if is_scheduled_send {
+            "email_scheduled_send"
+        } else {
+            "email_send"
+        };
+        let hash_send_after = if is_scheduled_send {
+            claimed_send_after
+        } else {
+            None
+        };
+        let atts = match crate::commands::agents::approval_audit::hash_email_attachments_strict(
+            conn, profile_id, draft_id,
+        )
+        .await
+        {
+            Ok(a) => a,
+            Err(err_msg) => {
+                let _ = conn
+                    .execute(
+                        "UPDATE inbox_messages SET send_status = 'draft', send_error = ?1, updated_at = ?2 \
+                         WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
+                        turso_params![err_msg.clone(), Utc::now().timestamp(), draft_id.to_string(), profile_id.to_string()],
+                    )
+                    .await;
+                return Err(err_msg);
+            }
+        };
+        let (snap_json, cur_sha) = crate::commands::agents::approval_audit::build_email_snapshot(
+            &claimed_mb_id,
+            &claimed_from,
+            &claimed_to,
+            claimed_cc.as_deref(),
+            claimed_subject.as_deref(),
+            claimed_body_text.as_deref(),
+            claimed_body_html.as_deref(),
+            hash_send_after,
+            atts,
+        );
+        let exec_actor = match state_opt {
+            Some(st) => st.get_current_approval_actor().await,
+            None => crate::commands::agents::approval_audit::ApprovalActor::system("scheduler"),
+        };
+        if let Err(err_msg) = crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            conn,
+            profile_id,
+            approval_type,
+            None,
+            "inbox_messages",
+            draft_id,
+            claimed_approved_sha.as_deref(),
+            claimed_version,
+            &cur_sha,
+            &snap_json,
+            &exec_actor,
+            "send",
+            "desktop",
+        )
+        .await
+        {
+            let _ = conn
+                .execute(
+                    "UPDATE inbox_messages SET send_status = 'draft', send_error = ?1, updated_at = ?2 \
+                     WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
+                    turso_params![err_msg.clone(), Utc::now().timestamp(), draft_id.to_string(), profile_id.to_string()],
+                )
+                .await;
+            return Err(err_msg);
+        }
+        verified_audit = Some((approval_type.to_string(), cur_sha, snap_json));
     }
 
     // 5. Route by send_provider (mark 'failed' on error so a failed send is never left in 'sending')
@@ -3184,6 +3298,31 @@ pub(crate) async fn inbox_send_by_id_internal(
         }
         other => Err(format!("Send via provider '{other}' not yet implemented")),
     };
+
+    if send_res.is_ok() {
+        if let Some((approval_type, cur_sha, snap_json)) = verified_audit {
+            let exec_actor = match state_opt {
+                Some(st) => st.get_current_approval_actor().await,
+                None => crate::commands::agents::approval_audit::ApprovalActor::system("scheduler"),
+            };
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                &approval_type,
+                None,
+                "inbox_messages",
+                draft_id,
+                "executed",
+                &exec_actor,
+                claimed_version,
+                &cur_sha,
+                &snap_json,
+                None,
+                "desktop",
+            )
+            .await;
+        }
+    }
 
     if let Err(err_msg) = &send_res {
         let _ = conn
@@ -4754,6 +4893,31 @@ async fn load_draft_attachments(
     out
 }
 
+/// Strictly fetches a single attachment's raw bytes from Cloudflare R2.
+/// Fails closed if R2 credentials are missing or the object cannot be downloaded.
+pub(crate) async fn fetch_single_attachment_bytes_strict(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    r2_key: &str,
+    filename: &str,
+) -> Result<Vec<u8>, String> {
+    let creds = resolve_hosted_r2_creds(conn, profile_id, None)
+        .await
+        .map_err(|e| format!("R2 credentials unavailable for '{filename}': {e}"))?;
+    let http = crate::db::turso::create_shared_http_client();
+    let base = "https://api.cloudflare.com/client/v4";
+    let primary_bucket = if !creds.inbox_bucket.trim().is_empty() {
+        &creds.inbox_bucket
+    } else {
+        &creds.media_bucket
+    };
+    let mut downloaded = get_r2_object_cf_at(&http, base, &creds, primary_bucket, r2_key).await;
+    if downloaded.is_none() && creds.media_bucket != *primary_bucket {
+        downloaded = get_r2_object_cf_at(&http, base, &creds, &creds.media_bucket, r2_key).await;
+    }
+    downloaded.ok_or_else(|| format!("R2 object '{r2_key}' for attachment '{filename}' could not be read"))
+}
+
 async fn resolve_composio_override_for_smtp(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
@@ -6133,12 +6297,59 @@ pub(crate) async fn inbox_flush_scheduled_internal(
                 } else {
                     format!("Approve late email: {subj}")
                 };
+                let (req_ver, req_sha, req_hid) =
+                    match crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+                        conn, profile_id, id, false,
+                    )
+                    .await
+                    {
+                        Ok((ver, snap, sha, _, _, _, _)) => {
+                            let req_actor = crate::commands::agents::approval_audit::ApprovalActor::system("scheduler");
+                            let hid = crate::commands::agents::approval_audit::record_approval_event(
+                                conn,
+                                profile_id,
+                                "email_send",
+                                Some(&task_id),
+                                "inbox_messages",
+                                id,
+                                "requested",
+                                &req_actor,
+                                ver,
+                                &sha,
+                                &snap,
+                                Some("Scheduled email was more than 2 hours late — approve to send now"),
+                                "local_runner",
+                            )
+                            .await
+                            .ok();
+                            let _ = conn
+                                .execute(
+                                    "UPDATE inbox_messages SET approval_required = 1, request_sha256 = ?1, request_history_id = ?2, updated_at = ?3 \
+                                     WHERE id = ?4 AND profile_id = ?5",
+                                    turso_params![sha.clone(), hid.clone(), now, id.clone(), profile_id.to_string()],
+                                )
+                                .await;
+                            (ver, Some(sha), hid)
+                        }
+                        Err(_) => {
+                            let _ = conn
+                                .execute(
+                                    "UPDATE inbox_messages SET approval_required = 1, updated_at = ?1 WHERE id = ?2 AND profile_id = ?3",
+                                    turso_params![now, id.clone(), profile_id.to_string()],
+                                )
+                                .await;
+                            (1, None, None)
+                        }
+                    };
                 let payload = serde_json::json!({
                     "message_id": id,
                     "mailbox_id": mb_id,
                     "to_addrs": to_addrs,
                     "subject": subj,
                     "lateBySeconds": now - *send_after,
+                    "content_version": req_ver,
+                    "request_sha256": req_sha,
+                    "request_history_id": req_hid,
                     "reason": "Scheduled email was more than 2 hours late — approve to send now"
                 })
                 .to_string();
@@ -6192,7 +6403,7 @@ pub(crate) async fn inbox_flush_scheduled_internal(
             continue;
         }
 
-        // Atomic CAS claim prevents two devices or workers (and `inbox_flush_send_auto`) from sending the same scheduled email.
+        // Atomic CAS claim FIRST prevents two devices/workers or concurrent edits from slipping between hash check and send.
         let mut claimed = conn
             .query(
                 "UPDATE inbox_messages \
@@ -6200,19 +6411,146 @@ pub(crate) async fn inbox_flush_scheduled_internal(
                  WHERE id = ?2 AND profile_id = ?3 \
                    AND send_status = 'scheduled' \
                    AND COALESCE(send_error, '') NOT LIKE '__dispatching:%' \
-                 RETURNING id",
+                 RETURNING id, author, COALESCE(approval_required, 0), COALESCE(content_version, 1), \
+                           approved_sha256, send_after, mailbox_id, from_addr, to_addrs, cc_addrs, \
+                           subject, body_text, body_html",
                 turso_params![now, id.clone(), profile_id.to_string()],
             )
             .await
             .map_err(|e| e.to_string())?;
-        if claimed.next().await.map_err(|e| e.to_string())?.is_none() {
+        let Some(crow) = claimed.next().await.map_err(|e| e.to_string())? else {
             continue;
+        };
+
+        let c_author = crow.get::<String>(1).unwrap_or_default();
+        let c_req_flag = crow.get::<i64>(2).unwrap_or(0);
+        let c_ver = crow.get::<i64>(3).unwrap_or(1);
+        let c_approved_sha: Option<String> = crow.get(4).unwrap_or(None);
+        let c_send_after: Option<i64> = crow.get(5).unwrap_or(None);
+        let c_mb_id = crow.get::<String>(6).unwrap_or_default();
+        let c_from = crow.get::<String>(7).unwrap_or_default();
+        let c_to = crow.get::<String>(8).unwrap_or_else(|_| "[]".into());
+        let c_cc: Option<String> = crow.get(9).unwrap_or(None);
+        let c_subj: Option<String> = crow.get(10).unwrap_or(None);
+        let c_body_text: Option<String> = crow.get(11).unwrap_or(None);
+        let c_body_html: Option<String> = crow.get(12).unwrap_or(None);
+
+        let (mb_purpose, mb_access) = if let Ok(mut mbr) = conn
+            .query(
+                "SELECT purpose, agent_access FROM inbox_mailboxes WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                turso_params![c_mb_id.clone(), profile_id.to_string()],
+            )
+            .await
+        {
+            if let Ok(Some(r)) = mbr.next().await {
+                (r.get::<String>(0).unwrap_or_else(|_| "general".into()), r.get::<String>(1).unwrap_or_else(|_| "draft".into()))
+            } else {
+                ("general".into(), "draft".into())
+            }
+        } else {
+            ("general".into(), "draft".into())
+        };
+
+        let needs_check = crate::commands::agents::approval_audit::email_requires_approval_check(
+            conn, profile_id, id, &c_author, c_req_flag, &mb_purpose, &mb_access,
+        )
+        .await;
+        let mut sched_audit: Option<(String, String)> = None;
+        if needs_check {
+            let sched_actor = crate::commands::agents::approval_audit::ApprovalActor::system("scheduler");
+            let check_res: Result<(String, String), String> = async {
+                let atts = crate::commands::agents::approval_audit::hash_email_attachments_strict(
+                    conn, profile_id, id,
+                )
+                .await?;
+                let (snap, sha) = crate::commands::agents::approval_audit::build_email_snapshot(
+                    &c_mb_id,
+                    &c_from,
+                    &c_to,
+                    c_cc.as_deref(),
+                    c_subj.as_deref(),
+                    c_body_text.as_deref(),
+                    c_body_html.as_deref(),
+                    c_send_after,
+                    atts,
+                );
+                crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+                    conn,
+                    profile_id,
+                    "email_scheduled_send",
+                    None,
+                    "inbox_messages",
+                    id,
+                    c_approved_sha.as_deref(),
+                    c_ver,
+                    &sha,
+                    &snap,
+                    &sched_actor,
+                    "scheduled_send",
+                    "local_runner",
+                )
+                .await?;
+                Ok((sha, snap))
+            }
+            .await;
+            match check_res {
+                Ok(pair) => sched_audit = Some(pair),
+                Err(err_msg) => {
+                    let _ = conn
+                        .execute(
+                            "UPDATE inbox_messages SET send_status = 'draft', send_error = ?1, updated_at = ?2 \
+                             WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
+                            turso_params![err_msg.clone(), now, id.clone(), profile_id.to_string()],
+                        )
+                        .await;
+                    let re_task_id = format!("task_{}", &uuid::Uuid::new_v4().to_string().replace('-', "")[..16]);
+                    let re_idem = format!("reapprove_sched:{id}:{c_ver}:{now}");
+                    let re_payload = serde_json::json!({
+                        "message_id": id,
+                        "mailbox_id": c_mb_id,
+                        "to_addrs": c_to,
+                        "subject": c_subj.unwrap_or_default(),
+                        "reason": err_msg
+                    })
+                    .to_string();
+                    let _ = conn
+                        .execute(
+                            "INSERT OR IGNORE INTO agent_tasks \
+                             (id, agent_id, profile_id, title, input, status, task_type, source_id, idempotency_key, is_read, created_at, updated_at) \
+                             VALUES (?1, 'inbox', ?2, 'Re-approve modified scheduled email', ?3, 'awaiting_approval', 'inbox_propose_send', ?4, ?5, 0, ?6, ?6)",
+                            turso_params![re_task_id, profile_id.to_string(), re_payload, id.clone(), re_idem, now],
+                        )
+                        .await;
+                    continue;
+                }
+            }
         }
 
         let res: Result<(), String> = dispatch_message_by_id_and_provider(id, profile_id, conn).await;
 
         match res {
-            Ok(()) => { sent_count += 1; }
+            Ok(()) => {
+                sent_count += 1;
+                if let Some((sha, snap)) = sched_audit {
+                    let sched_actor = crate::commands::agents::approval_audit::ApprovalActor::system("scheduler");
+                    let _ = crate::commands::agents::approval_audit::record_approval_event(
+                        conn,
+                        profile_id,
+                        "email_scheduled_send",
+                        None,
+                        "inbox_messages",
+                        id,
+                        "executed",
+                        &sched_actor,
+                        c_ver,
+                        &sha,
+                        &snap,
+                        None,
+                        "local_runner",
+                    )
+                    .await;
+                }
+            }
             Err(err_msg) => {
                 let _ = conn
                     .execute(

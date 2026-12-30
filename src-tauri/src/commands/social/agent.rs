@@ -226,6 +226,7 @@ async fn count_sql(conn: &TursoConn, sql: &str, profile_id: &str) -> i64 {
     }
 }
 
+#[allow(dead_code)]
 async fn current_human_user_label(conn: &TursoConn) -> String {
     if let Ok(mut rows) = conn
         .query(
@@ -822,7 +823,8 @@ pub async fn social_approve_post_draft(
 
     let mut rows = conn
         .query(
-            "SELECT account_id, platform, content, COALESCE(media_items, '[]'), scheduled_for, approval_status
+            "SELECT account_id, platform, content, COALESCE(media_items, '[]'), scheduled_for, approval_status, \
+                    COALESCE(content_version, 1), request_sha256 \
              FROM social_posts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
             turso_params![post_id.clone(), profile_id.clone()],
         )
@@ -839,11 +841,17 @@ pub async fn social_approve_post_draft(
     let existing_content = row.get::<String>(2).unwrap_or_default();
     let media_raw = row.get::<String>(3).unwrap_or_else(|_| "[]".into());
     let existing_sched = row.get::<Option<i64>>(4).unwrap_or(None);
+    let existing_ver = row.get::<i64>(6).unwrap_or(1);
+    let existing_req_sha: Option<String> = row.get(7).unwrap_or(None);
 
-    let final_content = edited_content
+    let trimmed_edited = edited_content
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty());
+    let was_edited = trimmed_edited
+        .map(|s| s != existing_content.trim())
+        .unwrap_or(false);
+    let final_content = trimmed_edited
         .unwrap_or(existing_content.trim())
         .to_string();
 
@@ -872,17 +880,72 @@ pub async fn social_approve_post_draft(
         }
     }
 
-    let approved_by = current_human_user_label(&conn).await;
+    let actor = state.get_current_approval_actor().await;
+    let approved_by = actor.display_label();
+    let next_ver = if was_edited { existing_ver + 1 } else { existing_ver };
+    let media_hashes = crate::commands::agents::approval_audit::hash_social_media_strict(Some(media_raw.as_str())).await?;
+    let (snap_json, cur_sha) = crate::commands::agents::approval_audit::build_social_post_snapshot(
+        &account_id,
+        &platform,
+        &final_content,
+        final_sched,
+        &effective_mode,
+        media_hashes,
+    );
+
+    // If approving without explicit edit and a request hash exists, block if content changed while waiting
+    if !was_edited && existing_req_sha.is_some() {
+        crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            &conn,
+            &profile_id,
+            "social_post",
+            None,
+            "social_posts",
+            &post_id,
+            existing_req_sha.as_deref(),
+            next_ver,
+            &cur_sha,
+            &snap_json,
+            &actor,
+            "approve",
+            "desktop",
+        )
+        .await?;
+    }
+
+    let approved_hid = crate::commands::agents::approval_audit::record_approval_event(
+        &conn,
+        &profile_id,
+        "social_post",
+        None,
+        "social_posts",
+        &post_id,
+        "approved",
+        &actor,
+        next_ver,
+        &cur_sha,
+        &snap_json,
+        None,
+        "desktop",
+    )
+    .await?;
+
     conn.execute(
         "UPDATE social_posts
          SET content = ?1, scheduled_for = ?2, approval_status = 'approved',
-             error = NULL, approved_at = ?3, approved_by = ?4, updated_at = ?3
-         WHERE id = ?5 AND profile_id = ?6",
+             error = NULL, approved_at = ?3, approved_by = ?4,
+             content_version = ?5, approval_required = 1,
+             approved_sha256 = ?6, approved_history_id = ?7,
+             updated_at = ?3
+         WHERE id = ?8 AND profile_id = ?9",
         turso_params![
             final_content.clone(),
             final_sched,
             now,
             approved_by,
+            next_ver,
+            cur_sha,
+            approved_hid,
             post_id.clone(),
             profile_id.clone()
         ],
@@ -1209,7 +1272,8 @@ pub async fn social_approve_reply_draft(
 
     let mut rows = conn
         .query(
-            "SELECT m.conversation_id, m.account_id, m.agent_draft, c.external_conversation_id, sac.external_account_id, c.platform, m.type
+            "SELECT m.conversation_id, m.account_id, m.agent_draft, c.external_conversation_id, sac.external_account_id, c.platform, m.type, \
+                    COALESCE(m.media_urls, '[]'), COALESCE(m.content_version, 1), m.request_sha256 \
              FROM social_messages m
              JOIN social_conversations c ON c.id = m.conversation_id
              LEFT JOIN social_account_connections sac ON sac.social_account_id = m.account_id
@@ -1240,6 +1304,9 @@ pub async fn social_approve_reply_draft(
         .unwrap_or_else(|| account_id.clone());
     let conv_platform = row.get::<String>(5).unwrap_or_default();
     let msg_type = row.get::<String>(6).unwrap_or_else(|_| "dm".to_string());
+    let media_urls_raw = row.get::<String>(7).unwrap_or_else(|_| "[]".to_string());
+    let existing_ver = row.get::<i64>(8).unwrap_or(1);
+    let existing_req_sha: Option<String> = row.get(9).unwrap_or(None);
 
     if conv_platform.eq_ignore_ascii_case("whatsapp") {
         let last_inbound_at = if let Ok(mut in_rows) = conn
@@ -1264,14 +1331,49 @@ pub async fn social_approve_reply_draft(
         }
     }
 
-    let final_text = edited_text
+    let trimmed_edited = edited_text
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty());
+    let was_edited = trimmed_edited
+        .map(|s| s != existing_draft.trim())
+        .unwrap_or(false);
+    let final_text = trimmed_edited
         .unwrap_or(existing_draft.trim())
         .to_string();
     if final_text.is_empty() {
         return Err("Reply draft text cannot be empty.".into());
+    }
+
+    let actor = state.get_current_approval_actor().await;
+    let approver = actor.display_label();
+    let next_ver = if was_edited { existing_ver + 1 } else { existing_ver };
+    let media_hashes = crate::commands::agents::approval_audit::hash_social_media_strict(Some(media_urls_raw.as_str())).await?;
+    let (snap_json, cur_sha) = crate::commands::agents::approval_audit::build_social_reply_snapshot(
+        &conversation_id,
+        &account_id,
+        &conv_platform,
+        &msg_type,
+        &final_text,
+        media_hashes,
+    );
+    if !was_edited && existing_req_sha.is_some() {
+        crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            &conn,
+            &profile_id,
+            "social_reply",
+            None,
+            "social_messages",
+            &message_id,
+            existing_req_sha.as_deref(),
+            next_ver,
+            &cur_sha,
+            &snap_json,
+            &actor,
+            "approve",
+            "desktop",
+        )
+        .await?;
     }
 
     let api_key = resolve_zernio_api_key_for_account(&conn, &profile_id, Some(&account_id))
@@ -1297,7 +1399,39 @@ pub async fn social_approve_reply_draft(
         return Err(format!("Failed to send social reply via Zernio: {err_txt}"));
     }
 
-    let approver = current_human_user_label(&conn).await;
+    let approved_hid = crate::commands::agents::approval_audit::record_approval_event(
+        &conn,
+        &profile_id,
+        "social_reply",
+        None,
+        "social_messages",
+        &message_id,
+        "approved",
+        &actor,
+        next_ver,
+        &cur_sha,
+        &snap_json,
+        None,
+        "desktop",
+    )
+    .await?;
+    let _ = crate::commands::agents::approval_audit::record_approval_event(
+        &conn,
+        &profile_id,
+        "social_reply",
+        None,
+        "social_messages",
+        &message_id,
+        "executed",
+        &actor,
+        next_ver,
+        &cur_sha,
+        &snap_json,
+        None,
+        "desktop",
+    )
+    .await;
+
     conn.execute(
         "UPDATE social_messages
          SET approval_status = 'approved',
@@ -1305,10 +1439,16 @@ pub async fn social_approve_reply_draft(
              replied_at = unixepoch(),
              replied_by = 'agent',
              updated_by = ?2,
+             approved_by = ?2,
+             approved_at = unixepoch(),
+             content_version = ?3,
+             approval_required = 1,
+             approved_sha256 = ?4,
+             approved_history_id = ?5,
              status = 'replied',
              updated_at = unixepoch()
-         WHERE id = ?3 AND profile_id = ?4",
-        turso_params![final_text.clone(), approver.clone(), message_id.clone(), profile_id],
+         WHERE id = ?6 AND profile_id = ?7",
+        turso_params![final_text.clone(), approver.clone(), next_ver, cur_sha, approved_hid, message_id.clone(), profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -1333,6 +1473,43 @@ pub async fn social_reject_reply_draft(
     let profile_id = state.require_profile_for_window(window.label()).await?;
     let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let actor = state.get_current_approval_actor().await;
+    if let Ok(mut m_rows) = conn
+        .query(
+            "SELECT conversation_id, account_id, platform, type, COALESCE(agent_draft, ''), COALESCE(media_urls, '[]'), COALESCE(content_version, 1) \
+             FROM social_messages WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+            turso_params![message_id.clone(), profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(mr)) = m_rows.next().await {
+            let (snap, sha) = crate::commands::agents::approval_audit::build_social_reply_snapshot(
+                &mr.get::<String>(0).unwrap_or_default(),
+                &mr.get::<String>(1).unwrap_or_default(),
+                &mr.get::<String>(2).unwrap_or_default(),
+                &mr.get::<String>(3).unwrap_or_default(),
+                &mr.get::<String>(4).unwrap_or_default(),
+                vec![],
+            );
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                &conn,
+                &profile_id,
+                "social_reply",
+                None,
+                "social_messages",
+                &message_id,
+                "rejected",
+                &actor,
+                mr.get::<i64>(6).unwrap_or(1),
+                &sha,
+                &snap,
+                Some("Rejected by human"),
+                "desktop",
+            )
+            .await;
+        }
+    }
 
     conn.execute(
         "UPDATE social_messages
@@ -1376,8 +1553,9 @@ pub async fn social_resolve_approval(
     state.require_license_for_window(window.label()).await?;
     let profile_id = state.require_profile_for_window(window.label()).await?;
     let db = state.require_user_db_for_window(window.label()).await?;
+    let actor = state.get_current_approval_actor().await;
     let conn = db.conn().map_err(|e| e.to_string())?;
-    resolve_social_approval_internal(&conn, &profile_id, &approval_id, approve, reason).await
+    resolve_social_approval_internal_with_actor(&conn, &profile_id, &approval_id, approve, reason, &actor).await
 }
 
 pub async fn resolve_social_approval_internal(
@@ -1386,6 +1564,18 @@ pub async fn resolve_social_approval_internal(
     approval_id: &str,
     approve: bool,
     reason: Option<String>,
+) -> Result<Value, String> {
+    let default_actor = crate::commands::agents::approval_audit::ApprovalActor::system("local");
+    resolve_social_approval_internal_with_actor(conn, profile_id, approval_id, approve, reason, &default_actor).await
+}
+
+pub async fn resolve_social_approval_internal_with_actor(
+    conn: &TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    approve: bool,
+    reason: Option<String>,
+    actor: &crate::commands::agents::approval_audit::ApprovalActor,
 ) -> Result<Value, String> {
     let mut rows = conn
         .query(
@@ -1420,6 +1610,7 @@ pub async fn resolve_social_approval_internal(
         .unwrap_or_else(|| json!({}));
 
     if !approve {
+        let rej_reason = reason.clone().unwrap_or_else(|| "Rejected by human".into());
         if task_type == "social_post_approval" {
             if let Some(ref pid) = source_id {
                 let _ = conn
@@ -1428,6 +1619,40 @@ pub async fn resolve_social_approval_internal(
                         turso_params![pid.clone(), profile_id.to_string()],
                     )
                     .await;
+                if let Ok(mut pr) = conn
+                    .query(
+                        "SELECT account_id, platform, content, scheduled_for, COALESCE(content_version, 1) FROM social_posts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                        turso_params![pid.clone(), profile_id.to_string()],
+                    )
+                    .await
+                {
+                    if let Ok(Some(r)) = pr.next().await {
+                        let (snap, sha) = crate::commands::agents::approval_audit::build_social_post_snapshot(
+                            &r.get::<String>(0).unwrap_or_default(),
+                            &r.get::<String>(1).unwrap_or_default(),
+                            &r.get::<String>(2).unwrap_or_default(),
+                            r.get::<Option<i64>>(3).unwrap_or(None),
+                            "publish",
+                            vec![],
+                        );
+                        let _ = crate::commands::agents::approval_audit::record_approval_event(
+                            conn,
+                            profile_id,
+                            "social_post",
+                            Some(approval_id),
+                            "social_posts",
+                            pid,
+                            "rejected",
+                            actor,
+                            r.get::<i64>(4).unwrap_or(1),
+                            &sha,
+                            &snap,
+                            Some(&rej_reason),
+                            "desktop",
+                        )
+                        .await;
+                    }
+                }
             }
         }
         let cd_key = format!(
@@ -1447,14 +1672,94 @@ pub async fn resolve_social_approval_internal(
                 .map(String::from)
                 .or(source_id.clone())
                 .ok_or("Missing post_id in social_post_approval proposal")?;
+            let mut prows = conn
+                .query(
+                    "SELECT account_id, platform, content, COALESCE(media_items, '[]'), scheduled_for, \
+                            COALESCE(content_version, 1), request_sha256 \
+                     FROM social_posts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                    turso_params![post_id.clone(), profile_id.to_string()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            let pr = prows
+                .next()
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("Post '{post_id}' not found"))?;
+            let account_id = pr.get::<String>(0).unwrap_or_default();
+            let platform = pr.get::<String>(1).unwrap_or_default();
+            let content = pr.get::<String>(2).unwrap_or_default();
+            let media_raw = pr.get::<String>(3).unwrap_or_else(|_| "[]".into());
+            let sched = pr.get::<Option<i64>>(4).unwrap_or(None);
+            let content_ver = pr.get::<i64>(5).unwrap_or(1);
+            let row_req_sha: Option<String> = pr.get(6).unwrap_or(None);
+            let expected_sha = payload
+                .get("request_sha256")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .or(row_req_sha);
+
+            let media_hashes = crate::commands::agents::approval_audit::hash_social_media_strict(Some(media_raw.as_str())).await?;
+            let (snap_json, cur_sha) = crate::commands::agents::approval_audit::build_social_post_snapshot(
+                &account_id,
+                &platform,
+                &content,
+                sched,
+                "publish",
+                media_hashes,
+            );
+            crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+                conn,
+                profile_id,
+                "social_post",
+                Some(approval_id),
+                "social_posts",
+                &post_id,
+                expected_sha.as_deref(),
+                content_ver,
+                &cur_sha,
+                &snap_json,
+                actor,
+                "approve",
+                "desktop",
+            )
+            .await?;
+
+            let approved_hid = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "social_post",
+                Some(approval_id),
+                "social_posts",
+                &post_id,
+                "approved",
+                actor,
+                content_ver,
+                &cur_sha,
+                &snap_json,
+                None,
+                "desktop",
+            )
+            .await?;
+
             conn.execute(
                 "UPDATE social_posts
                  SET approval_status = 'approved',
                      approved_at = unixepoch(),
+                     approved_by = ?1,
+                     approval_required = 1,
+                     approved_sha256 = ?2,
+                     approved_history_id = ?3,
                      error = NULL,
                      updated_at = unixepoch()
-                 WHERE id = ?1 AND profile_id = ?2",
-                turso_params![post_id.clone(), profile_id.to_string()],
+                 WHERE id = ?4 AND profile_id = ?5",
+                turso_params![
+                    actor.display_label(),
+                    cur_sha,
+                    approved_hid,
+                    post_id.clone(),
+                    profile_id.to_string()
+                ],
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -1463,6 +1768,8 @@ pub async fn resolve_social_approval_internal(
                 "post_id": post_id,
                 "status": published.status,
                 "platform_post_id": published.platform_post_id,
+                "approved_by": actor.display_label(),
+                "content_version": content_ver,
             })
         }
         "crm_lead" => {
@@ -2199,12 +2506,54 @@ pub(crate) async fn tick_scheduled_composio_social_posts(
                         let content: String = hr.get::<String>(1).unwrap_or_default().chars().take(120).collect();
                         let tid = new_id("task");
                         let idem = format!("late_post:{pid}:{scheduled_for}");
+                        let (req_ver, req_sha, req_hid) = if let Ok(mut pr) = conn
+                            .query(
+                                "SELECT account_id, COALESCE(media_items, '[]'), COALESCE(content_version, 1) FROM social_posts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                                turso_params![pid.clone(), profile_id.to_string()],
+                            )
+                            .await
+                        {
+                            if let Ok(Some(r)) = pr.next().await {
+                                let acc = r.get::<String>(0).unwrap_or_default();
+                                let med = r.get::<String>(1).unwrap_or_else(|_| "[]".into());
+                                let ver = r.get::<i64>(2).unwrap_or(1);
+                                match crate::commands::agents::approval_audit::hash_social_media_strict(Some(med.as_str())).await {
+                                    Ok(mh) => {
+                                        let (snap, sha) = crate::commands::agents::approval_audit::build_social_post_snapshot(
+                                            &acc, &plat, &hr.get::<String>(1).unwrap_or_default(), Some(scheduled_for), "publish", mh,
+                                        );
+                                        let sys_actor = crate::commands::agents::approval_audit::ApprovalActor::system("scheduler");
+                                        let hid = crate::commands::agents::approval_audit::record_approval_event(
+                                            conn, profile_id, "social_post", Some(&tid), "social_posts", &pid, "requested",
+                                            &sys_actor, ver, &sha, &snap,
+                                            Some("Scheduled social post was more than 2 hours late — approve to publish now"),
+                                            "local_runner",
+                                        ).await.ok();
+                                        let _ = conn.execute(
+                                            "UPDATE social_posts SET approval_required = 1, request_sha256 = ?1, request_history_id = ?2, updated_at = ?3 WHERE id = ?4 AND profile_id = ?5",
+                                            turso_params![sha.clone(), hid.clone(), now, pid.clone(), profile_id.to_string()],
+                                        ).await;
+                                        (ver, Some(sha), hid)
+                                    }
+                                    Err(_) => {
+                                        let _ = conn.execute(
+                                            "UPDATE social_posts SET approval_required = 1, updated_at = ?1 WHERE id = ?2 AND profile_id = ?3",
+                                            turso_params![now, pid.clone(), profile_id.to_string()],
+                                        ).await;
+                                        (ver, None, None)
+                                    }
+                                }
+                            } else { (1, None, None) }
+                        } else { (1, None, None) };
                         let payload = json!({
                             "post_id": pid,
                             "platform": plat,
                             "scheduled_for": scheduled_for,
                             "late_by_seconds": now - scheduled_for,
                             "preview": content,
+                            "content_version": req_ver,
+                            "request_sha256": req_sha,
+                            "request_history_id": req_hid,
                             "reason": "Scheduled social post was more than 2 hours late — approve to publish now"
                         })
                         .to_string();

@@ -424,24 +424,46 @@ pub async fn inbox_update_draft(
     let atts = data.attachments.unwrap_or_default();
     let has_attachments: i64 = if atts.is_empty() { 0 } else { 1 };
 
+    // Read prior approval state before editing so we can log invalidation and preserve stored origin
+    let mut prior_rows = conn
+        .query(
+            "SELECT COALESCE(content_version, 1), COALESCE(approval_required, 0), approved_sha256, approved_history_id, \
+                    mailbox_id, from_addr, to_addrs, cc_addrs, subject, body_text, body_html \
+             FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND send_status = 'draft' LIMIT 1",
+            crate::turso_params![draft_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let prior_row = match prior_rows.next().await.map_err(|e| e.to_string())? {
+        Some(r) => r,
+        None => return Err("Draft not found or already sent".into()),
+    };
+    let prev_version = prior_row.get::<i64>(0).unwrap_or(1);
+    let prev_req_flag = prior_row.get::<i64>(1).unwrap_or(0);
+    let prev_approved_sha: Option<String> = prior_row.get(2).unwrap_or(None);
+    let prev_approved_hid: Option<String> = prior_row.get(3).unwrap_or(None);
+
     let affected = conn
         .execute(
             "UPDATE inbox_messages
              SET mailbox_id = ?, source_mailbox_id = ?, from_addr = ?,
                  to_addrs = ?, cc_addrs = ?, subject = ?, snippet = ?,
                  body_text = ?, body_html = ?, has_attachments = ?,
+                 content_version = COALESCE(content_version, 1) + 1,
+                 approved_sha256 = NULL, approved_history_id = NULL,
+                 approved_by = NULL, approved_at = NULL,
                  updated_by = 'human', updated_at = ?
              WHERE id = ? AND profile_id = ? AND direction = 'out' AND send_status = 'draft'",
             crate::turso_params![
                 data.mailbox_id.clone(),
                 data.mailbox_id.clone(),
-                from_addr,
-                data.to_addrs,
-                data.cc_addrs,
+                from_addr.clone(),
+                data.to_addrs.clone(),
+                data.cc_addrs.clone(),
                 data.subject.clone(),
                 snippet,
-                data.body_text,
-                data.body_html,
+                data.body_text.clone(),
+                data.body_html.clone(),
                 has_attachments,
                 now,
                 draft_id.clone(),
@@ -471,6 +493,49 @@ pub async fn inbox_update_draft(
         now,
     )
     .await;
+
+    // Eagerly record invalidation when an approved or approval-gated draft is edited
+    if prev_approved_sha.is_some() || prev_req_flag == 1 {
+        let actor = state.get_current_approval_actor().await;
+        let next_ver = prev_version + 1;
+        let (snap, sha) = crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+            &conn,
+            &profile_id,
+            &draft_id,
+            false,
+        )
+        .await
+        .map(|(_, s, h, _, _, _, _)| (s, h))
+        .unwrap_or_else(|_| {
+            crate::commands::agents::approval_audit::build_email_snapshot(
+                &data.mailbox_id,
+                &from_addr,
+                &data.to_addrs,
+                data.cc_addrs.as_deref(),
+                data.subject.as_deref(),
+                data.body_text.as_deref(),
+                data.body_html.as_deref(),
+                None,
+                vec![],
+            )
+        });
+        let _ = crate::commands::agents::approval_audit::record_approval_event(
+            &conn,
+            &profile_id,
+            "email_send",
+            prev_approved_hid.as_deref(),
+            "inbox_messages",
+            &draft_id,
+            "invalidated",
+            &actor,
+            next_ver,
+            &sha,
+            &snap,
+            Some("Content edited after approval; new approval required"),
+            "desktop",
+        )
+        .await;
+    }
 
     let _ = conn
         .execute(
@@ -569,11 +634,62 @@ pub async fn inbox_approve_draft(
         _ => return Err("Draft not found or not in an approvable state (must be agent-authored outbound draft)".into()),
     };
 
+    let actor = state.get_current_approval_actor().await;
+    let actor_label = actor.display_label();
+    let (content_version, snapshot_json, sha256, _, _, request_sha, _) =
+        crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+            &conn,
+            &profile_id,
+            &message_id,
+            false,
+        )
+        .await?;
+
+    // If a pending approval request already captured a hash, verify content did not change while waiting
+    if request_sha.is_some() {
+        crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            &conn,
+            &profile_id,
+            "email_send",
+            None,
+            "inbox_messages",
+            &message_id,
+            request_sha.as_deref(),
+            content_version,
+            &sha256,
+            &snapshot_json,
+            &actor,
+            "approve",
+            "desktop",
+        )
+        .await?;
+    }
+
     let now = Utc::now().timestamp();
+    let hist_id = crate::commands::agents::approval_audit::record_approval_event(
+        &conn,
+        &profile_id,
+        "email_send",
+        None,
+        "inbox_messages",
+        &message_id,
+        "approved",
+        &actor,
+        content_version,
+        &sha256,
+        &snapshot_json,
+        None,
+        "desktop",
+    )
+    .await?;
+
     let _ = conn
         .execute(
-            "UPDATE inbox_messages SET updated_at = ?1, updated_by = 'human' WHERE id = ?2 AND profile_id = ?3",
-            crate::turso_params![now, message_id.clone(), profile_id.clone()],
+            "UPDATE inbox_messages SET updated_at = ?1, updated_by = ?2, \
+             approval_required = 1, approved_sha256 = ?3, approved_history_id = ?4, \
+             approved_by = ?2, approved_at = ?1 \
+             WHERE id = ?5 AND profile_id = ?6",
+            crate::turso_params![now, actor_label, sha256, hist_id, message_id.clone(), profile_id.clone()],
         )
         .await;
     let _ = conn
@@ -619,6 +735,47 @@ pub async fn inbox_reject_draft(
 
     let now = Utc::now().timestamp();
     let err_note = reason.unwrap_or_else(|| "Rejected by human".into());
+    let actor = state.get_current_approval_actor().await;
+
+    // Record rejection snapshot before deleting the draft (best-effort if attachment bytes are broken)
+    let (ver, snap, sha) = crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+        &conn,
+        &profile_id,
+        &message_id,
+        false,
+    )
+    .await
+    .map(|(v, s, h, _, _, _, _)| (v, s, h))
+    .unwrap_or_else(|_| {
+        let (s, h) = crate::commands::agents::approval_audit::build_email_snapshot(
+            &msg.mailbox_id,
+            &msg.from_addr,
+            &msg.to_addrs,
+            msg.cc_addrs.as_deref(),
+            msg.subject.as_deref(),
+            msg.body_text.as_deref(),
+            msg.body_html.as_deref(),
+            None,
+            vec![],
+        );
+        (1, s, h)
+    });
+    let _ = crate::commands::agents::approval_audit::record_approval_event(
+        &conn,
+        &profile_id,
+        "email_send",
+        None,
+        "inbox_messages",
+        &message_id,
+        "rejected",
+        &actor,
+        ver,
+        &sha,
+        &snap,
+        Some(&err_note),
+        "desktop",
+    )
+    .await;
 
     conn.execute(
         "DELETE FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND author = 'agent' AND send_status = 'draft'",
