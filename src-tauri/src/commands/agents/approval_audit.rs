@@ -2063,4 +2063,56 @@ mod tests {
         assert_eq!(id2, "inv_1");
         assert_ne!(sha_a, sha_b);
     }
+
+    #[tokio::test]
+    async fn test_worker_js_rust_sha256_parity() {
+        let (_srv, conn) = setup_test_db().await;
+        for sql in crate::db::schema::pages::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        for sql in crate::db::schema::content::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        for sql in crate::db::provision::SCHEMA_SQL {
+            let s = sql.trim();
+            if s.starts_with("CREATE TABLE") && s.contains("collections") {
+                let _ = conn.execute(s, crate::turso_params![]).await;
+            }
+        }
+        let pid = "prof_parity";
+
+        conn.execute(
+            "INSERT INTO pages (id, profile_id, user_id, slug, title, excerpt, sections, faq, seo_title, seo_description, seo_og_image, published, archived, content_version) \
+             VALUES ('pg_parity', ?1, 'u_1', 'pricing', 'Pricing\r\nPlans', 'Line1\r\nLine2', '[{\"type\":\"hero\",\"raw\":\"a\\r\\nb\"}]', '[]', 'SEO Title', 'SEO Desc', 'https://cdn.example.test/og.png', 0, 0, 3)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let pg_args = serde_json::json!({ "z": "last\r\nline", "a": 1, "published": true, "page_id_or_slug": "pg_parity" });
+        let (_, _, _, pv, _, psha) = build_worker_mcp_target_snapshot(&conn, pid, "page_publish", &pg_args).await.unwrap();
+        assert_eq!(pv, 3);
+        assert_eq!(psha, "03f4f3865f6f85b1e82d01b6fcdfc8bd17eee64dd3416a686169b7cbe2360ccf");
+
+        conn.execute(
+            "INSERT INTO collections (id, profile_id, parent_id, title, slug, description, category_slug, archived, content_version) \
+             VALUES ('col_p', ?1, '', 'My Col', 'my-col', 'Desc\r\nHere', 'guides', 0, 1)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let col_args = serde_json::json!({ "collection_id_or_slug": "col_p" });
+        let (_, _, _, _, _, csha) = build_worker_mcp_target_snapshot(&conn, pid, "collection_delete", &col_args).await.unwrap();
+        assert_eq!(csha, "8302e8b4fd624003fe4b944fb1c2c1a82651618709e841093714bddf74ac1cea");
+
+        conn.execute(
+            "INSERT INTO content (id, profile_id, user_id, cms_id, collection_id, slug, title, subtitle, excerpt, content, sections, seo_title, seo_description, hero_image_url, published, archived, content_version) \
+             VALUES ('cnt_p', ?1, 'u_1', 'blog', 'col_p', 'post-1', 'Post 1', 'Sub\r\ntitle', 'Ex\r\ncerpt', 'Body\r\ntext', '[]', '', '', '', 1, 0, 1)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let cnt_args = serde_json::json!({ "content_id_or_slug": "cnt_p" });
+        let (_, _, _, _, _, ksha) = build_worker_mcp_target_snapshot(&conn, pid, "content_delete", &cnt_args).await.unwrap();
+        assert_eq!(ksha, "62fcf001e451981bbeef79ad98bbe82a456b0024a95dc96a05bc55edcf604c13");
+    }
 }
