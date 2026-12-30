@@ -53,6 +53,7 @@ import { PurchaseInvoiceView } from "~/components/shop/PurchaseInvoiceView";
 import { SetReorderAlertSlideOver } from "~/components/shop/SetReorderAlertSlideOver";
 import { VendorLookupSlideOver, type VendorBasic } from "~/components/shop/VendorLookupSlideOver";
 import { ProductsCtx, type StockPosition, type LedgerEntry, type Warehouse } from "../layout";
+import { registerScrollUnpinListener } from "~/lib/table-sticky";
 
 // ── Scoped styles — pill toggle matching ProductTabs ──────────────────────────
 
@@ -447,6 +448,57 @@ const STYLES = `
     font-size: 0.75rem;
     font-weight: 500;
   }
+  .inv-pos-mobile-col {
+    display: none;
+  }
+  .inv-action-col-th {
+    width: 7.5rem;
+  }
+  .inv-table-row:hover .inv-sticky-actions {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  @media (max-width: 640px) {
+    .inv-pos-mobile-col {
+      display: table-cell;
+    }
+    .inv-pos-desktop-col {
+      display: none;
+    }
+    .inv-view-label {
+      display: none;
+    }
+    .inv-action-btn.view {
+      padding: 0.375rem;
+    }
+    .inv-action-col-th {
+      width: auto;
+    }
+    .inv-sticky-actions {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: var(--surface-2);
+      box-shadow: inset 1px 0 0 var(--border);
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    thead .inv-sticky-actions {
+      background: var(--surface-3);
+      z-index: 3;
+    }
+    [data-scrolled="true"] .inv-sticky-actions,
+    [data-scrolled="true"] thead .inv-sticky-actions {
+      position: static !important;
+      right: auto !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding-left: 0.75rem !important;
+      padding-right: 0.75rem !important;
+    }
+    .inv-row-actions {
+      gap: 0.35rem;
+    }
+  }
 `;
 
 const CHIP_TONES = {
@@ -469,6 +521,15 @@ const statusChipStyle = (tone: keyof typeof CHIP_TONES) => {
     whiteSpace: "nowrap" as const,
   };
 };
+
+const renderStockStatusChip = (qtyOnHand: number, isLow?: boolean) =>
+  qtyOnHand <= 0 ? (
+    <span style={statusChipStyle("red")}>Out of stock</span>
+  ) : isLow ? (
+    <span style={statusChipStyle("amber")}>Low</span>
+  ) : (
+    <span style={statusChipStyle("green")}>OK</span>
+  );
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -586,6 +647,9 @@ export default component$(() => {
   const isRefreshing   = useSignal(false);
   const activeStatsSlide = useSignal(0);
   const statsGridRef = useSignal<HTMLDivElement>();
+  const purchasesWrapRef = useSignal<HTMLDivElement>();
+  const purchasesScrolled = useSignal(false);
+  const touchStartX = useSignal<number | null>(null);
   const scrollToStatsSlide = $((index: number) => {
     const el = statsGridRef.value;
     if (!el) return;
@@ -620,6 +684,22 @@ export default component$(() => {
       loadingLed.value = false;
     }
   });
+
+  // Unpin Purchases right action column immediately when user slides/scrolls horizontally on mobile
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const activeTab = track(() => tab.value);
+    if (activeTab !== "purchases") {
+      purchasesScrolled.value = false;
+      return;
+    }
+    const off = registerScrollUnpinListener("data-inv-pur-scroll", (scrolled) => {
+      if (purchasesScrolled.value !== scrolled) {
+        purchasesScrolled.value = scrolled;
+      }
+    });
+    cleanup(off);
+  }, { strategy: "document-ready" });
 
   // ── Loaders ────────────────────────────────────────────────────────────
 
@@ -1317,34 +1397,34 @@ export default component$(() => {
             )}
           </div>
         ) : (
-          <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
-              <thead>
-                <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
+          <div key="pos-table-wrap" style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
+            <table key="pos-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+              <thead key="pos-thead">
+                <tr key="pos-head-row" style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
                   <th style={thL}>Item</th>
+                  <th class="inv-pos-mobile-col" style={thR}>On Hand</th>
+                  <th class="inv-pos-mobile-col" style={{ ...thL, textAlign: "center" }}>Status</th>
                   <th style={thL}>SKU</th>
                   <th style={thL}>Warehouse</th>
-                  <th style={thR}>On Hand</th>
-                  <th style={{ ...thL, textAlign: "center" }}>Status</th>
+                  <th class="inv-pos-desktop-col" style={thR}>On Hand</th>
+                  <th class="inv-pos-desktop-col" style={{ ...thL, textAlign: "center" }}>Status</th>
                   <th style={{ ...thL, width: "2.75rem", padding: "0.625rem 0.5rem" }} />
                 </tr>
               </thead>
               <tbody>
                 {filteredPos.value.map(pos => (
-                  <tr key={`${pos.item_id}-${pos.warehouse_id}`} style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
+                  <tr key={`${pos.item_id}-${pos.warehouse_id}`} class="inv-table-row" style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
                     onClick$={$(() => openAdjust(pos.item_id, pos.item_name))}>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontWeight: "500" }}>{pos.item_name}</td>
+                    <td class="inv-pos-mobile-col" style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", whiteSpace: "nowrap", color: pos.qty_on_hand <= 0 ? "var(--error)" : "var(--text-primary)" }}>{fmt(pos.qty_on_hand)}</td>
+                    <td class="inv-pos-mobile-col" style={{ padding: "0.625rem 0.875rem", textAlign: "center", whiteSpace: "nowrap" }}>
+                      {renderStockStatusChip(pos.qty_on_hand, pos.is_low)}
+                    </td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontFamily: "monospace", fontSize: "0.8125rem" }}>{pos.sku ?? "—"}</td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>{pos.warehouse_name}</td>
-                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", color: pos.qty_on_hand <= 0 ? "var(--error)" : "var(--text-primary)" }}>{fmt(pos.qty_on_hand)}</td>
-                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "center" }}>
-                      {pos.qty_on_hand <= 0 ? (
-                        <span style={statusChipStyle("red")}>Out of stock</span>
-                      ) : pos.is_low ? (
-                        <span style={statusChipStyle("amber")}>Low</span>
-                      ) : (
-                        <span style={statusChipStyle("green")}>OK</span>
-                      )}
+                    <td class="inv-pos-desktop-col" style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", color: pos.qty_on_hand <= 0 ? "var(--error)" : "var(--text-primary)" }}>{fmt(pos.qty_on_hand)}</td>
+                    <td class="inv-pos-desktop-col" style={{ padding: "0.625rem 0.875rem", textAlign: "center" }}>
+                      {renderStockStatusChip(pos.qty_on_hand, pos.is_low)}
                     </td>
                     <td style={{ padding: "0.625rem 0.75rem", textAlign: "center", whiteSpace: "nowrap" }}>
                       <div style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
@@ -1432,10 +1512,10 @@ export default component$(() => {
           </div>
         ) : (
           <>
-            <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
-                <thead>
-                  <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
+            <div key="mov-table-wrap" style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
+              <table key="mov-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+                <thead key="mov-thead">
+                  <tr key="mov-head-row" style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
                     <th style={thL}>Date</th>
                     <th style={thL}>Item</th>
                     <th style={thL}>Warehouse</th>
@@ -1573,10 +1653,42 @@ export default component$(() => {
             )}
           </div>
         ) : (
-          <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
-              <thead>
-                <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
+          <div
+            key="pur-table-wrap"
+            ref={purchasesWrapRef}
+            data-inv-pur-scroll="true"
+            data-scrolled={purchasesScrolled.value ? "true" : "false"}
+            onTouchStart$={(e) => {
+              touchStartX.value = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchMove$={(e, el) => {
+              const x = e.touches[0]?.clientX;
+              const movedLeft = touchStartX.value !== null && x !== undefined && touchStartX.value - x > 2;
+              if (el.scrollLeft > 1 || movedLeft) {
+                el.setAttribute("data-scrolled", "true");
+                if (!purchasesScrolled.value) purchasesScrolled.value = true;
+              }
+            }}
+            onTouchEnd$={(_, el) => {
+              touchStartX.value = null;
+              setTimeout(() => {
+                const scrolled = el.scrollLeft > 1;
+                el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+                purchasesScrolled.value = scrolled;
+              }, 120);
+            }}
+            onWheel$={(e, el) => {
+              if (Math.abs(e.deltaX) > 1 || el.scrollLeft > 1) {
+                const scrolled = el.scrollLeft + e.deltaX > 1;
+                el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+                if (purchasesScrolled.value !== scrolled) purchasesScrolled.value = scrolled;
+              }
+            }}
+            style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}
+          >
+            <table key="pur-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+              <thead key="pur-thead">
+                <tr key="pur-head-row" style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
                   <th style={thL}>Receipt / Bill #</th>
                   <th style={thL}>Date</th>
                   <th style={thL}>Vendor / Supplier</th>
@@ -1584,8 +1696,9 @@ export default component$(() => {
                   <th style={thR}>Items / Qty</th>
                   <th style={thR}>Grand Total</th>
                   <th style={thR}>Paid</th>
+                  <th style={thR}>Dues</th>
                   <th style={{ ...thL, textAlign: "center" }}>Status</th>
-                  <th style={{ ...thL, width: "7.5rem", textAlign: "center" }}>Action</th>
+                  <th class={["inv-action-col-th", !purchasesScrolled.value ? "inv-sticky-actions" : ""].join(" ")} style={{ ...thL, textAlign: "center" }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -1649,6 +1762,15 @@ export default component$(() => {
                     <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", color: r.amount_paid > 0 ? "#16a34a" : "var(--text-secondary)", whiteSpace: "nowrap" }}>
                       ₹{r.amount_paid.toFixed(2)}
                     </td>
+                    {(() => {
+                      const due = r.amount_due ?? Math.max(0, r.grand_total - r.amount_paid);
+                      const hasDue = due > 0.005;
+                      return (
+                        <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: hasDue ? "600" : undefined, color: hasDue ? "var(--error, #ef4444)" : "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                          {hasDue ? `₹${due.toFixed(2)}` : "—"}
+                        </td>
+                      );
+                    })()}
                     <td style={{ padding: "0.625rem 0.875rem", textAlign: "center", whiteSpace: "nowrap" }}>
                       {r.status === "paid" ? (
                         <span style={statusChipStyle("green")}>Paid</span>
@@ -1658,19 +1780,20 @@ export default component$(() => {
                         <span style={statusChipStyle("red")}>Unpaid / Credit</span>
                       )}
                     </td>
-                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                    <td class={!purchasesScrolled.value ? "inv-sticky-actions" : undefined} style={{ padding: "0.625rem 0.75rem", textAlign: "right", whiteSpace: "nowrap" }}>
                       <div class="inv-row-actions">
                         <button
                           type="button"
                           class="inv-action-btn view"
                           title="View / Print Invoice"
+                          aria-label="View / Print Invoice"
                           onClick$={(e) => {
                             e.stopPropagation();
                             openViewReceipt(r);
                           }}
                         >
                           <LuEye style={{ width: "1rem", height: "1rem" }} />
-                          <span>View</span>
+                          <span class="inv-view-label">View</span>
                         </button>
                         <button
                           type="button"

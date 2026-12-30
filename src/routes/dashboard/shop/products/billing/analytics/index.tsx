@@ -9,7 +9,7 @@ import { BillingCtx } from "../layout";
 import { LuArrowLeft, LuTrendingUp, LuReceipt, LuPercent } from "@qwikest/icons/lucide";
 
 const STYLES = `
-  .ba-wrap { max-width: 980px; margin: 0 auto; }
+  .ba-wrap { width: 100%; }
   .ba-stat-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -160,7 +160,6 @@ export default component$(() => {
   const metricType = useSignal<"revenue"|"profit"|"invoices">("revenue");
 
   return (
-    <div style={{ padding: "1.5rem" }}>
       <div class="ba-wrap">
 
         {/* Header */}
@@ -466,6 +465,5 @@ export default component$(() => {
           </div>
         )}
       </div>
-    </div>
   );
 });

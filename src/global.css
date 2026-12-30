@@ -37,7 +37,7 @@
   /* Surfaces — warm tones */
   --surface-1: #F4F2ED;
   --surface-2: #FFFFFF;
-  --surface-3: #F5F5F5;
+  --surface-3: #f2f2f2;
   --surface-overlay: rgba(44, 52, 64, 0.08);
 
   /* Text */
@@ -2584,6 +2584,7 @@ select.text-input:focus {
 }
 
 @container welcome-card-wrap (max-width: 1050px) {
+
   .app-layout.agent-open .welcome-card,
   .app-main.agent-open .welcome-card {
     flex-direction: column;
@@ -3110,11 +3111,13 @@ select.text-input:focus {
 
 /* Hide Visual Builder text on tablet and mobile view */
 @media (max-width: 1024px) {
+
   .visual-builder-heading,
   .hide-on-tablet {
     display: none !important;
   }
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .visual-builder-heading,
 .page-editor-workspace[data-device-mode="tablet"] .visual-builder-heading {
   display: none !important;
@@ -3180,6 +3183,7 @@ select.text-input:focus {
   width: 100% !important;
   gap: 0.75rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .landing-hero-btn-primary,
 .page-editor-workspace[data-device-mode="mobile"] .landing-hero-btn-secondary,
 .page-editor-workspace[data-device-mode="mobile"] .sc-btn-primary,
@@ -3198,11 +3202,13 @@ select.text-input:focus {
   align-items: flex-start !important;
   gap: 1.25rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-left-heading-col,
 .page-editor-workspace[data-device-mode="mobile"] .sc-right-heading-col {
   max-width: 100% !important;
   width: 100% !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-left-stats-col,
 .page-editor-workspace[data-device-mode="mobile"] .sc-right-stats-col {
   justify-content: flex-start !important;
@@ -3210,10 +3216,12 @@ select.text-input:focus {
   gap: 1.5rem !important;
   width: 100% !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-left-card,
 .page-editor-workspace[data-device-mode="mobile"] .sc-right-card {
   flex-direction: column !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-left-accordion,
 .page-editor-workspace[data-device-mode="mobile"] .sc-right-accordion {
   width: 100% !important;
@@ -3223,22 +3231,26 @@ select.text-input:focus {
   border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
   box-sizing: border-box !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-left-terminal-pane,
 .page-editor-workspace[data-device-mode="mobile"] .sc-right-terminal-pane {
   width: 100% !important;
   padding: 1.5rem 1rem !important;
   box-sizing: border-box !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-left-badge,
 .page-editor-workspace[data-device-mode="mobile"] .sc-right-badge {
   margin-bottom: 0.75rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-hero-body {
   padding-top: 5rem !important;
   padding-bottom: 3rem !important;
   padding-left: 1rem !important;
   padding-right: 1rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-mobile-toggle {
   display: flex !important;
 }
@@ -3248,22 +3260,27 @@ select.text-input:focus {
   grid-template-columns: repeat(2, 1fr) !important;
   gap: 1rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .page-testimonials-grid {
   column-count: 1 !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .page-pricing-card {
   max-width: 100% !important;
   padding: 1.25rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .slider-overlay {
   padding: 1.5rem 1rem !important;
   text-align: center !important;
   justify-content: flex-end !important;
   align-items: center !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .slider-overlay h2 {
   font-size: 1.65rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .landing-hero-media-box {
   margin: 1rem auto !important;
 }
@@ -3312,6 +3329,7 @@ select.text-input:focus {
 .page-editor-workspace[data-device-mode="tablet"] .sc-right-card {
   flex-direction: column !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .sc-left-accordion,
 .page-editor-workspace[data-device-mode="tablet"] .sc-right-accordion {
   width: 100% !important;
@@ -3320,14 +3338,17 @@ select.text-input:focus {
   border-right: none !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .sc-left-terminal-pane,
 .page-editor-workspace[data-device-mode="tablet"] .sc-right-terminal-pane {
   width: 100% !important;
   padding: 2rem 1.5rem !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .page-people-grid {
   grid-template-columns: repeat(3, 1fr) !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .page-testimonials-grid {
   column-count: 2 !important;
 }
@@ -3340,6 +3361,7 @@ select.text-input:focus {
   padding-left: 2rem !important;
   padding-right: 2rem !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .sc-hero-body {
   padding-top: 5rem !important;
   padding-bottom: 3rem !important;
@@ -3350,11 +3372,13 @@ select.text-input:focus {
 .page-editor-workspace[data-device-mode="tablet"] .sc-uc-tabs-box {
   flex-direction: column !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .sc-uc-tablist {
   width: 100% !important;
   border-right: none !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
+
 .page-editor-workspace[data-device-mode="tablet"] .sc-uc-tabpane {
   padding: 2rem 1.5rem !important;
 }
@@ -3370,24 +3394,30 @@ select.text-input:focus {
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-tabs-box {
   flex-direction: column !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-tablist {
   width: 100% !important;
   border-right: none !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-tab-btn {
   padding: 1rem 1rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-tabpane {
   padding: 1.5rem 1rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-pane-headline {
   font-size: 1.4rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-pane-body {
   font-size: 0.95rem !important;
   margin-bottom: 1.5rem !important;
 }
+
 .page-editor-workspace[data-device-mode="mobile"] .sc-uc-terminal {
   padding: 1rem !important;
   font-size: 0.775rem !important;

@@ -405,14 +405,16 @@ pub async fn shop_create_customer(
 }
 
 /// SQL SELECT column list for mapping `shop_customers` (aliased as `sc`) + `inv_due` LEFT JOIN
-/// to [`Customer`], combining manual opening `credit_used` with live unpaid invoice dues.
+/// to [`Customer`], combining manual opening `credit_used` with live unpaid invoice dues and
+/// computing live `total_orders` / `total_spent` from confirmed invoices.
 const CUSTOMER_SELECT_COLS: &str = "\
     sc.id, sc.contact_id, sc.name, sc.phone, sc.email, sc.gstin, sc.pan, sc.dl_no, \
     sc.billing_addr, sc.city, sc.state, \
     COALESCE(sc.credit_limit, 0.0), \
     COALESCE(sc.credit_used, 0.0) + COALESCE(inv_due.due_total, 0.0), \
     COALESCE(sc.wallet_balance, 0.0), COALESCE(sc.loyalty_pts, 0.0), sc.loyalty_pts_expiring_at, \
-    COALESCE(sc.total_orders, 0), COALESCE(sc.total_spent, 0.0), \
+    MAX(COALESCE(sc.total_orders, 0), COALESCE(inv_due.order_count, 0)), \
+    MAX(COALESCE(sc.total_spent, 0.0), COALESCE(inv_due.spent_total, 0.0)), \
     COALESCE(sc.is_active, 1), COALESCE(sc.created_at, 0), \
     sc.notes, COALESCE(sc.tags, '[]'), \
     COALESCE(sc.collect_taxes, 1), \
@@ -421,15 +423,17 @@ const CUSTOMER_SELECT_COLS: &str = "\
     COALESCE(sc.addresses, '[]'), COALESCE(sc.gst_supply_type, 'regular'), \
     sc.media_id, sc.image_url, sc.pincode, sc.price_list_id";
 
-/// Single-pass LEFT JOIN computing outstanding invoice dues per customer for a profile.
+/// Single-pass LEFT JOIN computing invoice order count, billed total, and outstanding dues per customer.
 const CUSTOMER_DUES_JOIN_SQL: &str = "\
     LEFT JOIN ( \
-        SELECT d.customer_id, COALESCE(SUM(d.amount_due), 0.0) AS due_total \
+        SELECT d.customer_id, \
+               COUNT(*) AS order_count, \
+               COALESCE(SUM(d.grand_total), 0.0) AS spent_total, \
+               COALESCE(SUM(CASE WHEN d.amount_due > 0.005 THEN d.amount_due ELSE 0.0 END), 0.0) AS due_total \
         FROM shop_documents d \
         WHERE d.profile_id = ? \
           AND d.doc_type = 'invoice' \
           AND d.status NOT IN ('draft', 'cancelled', 'void', 'refunded') \
-          AND d.amount_due > 0.005 \
         GROUP BY d.customer_id \
     ) inv_due ON inv_due.customer_id = sc.id";
 
@@ -915,6 +919,26 @@ pub async fn shop_get_customer_billing_context(
     let available_credit = (credit_limit - credit_used).max(0.0);
     let is_over_limit = credit_limit > 0.0 && credit_used > credit_limit;
 
+    // 3. Aggregate live order count and total billed from confirmed invoices
+    let mut totals_rows = conn
+        .query(
+            "SELECT COUNT(*), COALESCE(SUM(grand_total), 0.0) \
+             FROM shop_documents \
+             WHERE customer_id = ? AND profile_id = ? AND doc_type = 'invoice' \
+               AND status NOT IN ('draft', 'cancelled', 'void', 'refunded')",
+            crate::turso_params![resolved_customer_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let (live_orders, live_spent) = if let Ok(Some(row)) = totals_rows.next().await {
+        (row.get::<i64>(0).unwrap_or(0), row.get::<f64>(1).unwrap_or(0.0))
+    } else {
+        (0, 0.0)
+    };
+    let total_orders = total_orders.max(live_orders);
+    let total_spent = total_spent.max(live_spent);
+
     Ok(CustomerBillingContext {
         customer_id: Some(resolved_customer_id),
         customer_name,
@@ -1167,62 +1191,20 @@ pub async fn shop_adjust_customer_credit(
     }
 
     // 5. Fetch updated customer
+    let sql = format!(
+        "SELECT {} FROM shop_customers sc {} WHERE sc.id = ? AND sc.profile_id = ? LIMIT 1",
+        CUSTOMER_SELECT_COLS, CUSTOMER_DUES_JOIN_SQL
+    );
     let mut c_rows = conn
         .query(
-            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
-                COALESCE(credit_limit, 0.0), COALESCE(credit_used, 0.0), \
-                COALESCE(wallet_balance, 0.0), COALESCE(loyalty_pts, 0.0), loyalty_pts_expiring_at, \
-                COALESCE(total_orders, 0), COALESCE(total_spent, 0.0), \
-                COALESCE(is_active, 1), COALESCE(created_at, 0), \
-                notes, COALESCE(tags, '[]'), \
-                COALESCE(collect_taxes, 1), \
-                COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), COALESCE(accepts_whatsapp_marketing, 0), \
-                date_of_birth, anniversary, \
-                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular'), \
-                media_id, image_url, pincode, price_list_id \
-         FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
-            crate::turso_params![data.customer_id.clone(), profile_id.clone()],
+            &sql,
+            crate::turso_params![profile_id.clone(), data.customer_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = c_rows.next().await {
-        Ok(Customer {
-            id: row.get::<Option<String>>(0).ok().flatten().unwrap_or_default(),
-            contact_id: row.get::<Option<String>>(1).ok().flatten(),
-            name: row.get::<Option<String>>(2).ok().flatten().unwrap_or_default(),
-            phone: row.get::<Option<String>>(3).ok().flatten().filter(|s| !s.is_empty()),
-            email: row.get::<Option<String>>(4).ok().flatten().filter(|s| !s.is_empty()),
-            gstin: row.get::<Option<String>>(5).ok().flatten().filter(|s| !s.is_empty()),
-            pan: row.get::<Option<String>>(6).ok().flatten().filter(|s| !s.is_empty()),
-            dl_no: row.get::<Option<String>>(7).ok().flatten().filter(|s| !s.is_empty()),
-            billing_addr: row.get::<Option<String>>(8).ok().flatten().filter(|s| !s.is_empty() && s != "{}"),
-            city: row.get::<Option<String>>(9).ok().flatten().filter(|s| !s.is_empty()),
-            state: row.get::<Option<String>>(10).ok().flatten().filter(|s| !s.is_empty()),
-            pincode: row.get::<Option<String>>(32).ok().flatten().filter(|s| !s.is_empty()),
-            price_list_id: row.get::<Option<String>>(33).ok().flatten().filter(|s| !s.is_empty()),
-            credit_limit: row.get::<Option<f64>>(11).ok().flatten().unwrap_or(0.0),
-            credit_used: row.get::<Option<f64>>(12).ok().flatten().unwrap_or(0.0),
-            wallet_balance: row.get::<Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-            loyalty_pts: row.get::<Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-            loyalty_pts_expiring_at: row.get::<Option<i64>>(15).ok().flatten(),
-            total_orders: row.get::<Option<i64>>(16).ok().flatten().unwrap_or(0),
-            total_spent: row.get::<Option<f64>>(17).ok().flatten().unwrap_or(0.0),
-            is_active: row.get::<Option<i64>>(18).ok().flatten().unwrap_or(1),
-            created_at: row.get::<Option<i64>>(19).ok().flatten().unwrap_or(0),
-            notes: row.get::<Option<String>>(20).ok().flatten().filter(|s| !s.is_empty()),
-            tags: row.get::<Option<String>>(21).ok().flatten(),
-            collect_taxes: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(1),
-            accepts_email_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
-            accepts_sms_marketing: row.get::<Option<i64>>(24).ok().flatten().unwrap_or(0),
-            accepts_whatsapp_marketing: row.get::<Option<i64>>(25).ok().flatten().unwrap_or(0),
-            date_of_birth: row.get::<Option<String>>(26).ok().flatten(),
-            anniversary: row.get::<Option<String>>(27).ok().flatten(),
-            addresses: row.get::<Option<String>>(28).ok().flatten(),
-            gst_supply_type: row.get::<Option<String>>(29).ok().flatten().or_else(|| Some("regular".to_string())),
-            media_id: row.get::<Option<String>>(30).ok().flatten().filter(|s| !s.is_empty()),
-            image_url: row.get::<Option<String>>(31).ok().flatten().filter(|s| !s.is_empty()),
-        })
+        Ok(row_to_customer(&row))
     } else {
         Err("Customer not found".into())
     }
@@ -1894,8 +1876,12 @@ mod tests {
 
         let c1 = customers.iter().find(|c| c.id == "cust_1").unwrap();
         assert!((c1.credit_used - 1900.5).abs() < 0.001, "expected 1900.5, got {}", c1.credit_used);
+        assert_eq!(c1.total_orders, 3, "expected 3 orders, got {}", c1.total_orders);
+        assert!((c1.total_spent - 2700.0).abs() < 0.001, "expected 2700.0, got {}", c1.total_spent);
 
         let c2 = customers.iter().find(|c| c.id == "cust_2").unwrap();
         assert!((c2.credit_used - 2500.0).abs() < 0.001, "expected 2500.0, got {}", c2.credit_used);
+        assert_eq!(c2.total_orders, 1, "expected 1 order, got {}", c2.total_orders);
+        assert!((c2.total_spent - 3500.0).abs() < 0.001, "expected 3500.0, got {}", c2.total_spent);
     }
 }

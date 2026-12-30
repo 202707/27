@@ -265,6 +265,18 @@ const CARD_STYLES = `
   .apps-card-hover-wrap.is-hidden-app:hover > :first-child {
     opacity: 0.85;
   }
+
+  .apps-card-icon-box {
+    width: 3rem;
+    height: 3rem;
+    border-radius: ${borderRadius.xl};
+    background: linear-gradient(180deg, rgba(10,10,10,0.92) 0%, rgba(40,40,40,0.92) 100%);
+    color: rgba(255, 255, 255, 0.8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
 `;
 
 export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
@@ -368,19 +380,11 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
           border-radius: ${isList ? borderRadius["2xl"] : `0 0 ${borderRadius["2xl"]} ${borderRadius["2xl"]}`};
         `}
       >
-        <div
-          style={`
-            width: 3rem;
-            height: 3rem;
-            border-radius: ${borderRadius.xl};
-            background: linear-gradient(180deg, rgba(10,10,10,0.92) 0%, rgba(40,40,40,0.92) 100%);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-          `}
-        >
-          <IconForId id={props.iconId} />
+        <div class="apps-card-icon-box">
+          <IconForId
+            id={props.iconId}
+            style="width: 1.5rem; height: 1.5rem; stroke-width: 2px; color: currentColor;"
+          />
         </div>
 
         <div style={`flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0;`}>

@@ -121,6 +121,18 @@ export function buildWhatsAppSendUrl(text: string, phone?: string | null): strin
   return cleanPhone ? `${baseUrl}?phone=${cleanPhone}&text=${encodedText}` : `${baseUrl}?text=${encodedText}`;
 }
 
+/**
+ * Builds a cross-platform `sms:` URI with recipient pre-selected when phone exists
+ * or empty recipient so the user can pick/search a contact in the SMS app.
+ */
+export function buildSmsSendUrl(text: string, phone?: string | null): string {
+  const cleanPhone = normalizeWhatsAppPhone(phone);
+  const recipient = cleanPhone ? `+${cleanPhone}` : "";
+  const separator = isIOSDevice() ? "&" : "?";
+  const encodedBody = encodeURIComponent(text);
+  return recipient ? `sms:${recipient}${separator}body=${encodedBody}` : `sms:${separator}body=${encodedBody}`;
+}
+
 function base64ToBlob(base64: string, mimeType: string): Blob {
   const binary = atob(base64);
   const len = binary.length;

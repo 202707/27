@@ -148,7 +148,7 @@ const CLI_QUICK_STARTERS = [
 ];
 
 export const AgentCliChatModal = component$<AgentCliChatModalProps>(
-  ({ isOpen, onClose$, initialProvider = "cli_antigravity", initialModel = "cli:antigravity:gemini-3.8-flash" }) => {
+  ({ isOpen, onClose$, initialProvider = "cli_antigravity", initialModel = "cli:antigravity:gemini-4-hydrogen" }) => {
     const appCtx = useAppContext();
     const loc = useLocation();
     const sessions = useSignal<ChatSession[]>([]);
@@ -265,7 +265,7 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
     const handleNewChat = $(async () => {
       try {
         const prov = selectedProvider.value || "cli_antigravity";
-        let mdl = selectedModel.value || (prov === "cli_claude" ? "cli:claude:claude-haiku-5-5" : prov === "cli_codex" ? "cli:codex:gpt-5.6-luna" : "cli:antigravity:gemini-3.8-flash");
+        let mdl = selectedModel.value || (prov === "cli_claude" ? "cli:claude:claude-haiku-5-5" : prov === "cli_codex" ? "cli:codex:gpt-5.6-luna" : "cli:antigravity:gemini-4-hydrogen");
 
         const cliCache = getCachedCliStatus();
         if (cliCache && cliCache[prov]) {

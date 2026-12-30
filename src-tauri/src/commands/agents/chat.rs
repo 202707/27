@@ -2884,9 +2884,12 @@ pub async fn get_openrouter_pricing() -> Result<HashMap<String, ModelPriceInfo>,
                     || id_lower.contains("o3")
                     || id_lower.contains("o4")
                     || id_lower.contains("gpt-5")
+                    || id_lower.contains("gpt-6")
                     || id_lower.contains("claude-3-7")
                     || id_lower.contains("claude-4")
                     || id_lower.contains("claude-5")
+                    || id_lower.contains("gemini-4")
+                    || id_lower.contains("gemini-helium")
                     || id_lower.contains("gemini-3")
                     || id_lower.contains("gemini-2.5-pro");
 

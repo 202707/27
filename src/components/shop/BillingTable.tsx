@@ -4,7 +4,7 @@
 //       Used in both standard Billing (/dashboard/shop/billing) and
 //       Restaurant Orders & Billing (/dashboard/shop/restaurant/orders).
 
-import { component$, useStylesScoped$, $, type PropFunction } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, useVisibleTask$, $, type PropFunction } from "@builder.io/qwik";
 import {
   LuFileText,
   LuPencil,
@@ -14,6 +14,7 @@ import {
 } from "@qwikest/icons/lucide";
 import type { InvoiceBasic } from "./InvoiceDetailSlideOver";
 import { fmtMoney } from "~/lib/fin-format";
+import { registerScrollUnpinListener } from "~/lib/table-sticky";
 
 export interface BillingTableProps {
   invoices: InvoiceBasic[];
@@ -50,6 +51,28 @@ const PAY_ICON: Record<string, string> = {
 };
 
 const fmt = (n: number, currency?: string) => fmtMoney(n, currency);
+
+const renderBillingStatusBadge = (status: string) => {
+  const sc = statusColors[status] ?? statusColors.draft;
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        padding: "0.15rem 0.6rem",
+        borderRadius: "9999px",
+        fontSize: "0.75rem",
+        fontWeight: 600,
+        textTransform: "capitalize",
+        whiteSpace: "nowrap",
+        background: sc.bg,
+        color: sc.text,
+        border: `1px solid ${sc.border || "var(--border)"}`,
+      }}
+    >
+      {status}
+    </span>
+  );
+};
 
 const TABLE_STYLES = `
   .billing-table-row {
@@ -92,6 +115,60 @@ const TABLE_STYLES = `
     font-size: 0.75rem;
     font-weight: 500;
   }
+  .billing-table-row:hover .billing-sticky-actions {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .billing-mobile-status-col {
+    display: none;
+  }
+  .billing-desktop-status-col {
+    display: table-cell;
+  }
+  @media (max-width: 640px) {
+    .billing-mobile-status-col {
+      display: table-cell;
+    }
+    .billing-desktop-status-col {
+      display: none;
+    }
+    .billing-view-label {
+      display: none;
+    }
+    .billing-action-btn.view {
+      padding: 0.375rem;
+    }
+    .billing-row-actions {
+      gap: 0.35rem;
+    }
+    .billing-sticky-actions {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: var(--surface-2);
+      box-shadow: inset 1px 0 0 var(--border);
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    .billing-sticky-actions .billing-action-btn.delete {
+      display: none;
+    }
+    thead .billing-sticky-actions {
+      background: var(--surface-3);
+      z-index: 3;
+    }
+    [data-scrolled="true"] .billing-sticky-actions,
+    [data-scrolled="true"] thead .billing-sticky-actions {
+      position: static !important;
+      right: auto !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding-left: 0.5rem !important;
+      padding-right: 0.75rem !important;
+    }
+    [data-scrolled="true"] .billing-sticky-actions .billing-action-btn.delete {
+      display: inline-flex;
+    }
+  }
 `;
 
 export const BillingTable = component$<BillingTableProps>(({
@@ -109,6 +186,19 @@ export const BillingTable = component$<BillingTableProps>(({
   onPrintInvoice$,
 }) => {
   useStylesScoped$(TABLE_STYLES);
+  const isScrolled = useSignal(false);
+  const touchStartX = useSignal<number | null>(null);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const off = registerScrollUnpinListener("data-billing-scroll", (scrolled) => {
+      if (isScrolled.value !== scrolled) {
+        isScrolled.value = scrolled;
+      }
+    });
+    cleanup(off);
+  }, { strategy: "document-ready" });
+
   if (loading) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -171,6 +261,35 @@ export const BillingTable = component$<BillingTableProps>(({
   return (
     <>
       <div
+        key="billing-table-wrap"
+        data-billing-scroll="true"
+        data-scrolled={isScrolled.value ? "true" : "false"}
+        onTouchStart$={(e) => {
+          touchStartX.value = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchMove$={(e, el) => {
+          const x = e.touches[0]?.clientX;
+          const movedLeft = touchStartX.value !== null && x !== undefined && touchStartX.value - x > 2;
+          if (el.scrollLeft > 1 || movedLeft) {
+            el.setAttribute("data-scrolled", "true");
+            if (!isScrolled.value) isScrolled.value = true;
+          }
+        }}
+        onTouchEnd$={(_, el) => {
+          touchStartX.value = null;
+          setTimeout(() => {
+            const scrolled = el.scrollLeft > 1;
+            el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+            isScrolled.value = scrolled;
+          }, 120);
+        }}
+        onWheel$={(e, el) => {
+          if (Math.abs(e.deltaX) > 1 || el.scrollLeft > 1) {
+            const scrolled = el.scrollLeft + e.deltaX > 1;
+            el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+            if (isScrolled.value !== scrolled) isScrolled.value = scrolled;
+          }
+        }}
         style={{
           background: "var(--surface-2)",
           border: "1px solid var(--border)",
@@ -179,14 +298,17 @@ export const BillingTable = component$<BillingTableProps>(({
           WebkitOverflowScrolling: "touch",
         }}
       >
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead>
-            <tr style={{ background: "var(--surface-3)" }}>
+        <table key="billing-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead key="billing-thead">
+            <tr key="billing-head-row" style={{ background: "var(--surface-3)" }}>
               <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 #
               </th>
               <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 Date
+              </th>
+              <th class="billing-mobile-status-col" style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
+                Status
               </th>
               <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 Customer
@@ -194,7 +316,7 @@ export const BillingTable = component$<BillingTableProps>(({
               <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 Pay
               </th>
-              <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
+              <th class="billing-desktop-status-col" style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 Status
               </th>
               <th style={{ textAlign: "right", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
@@ -219,7 +341,7 @@ export const BillingTable = component$<BillingTableProps>(({
               <th style={{ textAlign: "right", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 Due
               </th>
-              <th style={{ textAlign: "right", fontSize: "0.75rem", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }} />
+              <th class={!isScrolled.value ? "billing-sticky-actions" : undefined} style={{ textAlign: "right", fontSize: "0.75rem", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }} />
             </tr>
           </thead>
           <tbody>
@@ -236,7 +358,6 @@ export const BillingTable = component$<BillingTableProps>(({
                 minute: "2-digit",
                 hour12: true,
               });
-              const sc = statusColors[inv.status] ?? statusColors.draft;
               const netExclTax = inv.subtotal > 0 ? inv.subtotal : inv.grand_total - inv.tax_amount;
               const base = inv.subtotal > 0 ? inv.subtotal : inv.grand_total;
               const pct = base > 0 ? (inv.profit / base) * 100 : 0;
@@ -278,28 +399,17 @@ export const BillingTable = component$<BillingTableProps>(({
                     <span style={{ fontWeight: 500, color: "var(--text-primary)" }}>{dateStr}</span>
                     <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginLeft: "0.4rem", opacity: 0.85 }}>{timeStr}</span>
                   </td>
+                  <td class="billing-mobile-status-col" style={{ padding: "0.6875rem 0.875rem", whiteSpace: "nowrap" }}>
+                    {renderBillingStatusBadge(inv.status)}
+                  </td>
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-primary)", maxWidth: "12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {inv.customer_name ?? <span style={{ color: "var(--text-secondary)" }}>Walk-in</span>}
                   </td>
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                     {inv.payment_mode ? `${PAY_ICON[inv.payment_mode] ?? ""} ${inv.payment_mode}` : "—"}
                   </td>
-                  <td style={{ padding: "0.6875rem 0.875rem" }}>
-                    <span
-                      style={{
-                        display: "inline-block",
-                        padding: "0.15rem 0.6rem",
-                        borderRadius: "9999px",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        textTransform: "capitalize",
-                        background: sc.bg,
-                        color: sc.text,
-                        border: `1px solid ${sc.border || "var(--border)"}`,
-                      }}
-                    >
-                      {inv.status}
-                    </span>
+                  <td class="billing-desktop-status-col" style={{ padding: "0.6875rem 0.875rem", whiteSpace: "nowrap" }}>
+                    {renderBillingStatusBadge(inv.status)}
                   </td>
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-secondary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                     {fmt(netExclTax)}
@@ -326,20 +436,21 @@ export const BillingTable = component$<BillingTableProps>(({
                     {inv.amount_due > 0 ? fmt(inv.amount_due) : "—"}
                   </td>
 
-                  <td style={{ padding: "0.6875rem 0.5rem", paddingRight: "1rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                  <td class={!isScrolled.value ? "billing-sticky-actions" : undefined} style={{ padding: "0.6875rem 0.5rem", paddingRight: "1rem", textAlign: "right", whiteSpace: "nowrap" }}>
                     <div class="billing-row-actions">
                       {onPrintInvoice$ && (
                         <button
                           type="button"
                           class="billing-action-btn view"
                           title="View / Print invoice"
+                          aria-label="View / Print invoice"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onPrintInvoice$(inv);
                           })}
                         >
                           <LuPrinter style={{ width: "1rem", height: "1rem" }} />
-                          <span>View</span>
+                          <span class="billing-view-label">View</span>
                         </button>
                       )}
                       {onSelectInvoice$ && (
@@ -347,6 +458,7 @@ export const BillingTable = component$<BillingTableProps>(({
                           type="button"
                           class="billing-action-btn"
                           title="View & Edit invoice details"
+                          aria-label="View & Edit invoice details"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onSelectInvoice$(inv);

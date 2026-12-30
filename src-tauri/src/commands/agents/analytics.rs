@@ -67,7 +67,15 @@ pub fn estimate_cost_breakdown(
     reasoning_tokens: i64,
 ) -> (f64, f64, f64, f64) {
     let m = model.to_lowercase();
-    let (p_rate, c_rate) = if m.contains("terra") || m.contains("gpt-5.6-terra") {
+    let (p_rate, c_rate) = if m.contains("gpt-6.3-astra") || m.contains("gpt-6.2-astra") {
+        (8.00 / 1_000_000.0, 40.00 / 1_000_000.0)
+    } else if m.contains("gpt-6.2-sol") {
+        (2.00 / 1_000_000.0, 10.00 / 1_000_000.0)
+    } else if m.contains("gpt-6.1-terra") {
+        (1.00 / 1_000_000.0, 5.00 / 1_000_000.0)
+    } else if m.contains("gpt-6-luna") {
+        (0.10 / 1_000_000.0, 0.50 / 1_000_000.0)
+    } else if m.contains("terra") || m.contains("gpt-5.6-terra") {
         (2.00 / 1_000_000.0, 8.00 / 1_000_000.0)
     } else if m.contains("luna") || m.contains("gpt-5.6-luna") {
         (0.40 / 1_000_000.0, 1.60 / 1_000_000.0)
@@ -77,14 +85,30 @@ pub fn estimate_cost_breakdown(
         (0.15 / 1_000_000.0, 0.60 / 1_000_000.0)
     } else if m.contains("gpt-oss-20b") || m.contains("oss-20b") {
         (0.05 / 1_000_000.0, 0.20 / 1_000_000.0)
-    } else if m.contains("fable") || m.contains("5-1-fable") {
+    } else if m.contains("fable-5-2") || m.contains("fable-5.2") || m.contains("5-2-fable") {
+        (8.00 / 1_000_000.0, 40.00 / 1_000_000.0)
+    } else if m.contains("fable") || m.contains("5-1-fable") || m.contains("fable-5.1") {
         (10.00 / 1_000_000.0, 50.00 / 1_000_000.0)
+    } else if m.contains("opus-5-6") || m.contains("opus-5.6") {
+        (4.00 / 1_000_000.0, 20.00 / 1_000_000.0)
     } else if m.contains("opus") || m.contains("claude-opus") || m.contains("claude-3-opus") || m.contains("claude-4-8-opus") || m.contains("claude-5-opus") {
         (15.00 / 1_000_000.0, 75.00 / 1_000_000.0)
     } else if m.contains("haiku") || m.contains("claude-haiku") || m.contains("claude-3-5-haiku") || m.contains("claude-4-5-haiku") {
         (1.00 / 1_000_000.0, 5.00 / 1_000_000.0)
+    } else if m.contains("sonnet-5-6") || m.contains("sonnet-5.6") {
+        (2.00 / 1_000_000.0, 10.00 / 1_000_000.0)
+    } else if m.contains("sonnet-5-5") || m.contains("sonnet-5.5") {
+        (3.00 / 1_000_000.0, 15.00 / 1_000_000.0)
     } else if m.contains("sonnet") || m.contains("claude-sonnet") || m.contains("claude-5-sonnet") || m.contains("claude-3-7-sonnet") || m.contains("claude-3-5-sonnet") {
         (2.00 / 1_000_000.0, 10.00 / 1_000_000.0)
+    } else if m.contains("gemini-4-carbon") {
+        (4.00 / 1_000_000.0, 20.00 / 1_000_000.0)
+    } else if m.contains("gemini-4-neon") {
+        (3.00 / 1_000_000.0, 15.00 / 1_000_000.0)
+    } else if m.contains("gemini-helium") || m.contains("gemini-4-helium") {
+        (1.50 / 1_000_000.0, 7.50 / 1_000_000.0)
+    } else if m.contains("gemini-4-hydrogen") {
+        (1.50 / 1_000_000.0, 7.50 / 1_000_000.0)
     } else if m.contains("3.8-flash") || m.contains("3.8_flash") {
         (0.75 / 1_000_000.0, 3.75 / 1_000_000.0)
     } else if m.contains("3.7-flash") || m.contains("3.7_flash") {

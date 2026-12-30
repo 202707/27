@@ -82,12 +82,21 @@ pub fn read_active_agy_model() -> CliModelStatus {
                     if m_lower.contains("4 hydrogen") || m_lower.contains("gemini-4-hydrogen") {
                         model_id = "cli:antigravity:gemini-4-hydrogen".to_string();
                         active_model = "Gemini 4 Hydrogen".to_string();
+                    } else if m_lower.contains("helium") || m_lower.contains("gemini-helium") || m_lower.contains("gemini-4-helium") {
+                        model_id = "cli:antigravity:gemini-helium".to_string();
+                        active_model = "Gemini Helium".to_string();
                     } else if m_lower.contains("4 carbon") || m_lower.contains("gemini-4-carbon") {
                         model_id = "cli:antigravity:gemini-4-carbon".to_string();
                         active_model = "Gemini 4 Carbon".to_string();
                     } else if m_lower.contains("4 neon") || m_lower.contains("gemini-4-neon") {
                         model_id = "cli:antigravity:gemini-4-neon".to_string();
                         active_model = "Gemini 4 Neon".to_string();
+                    } else if m_lower.contains("sonnet 5.6") || m_lower.contains("claude-sonnet-5-6") {
+                        model_id = "cli:antigravity:claude-sonnet-5-6".to_string();
+                        active_model = "Claude Sonnet 5.6".to_string();
+                    } else if m_lower.contains("opus 5.6") || m_lower.contains("claude-opus-5-6") {
+                        model_id = "cli:antigravity:claude-opus-5-6".to_string();
+                        active_model = "Claude Opus 5.6".to_string();
                     } else if m_lower.contains("sonnet 5.5") || m_lower.contains("claude-sonnet-5-5") {
                         model_id = "cli:antigravity:claude-sonnet-5-5".to_string();
                         active_model = "Claude Sonnet 5.5".to_string();
@@ -143,6 +152,15 @@ pub fn read_active_claude_model() -> CliModelStatus {
                     if m_lower.contains("haiku-5-5") || m_lower.contains("haiku-5.5") {
                         model_id = "cli:claude:claude-haiku-5-5".to_string();
                         active_model = "Claude Haiku 5.5".to_string();
+                    } else if m_lower.contains("sonnet-5-6") || m_lower.contains("sonnet-5.6") {
+                        model_id = "cli:claude:claude-sonnet-5-6".to_string();
+                        active_model = "Claude Sonnet 5.6".to_string();
+                    } else if m_lower.contains("opus-5-6") || m_lower.contains("opus-5.6") {
+                        model_id = "cli:claude:claude-opus-5-6".to_string();
+                        active_model = "Claude Opus 5.6".to_string();
+                    } else if m_lower.contains("fable-5-2") || m_lower.contains("fable-5.2") || m_lower.contains("5-2-fable") {
+                        model_id = "cli:claude:claude-fable-5-2".to_string();
+                        active_model = "Claude Fable 5.2".to_string();
                     } else if m_lower.contains("sonnet-5-5") || m_lower.contains("sonnet-5.5") {
                         model_id = "cli:claude:claude-sonnet-5-5".to_string();
                         active_model = "Claude Sonnet 5.5".to_string();
@@ -206,7 +224,22 @@ pub fn read_active_codex_model() -> CliModelStatus {
                 if trimmed.starts_with("model ") || trimmed.starts_with("model=") {
                     if let Some(val) = trimmed.split('=').nth(1) {
                         let m = val.trim().trim_matches('"').trim_matches('\'');
-                        if m.contains("terra") {
+                        if m.contains("6.3-astra") {
+                            model_id = "cli:codex:gpt-6.3-astra".to_string();
+                            active_model = "GPT-6.3 Astra".to_string();
+                        } else if m.contains("6.2-astra") || m.contains("astra") {
+                            model_id = "cli:codex:gpt-6.2-astra".to_string();
+                            active_model = "GPT-6.2 Astra".to_string();
+                        } else if m.contains("6.2-sol") || m.contains("sol") {
+                            model_id = "cli:codex:gpt-6.2-sol".to_string();
+                            active_model = "GPT-6.2 Sol".to_string();
+                        } else if m.contains("6.1-terra") {
+                            model_id = "cli:codex:gpt-6.1-terra".to_string();
+                            active_model = "GPT-6.1 Terra".to_string();
+                        } else if m.contains("6-luna") || m.contains("6.0-luna") {
+                            model_id = "cli:codex:gpt-6-luna".to_string();
+                            active_model = "GPT-6 Luna".to_string();
+                        } else if m.contains("terra") {
                             model_id = "cli:codex:gpt-5.6-terra".to_string();
                             active_model = "GPT-5.6 Terra".to_string();
                         } else if m.contains("luna") {
@@ -281,6 +314,12 @@ pub async fn set_cli_active_model(
                     Some("extra") | Some("xhigh") | Some("max") => "Gemini 4 Hydrogen (XHigh)".to_string(),
                     _ => "Gemini 4 Hydrogen (Low)".to_string(),
                 },
+                "gemini-helium" | "gemini-4-helium" => match eff_key.as_deref() {
+                    Some("medium") => "Gemini Helium (Medium)".to_string(),
+                    Some("high") => "Gemini Helium (High)".to_string(),
+                    Some("extra") | Some("xhigh") | Some("max") => "Gemini Helium (XHigh)".to_string(),
+                    _ => "Gemini Helium (Low)".to_string(),
+                },
                 "gemini-4-carbon" | "gemini-3.1-pro" => match eff_key.as_deref() {
                     Some("medium") => "Gemini 4 Carbon (Medium)".to_string(),
                     Some("high") | Some("extra") | Some("xhigh") | Some("max") => "Gemini 4 Carbon (High)".to_string(),
@@ -291,6 +330,18 @@ pub async fn set_cli_active_model(
                     Some("high") => "Gemini 4 Neon (High)".to_string(),
                     Some("extra") | Some("xhigh") | Some("max") => "Gemini 4 Neon (XHigh)".to_string(),
                     _ => "Gemini 4 Neon (Low)".to_string(),
+                },
+                "claude-sonnet-5-6" => match eff_key.as_deref() {
+                    Some("medium") => "Claude Sonnet 5.6 (Medium)".to_string(),
+                    Some("high") | Some("extra") | Some("xhigh") => "Claude Sonnet 5.6 (High)".to_string(),
+                    Some("max") => "Claude Sonnet 5.6 (Max)".to_string(),
+                    _ => "Claude Sonnet 5.6 (Low)".to_string(),
+                },
+                "claude-opus-5-6" => match eff_key.as_deref() {
+                    Some("medium") => "Claude Opus 5.6 (Medium)".to_string(),
+                    Some("high") | Some("extra") | Some("xhigh") => "Claude Opus 5.6 (High)".to_string(),
+                    Some("max") => "Claude Opus 5.6 (Max)".to_string(),
+                    _ => "Claude Opus 5.6 (Low)".to_string(),
                 },
                 "claude-sonnet-5-5" | "claude-sonnet-4-6" | "claude-4-6-sonnet" => match eff_key.as_deref() {
                     Some("medium") => "Claude Sonnet 5.5 (Medium)".to_string(),
@@ -336,13 +387,17 @@ pub async fn set_cli_active_model(
 
             let raw_model = extract_cli_model_name(Some(&model_id)).unwrap_or(&model_id);
             let claude_model_val = match raw_model {
+                // 5.6 generation
+                "claude-sonnet-5-6" | "sonnet-5.6" => "us.anthropic.claude-sonnet-5-6",
+                "claude-opus-5-6" | "opus-5.6" => "us.anthropic.claude-opus-5-6",
                 // 5.5 generation
                 "claude-haiku-5-5" | "haiku-5.5" | "haiku" => "us.anthropic.claude-haiku-5-5",
                 "claude-sonnet-5-5" | "sonnet-5.5" => "us.anthropic.claude-sonnet-5-5",
                 "claude-opus-5-5" | "opus-5.5" => "us.anthropic.claude-opus-5-5",
                 // 5.x generation
                 "claude-5-sonnet" | "sonnet" => "us.anthropic.claude-sonnet-5",
-                "claude-5-1-fable" | "fable" => "us.anthropic.claude-5-1-fable",
+                "claude-fable-5-2" | "claude-5-2-fable" | "fable-5.2" => "us.anthropic.claude-fable-5-2",
+                "claude-5-1-fable" | "claude-fable-5-1" | "fable-5.1" | "fable" => "us.anthropic.claude-5-1-fable",
                 // 4.x generation
                 "claude-opus-4-8" | "opus" => "us.anthropic.claude-opus-4-8",
                 "claude-haiku-4-5" => "us.anthropic.claude-haiku-4-5",
@@ -374,6 +429,11 @@ pub async fn set_cli_active_model(
 
             let raw_model = extract_cli_model_name(Some(&model_id)).unwrap_or(&model_id);
             let codex_model_val = match raw_model {
+                "gpt-6.3-astra" | "astra" => "gpt-6.3-astra",
+                "gpt-6.2-astra" => "gpt-6.2-astra",
+                "gpt-6.2-sol" | "sol" => "gpt-6.2-sol",
+                "gpt-6.1-terra" => "gpt-6.1-terra",
+                "gpt-6-luna" => "gpt-6-luna",
                 "gpt-5.6-terra" | "terra" => "gpt-5.6-terra",
                 "gpt-5.6-luna" | "luna" => "gpt-5.6-luna",
                 "gpt-5.5" => "gpt-5.5",
@@ -914,13 +974,17 @@ fn normalize_claude_model_name(model_name: &str) -> Option<String> {
     }
     let lower = raw.to_lowercase();
     match lower.as_str() {
-        // 5.5 generation (newest)
+        // 5.6 generation (newest)
+        "claude-sonnet-5-6" | "sonnet-5.6" => Some("sonnet-5-6".into()),
+        "claude-opus-5-6" | "opus-5.6" => Some("opus-5-6".into()),
+        // 5.5 generation
         "claude-haiku-5-5" | "haiku-5.5" | "haiku" | "claude-haiku" => Some("haiku".into()),
         "claude-sonnet-5-5" | "sonnet-5.5" => Some("sonnet-5-5".into()),
         "claude-opus-5-5" | "opus-5.5" => Some("opus-5-5".into()),
         // 5.x generation
         "claude-5-sonnet" | "claude-sonnet-5" | "sonnet" | "sonnet-5" | "claude-sonnet" =>
             Some("sonnet".into()),
+        "claude-fable-5-2" | "claude-5-2-fable" | "fable-5.2" => Some("fable-5-2".into()),
         "claude-5-1-fable" | "claude-fable-5-1" | "fable" | "fable-5.1" | "claude-fable-5"
         | "claude-fable" => Some("fable".into()),
         // 4.x generation
@@ -938,6 +1002,11 @@ fn normalize_claude_model_name(model_name: &str) -> Option<String> {
 fn normalize_codex_model_name(model_name: &str) -> String {
     let raw = model_name.trim();
     match raw {
+        "gpt-6.3-astra" | "astra" => "gpt-6.3-astra".to_string(),
+        "gpt-6.2-astra" => "gpt-6.2-astra".to_string(),
+        "gpt-6.2-sol" | "sol" => "gpt-6.2-sol".to_string(),
+        "gpt-6.1-terra" => "gpt-6.1-terra".to_string(),
+        "gpt-6-luna" => "gpt-6-luna".to_string(),
         "gpt-5.6-terra" | "terra" => "gpt-5.6-terra".to_string(),
         "gpt-5.5" => "gpt-5.5".to_string(),
         _ => "gpt-5.6-luna".to_string(),
@@ -945,7 +1014,7 @@ fn normalize_codex_model_name(model_name: &str) -> String {
 }
 
 /// Normalizes model identifier to exact Antigravity CLI supported model names.
-/// Gemini 4 family (Hydrogen, Carbon, Neon) + Claude 5.5 (Sonnet, Opus). Hydrogen 4 is default.
+/// Gemini 4 family (Hydrogen, Helium, Carbon, Neon) + Claude 5.5/5.6 (Sonnet, Opus). Hydrogen 4 is default.
 fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
     let raw = model_name.trim();
     let eff = effort.map(|e| e.trim().to_lowercase()).unwrap_or_default();
@@ -959,6 +1028,12 @@ fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
                 _ => "gemini-4-hydrogen-low".to_string(),
             }
         }
+        "gemini-helium" | "gemini-4-helium" => match eff.as_str() {
+            "extra" | "xhigh" | "max" => "gemini-helium-xhigh".to_string(),
+            "high" => "gemini-helium-high".to_string(),
+            "medium" => "gemini-helium-medium".to_string(),
+            _ => "gemini-helium-low".to_string(),
+        },
         "gemini-4-carbon" | "gemini-3.1-pro" => match eff.as_str() {
             "high" | "extra" | "xhigh" | "max" => "gemini-4-carbon-high".to_string(),
             "medium" => "gemini-4-carbon-medium".to_string(),
@@ -969,6 +1044,18 @@ fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
             "high" => "gemini-4-neon-high".to_string(),
             "medium" => "gemini-4-neon-medium".to_string(),
             _ => "gemini-4-neon-low".to_string(),
+        },
+        "claude-sonnet-5-6" => match eff.as_str() {
+            "max" => "claude-sonnet-5-6-max".to_string(),
+            "high" | "extra" | "xhigh" => "claude-sonnet-5-6-high".to_string(),
+            "medium" => "claude-sonnet-5-6-medium".to_string(),
+            _ => "claude-sonnet-5-6-low".to_string(),
+        },
+        "claude-opus-5-6" => match eff.as_str() {
+            "max" => "claude-opus-5-6-max".to_string(),
+            "high" | "extra" | "xhigh" => "claude-opus-5-6-high".to_string(),
+            "medium" => "claude-opus-5-6-medium".to_string(),
+            _ => "claude-opus-5-6-low".to_string(),
         },
         "claude-sonnet-5-5" | "claude-4-6-sonnet" | "claude-sonnet-4-6" => match eff.as_str() {
             "max" => "claude-sonnet-5-5-max".to_string(),
@@ -2333,6 +2420,11 @@ mod tests {
     #[test]
     fn test_normalize_claude_model_name() {
         assert_eq!(normalize_claude_model_name("default"), None);
+        // 5.6 generation
+        assert_eq!(normalize_claude_model_name("claude-sonnet-5-6"), Some("sonnet-5-6".to_string()));
+        assert_eq!(normalize_claude_model_name("sonnet-5.6"), Some("sonnet-5-6".to_string()));
+        assert_eq!(normalize_claude_model_name("claude-opus-5-6"), Some("opus-5-6".to_string()));
+        assert_eq!(normalize_claude_model_name("opus-5.6"), Some("opus-5-6".to_string()));
         // 5.5 generation
         assert_eq!(normalize_claude_model_name("claude-haiku-5-5"), Some("haiku".to_string()));
         assert_eq!(normalize_claude_model_name("haiku"), Some("haiku".to_string()));
@@ -2341,6 +2433,9 @@ mod tests {
         assert_eq!(normalize_claude_model_name("claude-opus-5-5"), Some("opus-5-5".to_string()));
         assert_eq!(normalize_claude_model_name("opus-5.5"), Some("opus-5-5".to_string()));
         // 5.x generation
+        assert_eq!(normalize_claude_model_name("claude-fable-5-2"), Some("fable-5-2".to_string()));
+        assert_eq!(normalize_claude_model_name("claude-5-2-fable"), Some("fable-5-2".to_string()));
+        assert_eq!(normalize_claude_model_name("fable-5.2"), Some("fable-5-2".to_string()));
         assert_eq!(normalize_claude_model_name("claude-5-1-fable"), Some("fable".to_string()));
         assert_eq!(normalize_claude_model_name("fable"), Some("fable".to_string()));
         assert_eq!(normalize_claude_model_name("claude-5-sonnet"), Some("sonnet".to_string()));
@@ -2356,6 +2451,13 @@ mod tests {
     #[test]
     fn test_normalize_codex_model_name() {
         assert_eq!(normalize_codex_model_name("default"), "gpt-5.6-luna");
+        assert_eq!(normalize_codex_model_name("gpt-6.3-astra"), "gpt-6.3-astra");
+        assert_eq!(normalize_codex_model_name("astra"), "gpt-6.3-astra");
+        assert_eq!(normalize_codex_model_name("gpt-6.2-astra"), "gpt-6.2-astra");
+        assert_eq!(normalize_codex_model_name("gpt-6.2-sol"), "gpt-6.2-sol");
+        assert_eq!(normalize_codex_model_name("sol"), "gpt-6.2-sol");
+        assert_eq!(normalize_codex_model_name("gpt-6.1-terra"), "gpt-6.1-terra");
+        assert_eq!(normalize_codex_model_name("gpt-6-luna"), "gpt-6-luna");
         assert_eq!(normalize_codex_model_name("gpt-5.6-terra"), "gpt-5.6-terra");
         assert_eq!(normalize_codex_model_name("gpt-5.6-luna"), "gpt-5.6-luna");
         assert_eq!(normalize_codex_model_name("gpt-5.5"), "gpt-5.5");
@@ -2368,9 +2470,13 @@ mod tests {
         assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("medium")), "gemini-4-hydrogen-medium");
         assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("high")), "gemini-4-hydrogen-high");
         assert_eq!(normalize_agy_model_name("gemini-4-hydrogen", Some("extra")), "gemini-4-hydrogen-xhigh");
+        assert_eq!(normalize_agy_model_name("gemini-helium", Some("low")), "gemini-helium-low");
+        assert_eq!(normalize_agy_model_name("gemini-4-helium", Some("extra")), "gemini-helium-xhigh");
         assert_eq!(normalize_agy_model_name("gemini-4-carbon", Some("medium")), "gemini-4-carbon-medium");
         assert_eq!(normalize_agy_model_name("gemini-4-carbon", Some("high")), "gemini-4-carbon-high");
         assert_eq!(normalize_agy_model_name("gemini-4-neon", Some("extra")), "gemini-4-neon-xhigh");
+        assert_eq!(normalize_agy_model_name("claude-sonnet-5-6", Some("low")), "claude-sonnet-5-6-low");
+        assert_eq!(normalize_agy_model_name("claude-opus-5-6", Some("max")), "claude-opus-5-6-max");
         assert_eq!(normalize_agy_model_name("claude-sonnet-5-5", Some("low")), "claude-sonnet-5-5-low");
         assert_eq!(normalize_agy_model_name("claude-opus-5-5", Some("max")), "claude-opus-5-5-max");
     }

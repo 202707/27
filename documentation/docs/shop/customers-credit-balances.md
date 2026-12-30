@@ -1,235 +1,89 @@
 ---
 title: "Customer Credit"
-subtitle: "Track customer credit limits and ledgers"
-seo_title: "Shop: Managing Customer Accounts and Credit Ledgers"
+subtitle: "Track prior dues, credit limits, and unpaid invoices"
+seo_title: "Shop: Managing Customer Prior Dues, Credit Limits, and Ledgers"
 slug: customers-credit-balances
-description: "Manage customer profiles, configure credit limits, track outstanding balances, and view store credit transaction ledgers in the BusinessKit Shop workspace."
+description: "Manage customer profiles, edit opening prior dues, track live unpaid invoices, view remaining credit limits, and collect payments from unpaid invoice rows."
 app: shop
 collection: Customers & Vendors
 type: how-to
 order: 14
 created: 2026-10-23
-updated: 2026-11-21
-status: publish
+updated: 2026-12-30
+status: published
 verified_from:
   - src-tauri/src/commands/shop/customers.rs
   - src/components/shop/CustomerDetailSlideOver.tsx
-  - src/routes/dashboard/shop/customers/
+  - src/components/shop/OutstandingInvoicesSection.tsx
+  - src/routes/dashboard/shop/customers/index.tsx
 related:
-  - shop/what-is-shop
-  - shop/loyalty-points-wallets
-  - shop/sell-on-credit-collect-payment-later
-  - shop/price-lists-customer-pricing
+  - shop-get-started/what-is-shop
+  - shop-customers-vendors/loyalty-points-wallets
+  - shop-recipes/sell-on-credit-collect-payment-later
+  - shop-billing-pos/payments-on-bill
 faq:
-  - q: "What happens if an invoice exceeds a customer's credit limit?"
-    a: "BusinessKit alerts the cashier that the customer's credit limit is exceeded and prompts for manager approval or upfront partial payment."
+  - q: "How is a customer's total Prior Dues calculated?"
+    a: "Total Prior Dues combines any manually entered opening prior dues on the customer record with live unpaid amounts across confirmed invoices in real time."
+  - q: "Can I collect payment directly from a customer's unpaid invoice list?"
+    a: "Yes. Clicking any unpaid invoice number (such as INV-0035) opens the Invoice Details slideover above the drawer so you can record payments, print, or share."
   - q: "Can store credit be used as a payment mode during checkout?"
     a: "Yes. Customers with positive store credit balances can redeem their credit balance directly to pay for invoices at checkout."
 ---
 
-Maintain a complete customer directory, establish credit limits, track receivables, and manage store credit balances for your clients.
+Maintain a complete customer directory, manage opening **Prior Dues**, track live unpaid invoice balances, set credit limits, and collect payments directly from outstanding invoices.
 
-## Requirements
-
-- An active profile with the **Shop** app installed
-- Access to the Customers management directory
-
-## Add a Customer
-
-Register customers to keep contact details, tax numbers, and billing history attached to transactions.
+## Add a Customer with Prior Dues and Credit Limit
 
 1. Navigate to **Shop** > **Customers** (`/dashboard/shop/customers`).
-2. Select **Add Customer**.
-3. In the slideout panel, provide the primary contact information:
-   - **Full Name** or **Company Name**
-   - **Phone Number** and **Email Address**
-   - **Billing Address** and **Shipping Address**
-4. For B2B commercial accounts, enter their **GSTIN** or tax identification number.
-5. In the **Credit Limit** field, define the maximum allowable unpaid balance (for example, `₹50,000` or `$2,000`). Leave at zero for strictly cash-and-carry clients.
-6. Select **Save Customer**.
+2. Click **Add Customer** (or click the **Refresh** button to reload live dues).
+3. Enter **Full Name** or **Company Name**, phone, email, addresses, and optional **GSTIN**.
+4. Enter **Prior Dues (₹)** for any pre-existing opening balance and **Credit Limit (₹)** for the maximum allowed credit (leave at `0` for cash-and-carry clients).
+5. Click **Save Customer**.
 
-## Review Credit and Outstanding Balances
+## Review Live Dues, Remaining Credit, and Clickable Unpaid Invoices
 
-Track receivables and payment histories directly from each customer's profile.
-
-1. Open **Shop** > **Customers**.
-2. Select any customer row to open their **Customer Details** slideout.
-3. Review the financial metrics card:
-   - **Outstanding Due**: Total unpaid balance across past invoices
-   - **Credit Limit Remaining**: Difference between approved limit and current debt
-   - **Store Credit**: Available prepayments or refund balances
-4. Inspect the **Ledger Entries** tab to see chronologically timestamped invoices, settlements, and credit adjustments.
-
-## Adjust Store Credit
-
-You can manually credit or debit a customer's store credit wallet for deposits, advance payments, or courtesy concessions.
-
-1. On the customer details slideout, select **Adjust Credit**.
-2. Choose **Credit (Add)** or **Debit (Deduct)**.
-3. Enter the adjustment amount and note the reason (such as *Advance deposit for bulk order*).
-4. Select **Save Adjustment**.
-5. The store credit ledger appends an audit row and recalculates the balance.
-
-## Check It Worked
-
-Select the customer during checkout in **New Bill**. The billing modal shows their available store credit and remaining credit limit.
+1. On `/dashboard/shop/customers`, rows with both a credit limit and active dues display the **remaining credit** (`credit_limit - credit_used`) alongside the struck-through original **Credit Limit**.
+2. Click any customer row to open **Customer Details**.
+3. Edit **Credit Limit (₹)** or **Prior / Opening Dues (₹)** inline—when unpaid invoices exist, the drawer shows the exact breakdown (`opening dues + unpaid invoices = total Prior Dues`).
+4. Under **Unpaid Invoices**, click any invoice row (such as `INV-0035`) to open **Invoice Details** right on top, collect payment, print, or download PDF; balances refresh automatically once saved.
 
 ## Next
 
-- [Loyalty Points and Wallets](/docs/shop/loyalty-points-wallets): Reward customer repeat purchases.
-- [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Issue invoices on credit terms.
+- [Bill Payments](/docs/shop-billing-pos/payments-on-bill): Record dated payments and filter invoices.
+- [Credit Sales](/docs/shop-recipes/sell-on-credit-collect-payment-later): Issue unpaid bills against credit limits.
 
 ## Content / CMS HTML Export
 
 ```html
-<p>Maintain a complete customer directory, establish credit limits, track receivables, and manage store credit balances for your clients.</p>
+<p>Maintain a complete customer directory, manage opening <strong>Prior Dues</strong>, track live unpaid invoice balances, set credit limits, and collect payments directly from outstanding invoices.</p>
 
-<h2>Requirements</h2>
-
-<ul>
-  <li>An active profile with the <strong>Shop</strong> app installed</li>
-  <li>Access to the Customers management directory</li>
-</ul>
-
-<h2>Add a Customer</h2>
-
-<p>Register customers to keep contact details, tax numbers, and billing history attached to transactions.</p>
-
-<div data-type="steps" class="tech-steps">
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Customers</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Navigate to <strong>Shop</strong> &gt; <strong>Customers</strong> (<code>/dashboard/shop/customers</code>).</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">2. Select Add Customer</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Select <strong>Add Customer</strong>.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">3. In the slideout panel</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>In the slideout panel, provide the primary contact information:</p>
-      <ul>
-        <li><strong>Full Name</strong> or <strong>Company Name</strong></li>
-        <li><strong>Phone Number</strong> and <strong>Email Address</strong></li>
-        <li><strong>Billing Address</strong> and <strong>Shipping Address</strong></li>
-      </ul>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">4. For B2B commercial accounts</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>For B2B commercial accounts, enter their <strong>GSTIN</strong> or tax identification number.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">5. In the Credit Limit field</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>In the <strong>Credit Limit</strong> field, define the maximum allowable unpaid balance (for example, <code>₹50,000</code> or <code>$2,000</code>). Leave at zero for strictly cash-and-carry clients.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">6. Select Save Customer</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Select <strong>Save Customer</strong>.</p>
-    </div>
-  </div>
-</div>
-
-<h2>Review Credit and Outstanding Balances</h2>
-
-<p>Track receivables and payment histories directly from each customer's profile.</p>
-
+<h2>Add and Update Customer Credit</h2>
 <div data-type="steps" class="tech-steps">
   <div data-type="step-item" class="tech-step">
     <div data-type="step-title" class="tech-step__title">1. Open Shop &gt; Customers</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Open <strong>Shop</strong> &gt; <strong>Customers</strong>.</p>
+      <p>Navigate to <code>/dashboard/shop/customers</code> and click <strong>Add Customer</strong> (or use the toolbar refresh button to reload live invoice dues).</p>
     </div>
   </div>
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">2. Select any customer row to open</div>
+    <div data-type="step-title" class="tech-step__title">2. Set Opening Prior Dues &amp; Credit Limit</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Select any customer row to open their <strong>Customer Details</strong> slideout.</p>
+      <p>Enter contact details, tax ID, optional <strong>Prior Dues (₹)</strong> for pre-existing balances, and <strong>Credit Limit (₹)</strong>, then click <strong>Save Customer</strong>.</p>
     </div>
   </div>
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">3. Review the financial metrics card</div>
+    <div data-type="step-title" class="tech-step__title">3. Collect Payments from Unpaid Invoice Rows</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Review the financial metrics card:</p>
-      <ul>
-        <li><strong>Outstanding Due</strong>: Total unpaid balance across past invoices</li>
-        <li><strong>Credit Limit Remaining</strong>: Difference between approved limit and current debt</li>
-        <li><strong>Store Credit</strong>: Available prepayments or refund balances</li>
-      </ul>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">4. Inspect the Ledger Entries tab</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Inspect the <strong>Ledger Entries</strong> tab to see chronologically timestamped invoices, settlements, and credit adjustments.</p>
+      <p>Open any row's <strong>Customer Details</strong> slideover to review remaining credit, edit <strong>Prior / Opening Dues (₹)</strong> inline, or click any unpaid invoice number (e.g. <code>INV-0035</code>) to open <strong>Invoice Details</strong> and collect payment immediately.</p>
     </div>
   </div>
 </div>
 
-<h2>Adjust Store Credit</h2>
+<h2>Credit Display &amp; Breakdown</h2>
+<ul>
+  <li><strong>Remaining Credit Limit:</strong> Customers with active dues show remaining limit before their struck-through total limit in the directory table.</li>
+  <li><strong>Combined Prior Dues:</strong> Single-pass aggregation adds opening dues and all confirmed unpaid invoice balances (excluding draft, cancelled, void, or refunded documents).</li>
+</ul>
 
-<p>You can manually credit or debit a customer's store credit wallet for deposits, advance payments, or courtesy concessions.</p>
-
-<div data-type="steps" class="tech-steps">
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">1. On the customer details slideout</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>On the customer details slideout, select <strong>Adjust Credit</strong>.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">2. Choose Credit or Debit</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Choose <strong>Credit (Add)</strong> or <strong>Debit (Deduct)</strong>.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">3. Enter the adjustment amount and note</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Enter the adjustment amount and note the reason (such as <em>Advance deposit for bulk order</em>).</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">4. Select Save Adjustment</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Select <strong>Save Adjustment</strong>.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">5. The store credit ledger appends</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>The store credit ledger appends an audit row and recalculates the balance.</p>
-    </div>
-  </div>
-</div>
-
-<h2>Check It Worked</h2>
-
-<p>Select the customer during checkout in <strong>New Bill</strong>. The billing modal shows their available store credit and remaining credit limit.</p>
-
-<h2>Frequently Asked Questions</h2>
-
-<div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">What happens if an invoice exceeds a customer's credit limit?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>BusinessKit alerts the cashier that the customer's credit limit is exceeded and prompts for manager approval or upfront partial payment.</p>
-    </div>
-  </div>
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">Can store credit be used as a payment mode during checkout?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>Yes. Customers with positive store credit balances can redeem their credit balance directly to pay for invoices at checkout.</p>
-    </div>
-  </div>
-</div>
+<p>Continue to <a href="/docs/shop-billing-pos/payments-on-bill">Bill Payments</a> or <a href="/docs/shop-recipes/sell-on-credit-collect-payment-later">Credit Sales</a>.</p>
 ```

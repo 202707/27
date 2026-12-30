@@ -345,10 +345,19 @@ Folder: `agents/` · Source: src-tauri/src/commands/agents/; src/components/agen
 | 36 | Recipes | Check What Your Agents Cost This Month | `check-what-agents-cost-this-month` | ready |
 | 37 | Help | Fix a Missing Terminal on Mobile | `fix-missing-terminal-on-mobile` | ready |
 | 38 | Help | Fix a CLI Agent That Won't Start | `fix-cli-agent-that-wont-start` | needs-confirmation |
-| 39 | Bots | What Are Bots | `what-are-bots` | ready |
-| 40 | Bots | Create Custom Bots | `create-configure-bots` | ready |
-| 41 | Bots | Bot Memory | `bot-memory-and-approvals` | ready |
-| 42 | Bots | Bot Routines | `bot-routines-and-tools` | ready |
+
+## Bots
+
+Folder: `bots/` · Source: src/routes/dashboard/agents/bots/; src/components/agents/BotEditorSlideOver.tsx, BotGroupEditorSlideOver.tsx; src-tauri/src/commands/agents/bots.rs
+
+| # | Collection | Title | Slug | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Get Started & Config | What Are Bots | `what-are-bots` | ready |
+| 2 | Get Started & Config | Create Custom Bots | `create-configure-bots` | ready |
+| 3 | Get Started & Config | Bot Memory | `bot-memory-and-approvals` | ready |
+| 4 | Get Started & Config | Bot Routines | `bot-routines-and-tools` | ready |
+| 5 | Groups & Collaboration | Bot Groups | `bot-groups-and-mentions` | ready |
+| 6 | Groups & Collaboration | Bot Delegation | `bot-delegation-and-sessions` | ready |
 
 ## Artifacts
 

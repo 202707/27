@@ -196,7 +196,9 @@ export function getProviderSvg(providerOrModel: string, color: boolean = true): 
     modelPart.includes("o3") ||
     modelPart.includes("o4") ||
     modelPart.includes("terra") ||
-    modelPart.includes("luna")
+    modelPart.includes("luna") ||
+    modelPart.includes("astra") ||
+    modelPart.includes("sol")
   ) {
     return color ? ICONS.openai.color : ICONS.openai.mono;
   }

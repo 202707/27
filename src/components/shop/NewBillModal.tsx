@@ -378,6 +378,8 @@ const STYLES = `
   .bill-item-thumb {
     width: 100%;
     aspect-ratio: 1 / 1;
+    padding: 0;
+    margin: 0;
     overflow: hidden;
     background: var(--surface-3);
     border-bottom: 1px solid var(--border);
@@ -387,12 +389,16 @@ const STYLES = `
   .bill-item-thumb img {
     width: 100%;
     height: 100%;
+    padding: 0;
+    margin: 0;
     aspect-ratio: 1 / 1;
     object-fit: cover;
     display: block;
   }
   .bill-item-thumb,
-  .bill-item-thumb img,
+  .bill-item-thumb img {
+    pointer-events: none;
+  }
   .bill-item-info {
     padding: 0.45rem 0.55rem;
     display: flex;
@@ -625,6 +631,8 @@ const STYLES = `
     .bill-item-thumb {
       width: 100% !important;
       aspect-ratio: 1 / 1 !important;
+      padding: 0 !important;
+      margin: 0 !important;
       overflow: hidden !important;
       background: var(--surface-3) !important;
       border-bottom: 1px solid var(--border) !important;
@@ -634,6 +642,8 @@ const STYLES = `
     .bill-item-thumb img {
       width: 100% !important;
       height: 100% !important;
+      padding: 0 !important;
+      margin: 0 !important;
       aspect-ratio: 1 / 1 !important;
       object-fit: cover !important;
       display: block !important;

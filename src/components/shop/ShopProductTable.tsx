@@ -17,6 +17,7 @@ import {
   useSignal,
   useComputed$,
   useTask$,
+  useVisibleTask$,
   $,
   type Signal,
   type PropFunction,
@@ -31,6 +32,7 @@ import {
   LuRotateCcw,
 } from "@qwikest/icons/lucide";
 import { fmtMoney } from "~/lib/fin-format";
+import { registerScrollUnpinListener } from "~/lib/table-sticky";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -140,21 +142,69 @@ const TABLE_STYLES = `
     transition: background 0.15s ease;
     cursor: pointer;
   }
-  .spt-row:hover { background: var(--surface-3); }
-  .spt-btn {
-    padding: 0.3rem 0.45rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 0.375rem;
-    cursor: pointer;
+  .spt-row:hover { background: var(--surface-3, rgba(255, 255, 255, 0.04)); }
+  .spt-row:hover .spt-sticky-actions { background: var(--surface-3, rgba(255, 255, 255, 0.04)); }
+  .spt-row-actions {
     display: flex;
     align-items: center;
-    color: var(--text-secondary);
-    transition: border-color 0.15s, color 0.15s;
+    justify-content: flex-end;
+    gap: 0.5rem;
   }
-  .spt-btn:hover { border-color: var(--accent); color: var(--text-primary); }
-  .spt-btn-danger { border: 1px solid transparent; background: transparent; color: var(--error); }
-  .spt-btn-danger:hover { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.25); }
+  .spt-btn {
+    padding: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+  }
+  .spt-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--accent, #3b82f6);
+  }
+  .spt-btn-danger:hover {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: var(--error, #ef4444);
+  }
+  @media (max-width: 640px) {
+    .spt-row-actions {
+      gap: 0.35rem;
+    }
+    .spt-sticky-actions {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: var(--surface-2);
+      box-shadow: inset 1px 0 0 var(--border);
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    thead .spt-sticky-actions {
+      background: var(--surface-3);
+      z-index: 3;
+    }
+    .spt-sticky-actions .spt-btn-danger {
+      display: none;
+    }
+    [data-spt-scroll="true"][data-scrolled="true"] .spt-sticky-actions,
+    [data-spt-scroll="true"][data-scrolled="true"] thead .spt-sticky-actions {
+      position: static !important;
+      right: auto !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding-left: 0.5rem !important;
+      padding-right: 0.75rem !important;
+    }
+    [data-spt-scroll="true"][data-scrolled="true"] .spt-sticky-actions .spt-btn-danger {
+      display: inline-flex;
+    }
+  }
 `;
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -165,6 +215,19 @@ export const ShopProductTable = component$<ShopProductTableProps>((
   const query        = useSignal("");
   const currentPage  = useSignal(1);
   const visibleLimit = useSignal(pageSize || 30);
+  const isScrolled   = useSignal(false);
+  const touchStartX  = useSignal<number | null>(null);
+
+  // Unpin Actions column immediately on horizontal slide/scroll on mobile
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const off = registerScrollUnpinListener("data-spt-scroll", (scrolled) => {
+      if (isScrolled.value !== scrolled) {
+        isScrolled.value = scrolled;
+      }
+    });
+    cleanup(off);
+  }, { strategy: "document-ready" });
 
   // If external search signal provided, keep query in sync
   useTask$(({ track }) => {
@@ -250,16 +313,46 @@ export const ShopProductTable = component$<ShopProductTableProps>((
 
       {/* Table */}
       <div
+        key="spt-table-wrap"
+        data-spt-scroll="true"
+        data-scrolled={isScrolled.value ? "true" : "false"}
+        onTouchStart$={(e) => {
+          touchStartX.value = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchMove$={(e, el) => {
+          const x = e.touches[0]?.clientX;
+          const movedLeft = touchStartX.value !== null && x !== undefined && touchStartX.value - x > 2;
+          if (el.scrollLeft > 1 || movedLeft) {
+            el.setAttribute("data-scrolled", "true");
+            if (!isScrolled.value) isScrolled.value = true;
+          }
+        }}
+        onTouchEnd$={(_, el) => {
+          touchStartX.value = null;
+          setTimeout(() => {
+            const scrolled = el.scrollLeft > 1;
+            el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+            isScrolled.value = scrolled;
+          }, 120);
+        }}
+        onWheel$={(e, el) => {
+          if (Math.abs(e.deltaX) > 1 || el.scrollLeft > 1) {
+            const scrolled = el.scrollLeft + e.deltaX > 1;
+            el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+            if (isScrolled.value !== scrolled) isScrolled.value = scrolled;
+          }
+        }}
         style={{
           overflowX: "auto",
+          WebkitOverflowScrolling: "touch",
           background: "var(--surface-2)",
           border: "1px solid var(--border)",
           borderRadius: "0.5rem",
         }}
       >
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
-          <thead>
-            <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
+        <table key="spt-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+          <thead key="spt-thead">
+            <tr key="spt-head-row" style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
               {[
                 { label: "Product",   align: "left"  },
                 { label: "Category",  align: "left"  },
@@ -270,6 +363,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
               ].map(h => (
                 <th
                   key={h.label}
+                  class={h.label === "Actions" && !isScrolled.value ? "spt-sticky-actions" : undefined}
                   style={{
                     padding: "0.625rem 0.875rem",
                     textAlign: h.align as "left" | "right" | "center",
@@ -491,19 +585,20 @@ export const ShopProductTable = component$<ShopProductTableProps>((
 
                     {/* Actions */}
                     <td
-                      style={{ padding: "0.75rem 0.875rem" }}
+                      class={!isScrolled.value ? "spt-sticky-actions" : undefined}
+                      style={{ padding: "0.75rem 0.875rem", textAlign: "right", whiteSpace: "nowrap" }}
                       onClick$={(e) => e.stopPropagation()}
                     >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.375rem" }}>
+                      <div class="spt-row-actions">
                         {(item.archived ?? 0) === 1 && onRestore$ ? (
                           <button
                             type="button"
                             class="spt-btn"
                             title="Restore product"
+                            aria-label="Restore product"
                             onClick$={$(() => onRestore$(item.id))}
-                            style={{ color: "#10b981" }}
                           >
-                            <LuRotateCcw style="width:0.875rem;height:0.875rem;" />
+                            <LuRotateCcw style={{ width: "1rem", height: "1rem" }} />
                           </button>
                         ) : null}
                         {onInsight$ && (
@@ -511,28 +606,30 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                             type="button"
                             class="spt-btn"
                             title="Billing insights"
+                            aria-label="Billing insights"
                             onClick$={$(() => onInsight$(item))}
-                            style={{ color: "#8b5cf6" }}
                           >
-                            <LuBarChart2 style="width:0.875rem;height:0.875rem;" />
+                            <LuBarChart2 style={{ width: "1rem", height: "1rem" }} />
                           </button>
                         )}
                         <button
                           type="button"
                           class="spt-btn"
                           title="Edit"
+                          aria-label="Edit"
                           onClick$={$(() => onEdit$(item))}
                         >
-                          <LuPencil style="width:0.875rem;height:0.875rem;" />
+                          <LuPencil style={{ width: "1rem", height: "1rem" }} />
                         </button>
                         {(item.archived ?? 0) !== 1 && (
                           <button
                             type="button"
                             class="spt-btn spt-btn-danger"
                             title="Archive product"
+                            aria-label="Archive product"
                             onClick$={$(() => onDelete$(item.id))}
                           >
-                            <LuTrash2 style="width:0.875rem;height:0.875rem;" />
+                            <LuTrash2 style={{ width: "1rem", height: "1rem" }} />
                           </button>
                         )}
                       </div>

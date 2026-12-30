@@ -25,28 +25,50 @@ export const AGENT_PROVIDER_OPTIONS: { id: string; name: string; isCli?: boolean
 export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
   cli_claude: [
     { id: "cli:claude:claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude", price: "$1.00 / $5.00", badge: "Default" },
+    { id: "cli:claude:claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "claude", price: "$2.00 / $10.00", badge: "Latest" },
+    { id: "cli:claude:claude-opus-5-6", name: "Claude Opus 5.6", provider: "claude", price: "$4.00 / $20.00", badge: "Flagship" },
+    { id: "cli:claude:claude-fable-5-2", name: "Claude Fable 5.2", provider: "claude", price: "$8.00 / $40.00", badge: "Frontier" },
     { id: "cli:claude:claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00", badge: "Balanced" },
-    { id: "cli:claude:claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Flagship" },
+    { id: "cli:claude:claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Deep Analysis" },
     { id: "cli:claude:claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
   ],
   cli_antigravity: [
-    { id: "cli:antigravity:gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "gemini", price: "$0.25 / $1.50", badge: "Default" },
-    { id: "cli:antigravity:gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini", price: "$1.00 / $5.00", badge: "Pro" },
-    { id: "cli:antigravity:gemini-4-neon", name: "Gemini 4 Neon", provider: "gemini", price: "$0.50 / $3.00", badge: "Balanced" },
+    { id: "cli:antigravity:gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "gemini", price: "$1.50 / $7.50", badge: "Default" },
+    { id: "cli:antigravity:gemini-helium", name: "Gemini Helium", provider: "gemini", price: "$1.50 / $7.50", badge: "New" },
+    { id: "cli:antigravity:gemini-4-neon", name: "Gemini 4 Neon", provider: "gemini", price: "$3.00 / $15.00", badge: "Balanced" },
+    { id: "cli:antigravity:gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini", price: "$4.00 / $20.00", badge: "Pro" },
+    { id: "cli:antigravity:claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "claude", price: "$2.00 / $10.00" },
+    { id: "cli:antigravity:claude-opus-5-6", name: "Claude Opus 5.6", provider: "claude", price: "$4.00 / $20.00" },
     { id: "cli:antigravity:claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00" },
     { id: "cli:antigravity:claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00" },
   ],
   cli_codex: [
+    { id: "cli:codex:gpt-6-luna", name: "GPT-6 Luna", provider: "openai", price: "$0.10 / $0.50", badge: "Fast" },
+    { id: "cli:codex:gpt-6.1-terra", name: "GPT-6.1 Terra", provider: "openai", price: "$1.00 / $5.00", badge: "Balanced" },
+    { id: "cli:codex:gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai", price: "$2.00 / $10.00", badge: "Recommended" },
+    { id: "cli:codex:gpt-6.2-astra", name: "GPT-6.2 Astra", provider: "openai", price: "$8.00 / $40.00" },
+    { id: "cli:codex:gpt-6.3-astra", name: "GPT-6.3 Astra", provider: "openai", price: "$8.00 / $40.00", badge: "Flagship" },
     { id: "cli:codex:gpt-5.6-luna", name: "GPT-5.6 Luna", provider: "openai", price: "$0.40 / $1.60", badge: "Default" },
-    { id: "cli:codex:gpt-5.6-terra", name: "GPT-5.6 Terra", provider: "openai", price: "$2.00 / $8.00", badge: "Flagship" },
+    { id: "cli:codex:gpt-5.6-terra", name: "GPT-5.6 Terra", provider: "openai", price: "$2.00 / $8.00" },
     { id: "cli:codex:gpt-5.5", name: "GPT-5.5", provider: "openai", price: "$1.50 / $6.00" },
   ],
   openrouter: [
     { id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "$0.30 / $2.50", badge: "Default" },
-    { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00", badge: "Flagship" },
+    { id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "gemini", price: "$1.50 / $7.50", badge: "Fast" },
+    { id: "google/gemini-helium", name: "Gemini Helium", provider: "gemini", price: "$1.50 / $7.50", badge: "New" },
+    { id: "google/gemini-4-neon", name: "Gemini 4 Neon", provider: "gemini", price: "$3.00 / $15.00", badge: "Balanced" },
+    { id: "google/gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini", price: "$4.00 / $20.00", badge: "Pro" },
+    { id: "anthropic/claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "claude", price: "$2.00 / $10.00", badge: "Flagship" },
+    { id: "anthropic/claude-opus-5-6", name: "Claude Opus 5.6", provider: "claude", price: "$4.00 / $20.00", badge: "Deep Analysis" },
+    { id: "anthropic/claude-fable-5.2", name: "Claude Fable 5.2", provider: "claude", price: "$8.00 / $40.00", badge: "Frontier" },
+    { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00" },
     { id: "anthropic/claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude", price: "$1.00 / $5.00", badge: "Fast" },
-    { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Deep Analysis" },
-    { id: "anthropic/claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
+    { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00" },
+    { id: "anthropic/claude-fable-5.1", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
+    { id: "openai/gpt-6-luna", name: "GPT-6 Luna", provider: "openai", price: "$0.10 / $0.50", badge: "Fast" },
+    { id: "openai/gpt-6.1-terra", name: "GPT-6.1 Terra", provider: "openai", price: "$1.00 / $5.00" },
+    { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai", price: "$2.00 / $10.00", badge: "Balanced" },
+    { id: "openai/gpt-6.3-astra", name: "GPT-6.3 Astra", provider: "openai", price: "$8.00 / $40.00", badge: "Flagship" },
     { id: "openai/gpt-4o", name: "GPT-4o", provider: "openai", price: "$2.50 / $10.00" },
     { id: "mistralai/mistral-small-4", name: "Mistral Small 4", provider: "mistral", price: "$0.10 / $0.30" },
     { id: "mistralai/mistral-large-2512", name: "Mistral Large 2512", provider: "mistral", price: "$2.00 / $6.00" },
@@ -58,15 +80,27 @@ export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
     { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "$0.30 / $2.50", badge: "Default" },
     { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", provider: "gemini", price: "$0.50 / $3.00" },
     { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.75 / $3.75" },
+    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", provider: "gemini", price: "$1.50 / $7.50", badge: "Fast" },
+    { id: "gemini-helium", name: "Gemini Helium", provider: "gemini", price: "$1.50 / $7.50", badge: "New" },
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", provider: "gemini", price: "$3.00 / $15.00", badge: "Balanced" },
+    { id: "gemini-4-carbon", name: "Gemini 4 Carbon", provider: "gemini", price: "$4.00 / $20.00", badge: "Pro" },
   ],
   anthropic: [
     { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude", price: "$1.00 / $5.00", badge: "Default" },
+    { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "claude", price: "$2.00 / $10.00", badge: "Latest" },
+    { id: "claude-opus-5-6", name: "Claude Opus 5.6", provider: "claude", price: "$4.00 / $20.00", badge: "Flagship" },
+    { id: "claude-fable-5-2", name: "Claude Fable 5.2", provider: "claude", price: "$8.00 / $40.00", badge: "Frontier" },
     { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00", badge: "Balanced" },
-    { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Flagship" },
+    { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Deep Analysis" },
     { id: "claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
   ],
   openai: [
     { id: "gpt-5.4-nano", name: "GPT-5.4 Nano", provider: "openai", price: "$0.05 / $0.20", badge: "Default" },
+    { id: "gpt-6-luna", name: "GPT-6 Luna", provider: "openai", price: "$0.10 / $0.50", badge: "Fast" },
+    { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", provider: "openai", price: "$1.00 / $5.00", badge: "Balanced" },
+    { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai", price: "$2.00 / $10.00", badge: "Recommended" },
+    { id: "gpt-6.2-astra", name: "GPT-6.2 Astra", provider: "openai", price: "$8.00 / $40.00" },
+    { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", provider: "openai", price: "$8.00 / $40.00", badge: "Flagship" },
     { id: "gpt-5.4-mini", name: "GPT-5.4 Mini", provider: "openai", price: "$0.15 / $0.60" },
     { id: "gpt-4o", name: "GPT-4o", provider: "openai", price: "$2.50 / $10.00" },
     { id: "gpt-4o-mini", name: "GPT-4o Mini", provider: "openai", price: "$0.15 / $0.60" },
@@ -124,7 +158,13 @@ export async function fetchAndApplyLivePricing(): Promise<Record<string, OpenRou
             pricing[rawId.replace("claude-4-6-sonnet", "anthropic/claude-sonnet-4.6")] ||
             pricing[rawId.replace("claude-5-opus", "anthropic/claude-opus-5")] ||
             pricing[rawId.replace("claude-4-6-opus", "anthropic/claude-opus-4.6")] ||
+            pricing[rawId.replace("claude-5-2-fable", "anthropic/claude-fable-5.2")] ||
+            pricing[rawId.replace("claude-fable-5-2", "anthropic/claude-fable-5.2")] ||
+            pricing[rawId.replace("claude-5-1-fable", "anthropic/claude-fable-5.1")] ||
+            pricing[rawId.replace("claude-fable-5-1", "anthropic/claude-fable-5.1")] ||
             pricing[rawId.replace("claude-5-fable", "anthropic/claude-fable-5.1")] ||
+            pricing[rawId.replace("gemini-4-helium", "google/gemini-helium")] ||
+            pricing[rawId.replace("gemini-helium", "google/gemini-4-helium")] ||
             pricing[rawId.replace("claude-4-5-haiku", "anthropic/claude-haiku-4.5")];
           if (live && live.formatted) {
             m.price = live.formatted;
@@ -188,15 +228,20 @@ export function getModelReasoningConfig(modelId: string, provider?: string): Mod
   const p = (provider || findProviderForModel(modelId) || "").toLowerCase();
   const mid = (modelId || "").toLowerCase();
 
-  // 1. Antigravity CLI Family (Gemini 4 Hydrogen/Carbon/Neon, Claude 5.5)
+  // 1. Antigravity CLI Family (Gemini 4 Hydrogen/Helium/Neon/Carbon, Claude 5.5/5.6)
   if (p === "cli_antigravity" || mid.startsWith("cli:antigravity")) {
-    if (mid.includes("claude-sonnet-5-5") || mid.includes("claude-opus-5-5")) {
+    if (
+      mid.includes("claude-sonnet-5-6") ||
+      mid.includes("claude-opus-5-6") ||
+      mid.includes("claude-sonnet-5-5") ||
+      mid.includes("claude-opus-5-5")
+    ) {
       return {
         supportsReasoning: true,
         supportedTiers: ["low", "medium", "high", "max"],
         defaultTier: "low",
         type: "budget",
-        note: "Claude 5.5 thinking tiers (Low, Medium, High, Max).",
+        note: "Claude 5.5/5.6 thinking tiers (Low, Medium, High, Max).",
       };
     }
     if (mid.includes("gemini-4-carbon") || mid.includes("gemini-3.1-pro")) {
@@ -262,6 +307,20 @@ export function getModelReasoningConfig(modelId: string, provider?: string): Mod
         note: "Legacy Gemini model (no extended thinking support).",
       };
     }
+    if (
+      mid.includes("gemini-4-hydrogen") ||
+      mid.includes("gemini-helium") ||
+      mid.includes("gemini-4-helium") ||
+      mid.includes("gemini-4-neon")
+    ) {
+      return {
+        supportsReasoning: true,
+        supportedTiers: ["low", "medium", "high", "extra"],
+        defaultTier: "low",
+        type: "budget",
+        note: "Gemini 4 thinking budget (Low, Medium, High, Extra).",
+      };
+    }
     return {
       supportsReasoning: true,
       supportedTiers: ["low", "medium", "high"],
@@ -272,14 +331,15 @@ export function getModelReasoningConfig(modelId: string, provider?: string): Mod
   }
 
   // 3. OpenAI & Codex Family (Hosted OpenAI, OpenRouter OpenAI, CLI Codex)
-  // o1, o3, o4, and GPT-5 models support reasoning effort: Low, Medium, High.
+  // o1, o3, o4, GPT-5, and GPT-6 models support reasoning effort: Low, Medium, High.
   if (
     p === "cli_codex" ||
     mid.startsWith("cli:codex") ||
     mid.includes("o1") ||
     mid.includes("o3") ||
     mid.includes("o4") ||
-    mid.includes("gpt-5")
+    mid.includes("gpt-5") ||
+    mid.includes("gpt-6")
   ) {
     return {
       supportsReasoning: true,

@@ -14,8 +14,13 @@ import {
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { safeInvoke } from "~/lib/ipc";
-import { LuRefreshCw } from "@qwikest/icons/lucide";
-import { CustomerDetailSlideOver } from "~/components/shop/CustomerDetailSlideOver";
+import { useAppContext } from "~/lib/app-context";
+import { getFallbackPublicSiteBase, resolvePublicSiteBase } from "~/lib/public-site-url";
+import { buildSmsSendUrl, buildWhatsAppSendUrl, isTauriRuntime, openExternalUrl } from "~/lib/media-actions";
+import { registerScrollUnpinListener } from "~/lib/table-sticky";
+import { LuRefreshCw, LuCopy, LuCheck, LuBell, LuMessageSquare, LuX } from "@qwikest/icons/lucide";
+import { WhatsAppIcon } from "~/components/shop/InvoicePrintModal";
+import { CustomerDetailSlideOver, type CustomerBillingContext } from "~/components/shop/CustomerDetailSlideOver";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 
 interface Customer extends CustomerBasic {
@@ -77,6 +82,158 @@ const STYLES = `
   .cust-refresh-spinning {
     animation: cust-spin 0.75s linear infinite;
   }
+  .cust-copy-link-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+  }
+  .cust-copy-link-btn:hover {
+    background: var(--field-fill, var(--surface-2));
+    color: var(--text-primary);
+    border-color: var(--border);
+  }
+  .cust-copy-link-btn.copied {
+    color: #10b981;
+    border-color: rgba(16, 185, 129, 0.4);
+    background: rgba(16, 185, 129, 0.1);
+  }
+  .cust-table-row {
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 120ms;
+  }
+  .cust-table-row:hover {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .cust-table-row:hover .cust-sticky-actions {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .cust-remind-btn {
+    padding: 0.375rem 0.625rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+  }
+  .cust-remind-btn:hover {
+    background: var(--field-fill, var(--surface-2));
+    color: var(--text-primary);
+    border-color: var(--border);
+  }
+  .cust-remind-btn.has-due {
+    color: var(--text-primary);
+  }
+  .cust-remind-label {
+    display: inline;
+  }
+  .cust-remind-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(2px);
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+  .cust-remind-sheet {
+    width: 100%;
+    max-width: 420px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    padding: 1.125rem;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.32);
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    box-sizing: border-box;
+  }
+  .cust-sheet-grabber {
+    display: none;
+  }
+  .cust-sheet-option-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    border-radius: 0.625rem;
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text-primary);
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    box-sizing: border-box;
+  }
+  .cust-sheet-option-btn:hover {
+    background: var(--field-fill, var(--surface-2));
+    border-color: var(--border);
+  }
+  .cust-sheet-copy-btn {
+    width: 3rem;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.625rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+    box-sizing: border-box;
+  }
+  .cust-sheet-copy-btn:hover {
+    background: var(--field-fill, var(--surface-2));
+    color: var(--text-primary);
+    border-color: var(--border);
+  }
+  .cust-sheet-copy-btn.copied {
+    color: #10b981;
+  }
+  .cust-sheet-cancel-btn {
+    width: 100%;
+    height: 2.5rem;
+    margin-top: 0.125rem;
+    border-radius: 0.625rem;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .cust-sheet-cancel-btn:hover {
+    background: var(--field-fill, var(--surface-2));
+    border-color: var(--border);
+  }
+  @keyframes custSheetSlideUp {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
   .cust-toolbar {
     display: flex;
     align-items: center;
@@ -131,11 +288,138 @@ const STYLES = `
     .cust-add-label-mobile {
       display: inline;
     }
+    .cust-remind-label {
+      display: none;
+    }
+    .cust-remind-btn {
+      padding: 0.375rem;
+    }
+    .cust-sticky-actions {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: var(--surface-2);
+      box-shadow: inset 1px 0 0 var(--border);
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    thead .cust-sticky-actions {
+      background: var(--surface-3);
+      z-index: 3;
+    }
+    [data-cust-scroll="true"][data-scrolled="true"] .cust-sticky-actions,
+    [data-cust-scroll="true"][data-scrolled="true"] thead .cust-sticky-actions {
+      position: static !important;
+      right: auto !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding-left: 0.5rem !important;
+      padding-right: 0.75rem !important;
+    }
+    .cust-remind-backdrop {
+      align-items: flex-end;
+      padding: 0;
+    }
+    .cust-remind-sheet {
+      max-width: 100%;
+      border-radius: 1.125rem 1.125rem 0 0;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+      padding: 0.625rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+      animation: custSheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .cust-sheet-grabber {
+      display: block;
+      width: 2.25rem;
+      height: 0.25rem;
+      border-radius: 9999px;
+      background: var(--border);
+      margin: 0 auto 0.125rem;
+    }
   }
 `;
 
 const fmtMoney = (n: number) =>
   `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function buildCustomerPortalUrl(c: Customer, resolvedBase: string): string {
+  const cleanPhone = (c.phone || "").trim();
+  const cleanEmail = (c.email || "").trim();
+  const cleanBase = resolvedBase.replace(/\/+$/, "");
+  if (!cleanPhone && !cleanEmail) {
+    return `${cleanBase}/b2b/`;
+  }
+  const url = new URL(`${cleanBase}/b2b/`);
+  url.searchParams.set("customers_id", c.id);
+  if (cleanPhone) url.searchParams.set("phone", cleanPhone);
+  if (cleanEmail) url.searchParams.set("email", cleanEmail);
+  return url.toString();
+}
+
+function buildCustomerReminderMessage(opts: {
+  customer: Customer;
+  context: CustomerBillingContext | null;
+  storeName: string;
+  portalUrl: string;
+}): string {
+  const { customer, context, storeName, portalUrl } = opts;
+  const outstanding = context?.outstanding_invoices || [];
+  const openingPrior = context?.opening_prior_dues ?? 0;
+  const totalDue = context?.credit_used ?? customer.credit_used ?? 0;
+
+  const lines: string[] = [
+    `Hello ${customer.name},`,
+    `Payment reminder from ${storeName}:`,
+    ``,
+  ];
+
+  const shown = outstanding.slice(0, 12);
+  const mentionedInvoicesTotal = shown.reduce((sum, inv) => sum + (inv.grand_total || 0), 0);
+
+  if (shown.length > 0) {
+    lines.push(`Pending Invoices:`);
+    for (const inv of shown) {
+      lines.push(`• ${inv.doc_number}: Due ${fmtMoney(inv.amount_due)} (Total: ${fmtMoney(inv.grand_total)})`);
+    }
+    if (outstanding.length > shown.length) {
+      lines.push(`• +${outstanding.length - shown.length} more pending invoice(s)`);
+    }
+  }
+
+  if (openingPrior > 0.005) {
+    lines.push(`Prior Dues: ${fmtMoney(openingPrior)}`);
+  }
+
+  if (shown.length > 0 || openingPrior > 0.005) {
+    lines.push(``);
+  }
+
+  lines.push(`Total Dues: ${fmtMoney(totalDue)}`);
+  lines.push(`Total Orders Value: ${fmtMoney(mentionedInvoicesTotal)}`);
+  lines.push(``);
+  lines.push(`View full details online:`);
+  lines.push(portalUrl);
+
+  return lines.join("\n");
+}
+
+async function copyPlainText(text: string): Promise<void> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  if (typeof document !== "undefined") {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+}
 
 const CustomerBalanceSummary = component$<{ customer: Customer }>(({ customer: c }) => (
   <>
@@ -169,6 +453,18 @@ const CustomerBalanceSummary = component$<{ customer: Customer }>(({ customer: c
 
 export default component$(() => {
   useStylesScoped$(STYLES);
+  const appState      = useAppContext();
+  const activeProfile = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value);
+  const siteBase      = useSignal<string>(getFallbackPublicSiteBase(activeProfile?.slug));
+  const copiedCustId  = useSignal<string | null>(null);
+  const custScrolled  = useSignal(false);
+  const touchStartX   = useSignal<number | null>(null);
+  const remindCust    = useSignal<Customer | null>(null);
+  const remindCtx     = useSignal<CustomerBillingContext | null>(null);
+  const remindStore   = useSignal<string>(activeProfile?.title || activeProfile?.slug || "Our Store");
+  const remindLoading = useSignal(false);
+  const copiedRemind  = useSignal(false);
+
   const customers     = useSignal<Customer[]>([]);
   const loading       = useSignal(true);
   const isRefreshing  = useSignal(false);
@@ -218,7 +514,135 @@ export default component$(() => {
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const slug = track(() => {
+      const p = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+      return p?.slug ?? "";
+    });
+    siteBase.value = await resolvePublicSiteBase(slug);
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => { await load(); });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const off = registerScrollUnpinListener("data-cust-scroll", (scrolled) => {
+      if (custScrolled.value !== scrolled) {
+        custScrolled.value = scrolled;
+      }
+    });
+    cleanup(off);
+  }, { strategy: "document-ready" });
+
+  const openRemindSheet = $(async (e: Event, c: Customer) => {
+    e.stopPropagation();
+    remindCust.value = c;
+    remindCtx.value = null;
+    copiedRemind.value = false;
+    remindLoading.value = true;
+    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+    remindStore.value = activeProf?.title || activeProf?.slug || "Our Store";
+    try {
+      const [ctx, cfg] = await Promise.all([
+        invoke<CustomerBillingContext>("shop_get_customer_billing_context", { customerId: c.id }).catch(() => null),
+        invoke<any>("fin_get_tax_config", {}).catch(() => null),
+      ]);
+      remindCtx.value = ctx;
+      if (cfg?.legal_name) {
+        remindStore.value = String(cfg.legal_name);
+      }
+    } finally {
+      remindLoading.value = false;
+    }
+  });
+
+  const handleSendReminder = $(async (channel: "sms" | "whatsapp") => {
+    const c = remindCust.value;
+    if (!c) return;
+    const phone = (remindCtx.value?.phone || c.phone || "").trim();
+    const email = (remindCtx.value?.email || c.email || "").trim();
+    if (!phone && !email) return;
+
+    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+    const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+    const mergedCust = { ...c, phone, email };
+    const portalUrl = buildCustomerPortalUrl(mergedCust, resolvedBase);
+    const text = buildCustomerReminderMessage({
+      customer: mergedCust,
+      context: remindCtx.value,
+      storeName: remindStore.value,
+      portalUrl,
+    });
+    const targetUrl = channel === "sms"
+      ? buildSmsSendUrl(text, phone)
+      : buildWhatsAppSendUrl(text, phone);
+
+    remindCust.value = null;
+    const opened = await openExternalUrl(targetUrl);
+    if (opened) return;
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: `Reminder for ${c.name}`, text });
+        return;
+      } catch { /* cancelled or unsupported */ }
+    }
+
+    if (typeof window !== "undefined" && !isTauriRuntime()) {
+      if (channel === "sms") {
+        window.location.href = targetUrl;
+      } else {
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+      }
+    }
+  });
+
+  const handleCopyRemindText = $(async () => {
+    const c = remindCust.value;
+    if (!c) return;
+    const phone = (remindCtx.value?.phone || c.phone || "").trim();
+    const email = (remindCtx.value?.email || c.email || "").trim();
+    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+    const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+    const mergedCust = { ...c, phone, email };
+    const text = buildCustomerReminderMessage({
+      customer: mergedCust,
+      context: remindCtx.value,
+      storeName: remindStore.value,
+      portalUrl: buildCustomerPortalUrl(mergedCust, resolvedBase),
+    });
+    try {
+      await copyPlainText(text);
+      copiedRemind.value = true;
+      setTimeout(() => {
+        copiedRemind.value = false;
+      }, 2000);
+    } catch (err) {
+      console.error("[Customers] Failed to copy reminder message:", err);
+    }
+  });
+
+  const handleCopyB2BLink = $(async (e: Event, c: Customer) => {
+    e.stopPropagation();
+    const cleanPhone = (c.phone || "").trim();
+    const cleanEmail = (c.email || "").trim();
+    if (!cleanPhone && !cleanEmail) return;
+
+    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+    const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+    const linkText = buildCustomerPortalUrl(c, resolvedBase);
+
+    try {
+      await copyPlainText(linkText);
+      copiedCustId.value = c.id;
+      setTimeout(() => {
+        if (copiedCustId.value === c.id) copiedCustId.value = null;
+      }, 2000);
+    } catch (err) {
+      console.error("[Customers] Failed to copy B2B portal link:", err);
+    }
+  });
 
   const handleRefresh = $(async () => {
     if (isRefreshing.value) return;
@@ -459,7 +883,37 @@ export default component$(() => {
           {search.value ? "No customers match your search." : "No customers added yet."}
         </div>
       ) : (
-        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+        <div
+          data-cust-scroll="true"
+          data-scrolled={custScrolled.value ? "true" : "false"}
+          onTouchStart$={(e) => {
+            touchStartX.value = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchMove$={(e, el) => {
+            const x = e.touches[0]?.clientX;
+            const movedLeft = touchStartX.value !== null && x !== undefined && touchStartX.value - x > 2;
+            if (el.scrollLeft > 1 || movedLeft) {
+              el.setAttribute("data-scrolled", "true");
+              if (!custScrolled.value) custScrolled.value = true;
+            }
+          }}
+          onTouchEnd$={(_, el) => {
+            touchStartX.value = null;
+            setTimeout(() => {
+              const scrolled = el.scrollLeft > 1;
+              el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+              custScrolled.value = scrolled;
+            }, 120);
+          }}
+          onWheel$={(e, el) => {
+            if (Math.abs(e.deltaX) > 1 || el.scrollLeft > 1) {
+              const scrolled = el.scrollLeft + e.deltaX > 1;
+              el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+              if (custScrolled.value !== scrolled) custScrolled.value = scrolled;
+            }
+          }}
+          style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflowX: "auto", WebkitOverflowScrolling: "touch" }}
+        >
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
             <thead>
               <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
@@ -471,6 +925,7 @@ export default component$(() => {
                 <th style={thStyle}>Orders</th>
                 <th style={thStyle}>Total Spent</th>
                 <th class="cust-desktop-col" style={thStyle}>Wallet (Credit) / Limit</th>
+                <th class={!custScrolled.value ? "cust-sticky-actions" : undefined} style={{ ...thStyle, textAlign: "right" }} />
               </tr>
             </thead>
             <tbody>
@@ -489,11 +944,31 @@ export default component$(() => {
 
                 return (
                   <tr key={c.id}
-                    onClick$={$(() => openDetail(c))}
-                    style={{ borderBottom: "1px solid var(--border)", cursor: "pointer", transition: "background 120ms" }}>
+                    class="cust-table-row"
+                    onClick$={$((e: MouseEvent) => {
+                      if ((e.target as HTMLElement | null)?.closest?.("button, a, [data-stop-row-click]")) {
+                        return;
+                      }
+                      openDetail(c);
+                    })}>
                     <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
                         <span>{c.name}</span>
+                        {((c.phone || "").trim() || (c.email || "").trim()) && (
+                          <button
+                            type="button"
+                            class={["cust-copy-link-btn", copiedCustId.value === c.id ? "copied" : ""].join(" ")}
+                            title={copiedCustId.value === c.id ? "B2B portal link copied!" : "Copy B2B portal link"}
+                            aria-label="Copy B2B portal link"
+                            onClick$={(e) => handleCopyB2BLink(e, c)}
+                          >
+                            {copiedCustId.value === c.id ? (
+                              <LuCheck style={{ width: "0.8125rem", height: "0.8125rem" }} />
+                            ) : (
+                              <LuCopy style={{ width: "0.8125rem", height: "0.8125rem" }} />
+                            )}
+                          </button>
+                        )}
                         {matchedPl && (
                           <span style={{ fontSize: "0.6875rem", background: "rgba(16, 185, 129, 0.1)", border: "1px solid rgba(16, 185, 129, 0.25)", color: "#10b981", borderRadius: "0.25rem", padding: "0.08rem 0.35rem", fontWeight: "600" }}>
                             {matchedPl.name} {matchedPl.discount_pct > 0 ? `(${matchedPl.discount_pct}% off)` : ""}
@@ -528,6 +1003,22 @@ export default component$(() => {
                     <td class="cust-desktop-col" style={balTdStyle}>
                       <CustomerBalanceSummary customer={c} />
                     </td>
+                    <td
+                      data-stop-row-click="true"
+                      class={!custScrolled.value ? "cust-sticky-actions" : undefined}
+                      style={{ padding: "0.625rem 0.5rem", paddingRight: "0.875rem", textAlign: "right", whiteSpace: "nowrap" }}
+                    >
+                      <button
+                        type="button"
+                        class={["cust-remind-btn", c.credit_used > 0 ? "has-due" : ""].join(" ")}
+                        title="Send payment reminder (SMS or WhatsApp)"
+                        aria-label="Send payment reminder"
+                        onClick$={(e) => openRemindSheet(e, c)}
+                      >
+                        <LuBell style={{ width: "0.9375rem", height: "0.9375rem" }} />
+                        <span class="cust-remind-label">Remind</span>
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
@@ -535,6 +1026,231 @@ export default component$(() => {
           </table>
         </div>
       )}
+
+      {/* Remind Action Sheet / Modal (Bottom Sheet on Mobile matching iOS) */}
+      {remindCust.value && (() => {
+        const c = remindCust.value!;
+        const phone = (remindCtx.value?.phone || c.phone || "").trim();
+        const email = (remindCtx.value?.email || c.email || "").trim();
+        const hasContact = Boolean(phone || email);
+        const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+        const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+        const mergedCust = { ...c, phone, email };
+        const previewText = buildCustomerReminderMessage({
+          customer: mergedCust,
+          context: remindCtx.value,
+          storeName: remindStore.value,
+          portalUrl: buildCustomerPortalUrl(mergedCust, resolvedBase),
+        });
+        const dueAmt = remindCtx.value?.credit_used ?? c.credit_used ?? 0;
+
+        return (
+          <div
+            class="cust-remind-backdrop"
+            onClick$={() => { remindCust.value = null; }}
+          >
+            <div
+              class="cust-remind-sheet"
+              onClick$={(e) => e.stopPropagation()}
+            >
+              <div class="cust-sheet-grabber" />
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: "0.9375rem", fontWeight: "700", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    Remind {c.name}
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
+                    {phone
+                      ? `Recipient: ${phone}`
+                      : email
+                        ? `Email: ${email} · search contact in app`
+                        : "Phone or email required"}
+                    {dueAmt > 0.005 ? ` · Due ${fmtMoney(dueAmt)}` : ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick$={() => { remindCust.value = null; }}
+                  aria-label="Close"
+                  style={{
+                    background: "transparent",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    color: "var(--text-secondary)",
+                    width: "1.75rem",
+                    height: "1.75rem",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuX style={{ width: "0.9375rem", height: "0.9375rem" }} />
+                </button>
+              </div>
+
+              {remindLoading.value ? (
+                <div
+                  style={{
+                    background: "var(--surface-1)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.5rem",
+                    padding: "0.875rem",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-secondary)",
+                    textAlign: "center",
+                  }}
+                >
+                  Loading pending invoices &amp; totals…
+                </div>
+              ) : !hasContact ? (
+                <>
+                  <div
+                    style={{
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "1px solid rgba(245, 158, 11, 0.3)",
+                      borderRadius: "0.5rem",
+                      padding: "0.75rem 0.875rem",
+                      fontSize: "0.8125rem",
+                      lineHeight: 1.45,
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    First add customer phone or email before sending a reminder. At least one contact detail is required to share reminders and web portal access.
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <button
+                      type="button"
+                      class="cust-sheet-option-btn"
+                      style={{ justifyContent: "center", fontWeight: "600", fontSize: "0.875rem" }}
+                      onClick$={() => {
+                        remindCust.value = null;
+                        openDetail(c);
+                      }}
+                    >
+                      Add Phone or Email
+                    </button>
+                    <button
+                      type="button"
+                      class="cust-sheet-cancel-btn"
+                      onClick$={() => { remindCust.value = null; }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      background: "var(--surface-1)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.5rem",
+                      padding: "0.625rem 0.75rem",
+                      fontSize: "0.75rem",
+                      lineHeight: 1.45,
+                      color: "var(--text-secondary)",
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      maxHeight: "10rem",
+                      overflowY: "auto",
+                    }}
+                  >
+                    {previewText}
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <button
+                      type="button"
+                      class="cust-sheet-option-btn"
+                      onClick$={() => handleSendReminder("sms")}
+                    >
+                      <span
+                        style={{
+                          width: "2.25rem",
+                          height: "2.25rem",
+                          borderRadius: "0.5rem",
+                          background: "rgba(59, 130, 246, 0.14)",
+                          color: "#3b82f6",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <LuMessageSquare style={{ width: "1.125rem", height: "1.125rem" }} />
+                      </span>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                          Send via SMS
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                          {phone ? `Open Messages for ${phone}` : "Open Messages to search contact"}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div style={{ display: "flex", alignItems: "stretch", gap: "0.5rem" }}>
+                      <button
+                        type="button"
+                        class="cust-sheet-option-btn"
+                        style={{ flex: 1, minWidth: 0 }}
+                        onClick$={() => handleSendReminder("whatsapp")}
+                      >
+                        <span
+                          style={{
+                            width: "2.25rem",
+                            height: "2.25rem",
+                            borderRadius: "0.5rem",
+                            background: "rgba(37, 211, 102, 0.14)",
+                            color: "#25D366",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <WhatsAppIcon style={{ width: "1.125rem", height: "1.125rem" }} />
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                            Send via WhatsApp
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                            {phone ? `Open WhatsApp chat for ${phone}` : "Open WhatsApp to search contact"}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        class={["cust-sheet-copy-btn", copiedRemind.value ? "copied" : ""].join(" ")}
+                        onClick$={handleCopyRemindText}
+                        title={copiedRemind.value ? "Reminder message copied!" : "Copy reminder message"}
+                        aria-label="Copy reminder message"
+                      >
+                        {copiedRemind.value ? (
+                          <LuCheck style={{ width: "1.0625rem", height: "1.0625rem" }} />
+                        ) : (
+                          <LuCopy style={{ width: "1.0625rem", height: "1.0625rem" }} />
+                        )}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="cust-sheet-cancel-btn"
+                      onClick$={() => { remindCust.value = null; }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Customer Detail Drawer */}
       <CustomerDetailSlideOver

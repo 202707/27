@@ -53,24 +53,24 @@ const tabItemStyle = (isActive: boolean) =>
    text-decoration: none; display: flex; align-items: center; gap: 0.4rem; height: 100%;
    box-sizing: border-box; transition: background 0.15s; white-space: nowrap;
    ${isActive
-     ? "background: var(--surface-2); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,0.1);"
-     : "background: transparent; color: var(--text-secondary);"
-   }`;
+    ? "background: var(--surface-2); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,0.1);"
+    : "background: transparent; color: var(--text-secondary);"
+  }`;
 
 const TABS = [
-  { label: "Products",  href: "/dashboard/shop/products",           icon: LuPackage,       soon: false },
-  { label: "Inventory", href: "/dashboard/shop/products/inventory", icon: LuWarehouse,     soon: false },
-  { label: "Billing",   href: "/dashboard/shop/products/billing",   icon: LuReceipt,       soon: false },
-  { label: "Reorder",   href: "/dashboard/shop/products/reorder",   icon: LuAlertTriangle, soon: false },
-  { label: "Orders",    href: "/dashboard/shop/products/orders",    icon: LuShoppingCart,  soon: true  },
+  { label: "Products", href: "/dashboard/shop/products", icon: LuPackage, soon: false },
+  { label: "Inventory", href: "/dashboard/shop/products/inventory", icon: LuWarehouse, soon: false },
+  { label: "Billing", href: "/dashboard/shop/products/billing", icon: LuReceipt, soon: false },
+  { label: "Reorder", href: "/dashboard/shop/products/reorder", icon: LuAlertTriangle, soon: false },
+  { label: "Orders", href: "#", icon: LuShoppingCart, soon: true },
   { label: "Analytics", href: "/dashboard/shop/products/billing/analytics", icon: LuBarChart3, soon: false },
 ] as const;
 
 export const ProductTabs = component$(() => {
   useStyles$(TAB_STYLES);
 
-  const loc           = useLocation();
-  const path          = loc.url.pathname.replace(/\/$/, "");
+  const loc = useLocation();
+  const path = loc.url.pathname.replace(/\/$/, "");
 
   const isActive = (href: string) => {
     const clean = href.replace(/\/$/, "");
@@ -86,7 +86,7 @@ export const ProductTabs = component$(() => {
       <div class="pt-desktop">
         {TABS.map(tab => {
           const active = isActive(tab.href);
-          const Icon   = tab.icon;
+          const Icon = tab.icon;
           return (
             <Link key={tab.href} href={tab.href} style={tabItemStyle(active)}>
               <Icon style="width:0.875rem;height:0.875rem;" />
@@ -119,7 +119,7 @@ export const ProductTabs = component$(() => {
         <div class="tabs-dock-slider">
           {TABS.map(tab => {
             const active = isActive(tab.href);
-            const Icon   = tab.icon;
+            const Icon = tab.icon;
             return (
               <Link
                 key={tab.href}

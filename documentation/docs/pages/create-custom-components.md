@@ -1,62 +1,80 @@
 ---
 title: "Create Custom Components"
-slug: "create-custom-components"
-seo_title: "Pages: Authoring Scoped HTML, CSS, and Editable Component Blocks"
-summary: "Build bespoke components tailored to unique business requirements and store them in your user_components library."
-excerpt: "Author bespoke custom blocks with scoped CSS, contenteditable fields, and field schemas in user_components."
-status: "published"
-order_index: 1
-collection_id: "col_pg_components"
+subtitle: "Author scoped HTML blocks with automatic form wiring"
+seo_title: "Pages: Author Scoped HTML Components and Connected Forms"
+slug: create-custom-components
+description: "Build custom page components in user_components with scoped CSS, editable data-field hooks, and automatic backing native Forms for /api/forms/[slug]/submit."
+app: pages
+collection: "Custom Components"
+type: how-to
+order: 1
+created: 2026-10-23
+updated: 2026-12-30
+status: published
+verified_from:
+  - src-tauri/src/commands/agents/tools/pages.rs
+  - businesskit-agent/src/tools/pages.ts
+  - businesskit-web/src/routes/api/forms/[slug]/submit/index.ts
+  - businesskit-web/src/components/pagex/registry.tsx
+related:
+  - pg-sections/section-blueprint-schemas
+  - pg-components/manage-component-library
+  - forms-get-started/what-is-forms
+  - forms-responses/view-submissions
+faq:
+  - q: "What happens if my custom component includes a <form> element?"
+    a: "When you save a custom component via component_create containing a <form> (or form_questions), BusinessKit automatically creates and publishes a native backing form in Forms and wires action='/api/forms/<slug>/submit' with data-bk-form-id and data-bk-form-slug."
+  - q: "Do custom component form submissions show up in the Forms app?"
+    a: "Yes. Visitors submitting custom component forms post to POST /api/forms/[slug]/submit, storing answers inside native submissions and form_analytics tables and firing active form_submitted automations."
 ---
 
-# Create Custom Components
-
-When native sections don't fit a specific design requirement, build bespoke blocks using `component_create`.
+When native blocks do not match a specific design, you or an agent can build reusable HTML and CSS blocks in `user_components` using `component_create`.
 
 ## Component Requirements
 
-1. **Scoped CSS**: Wrap all CSS rules under a unique component container class (e.g. `.comp-roi-calculator { ... }`).
+1. **Scoped CSS**: Scope every rule under a unique component class (for example, `.comp-lead-box { ... }`) using theme tokens (`var(--surface-1)`, `var(--surface-2)`, `var(--accent)`, `var(--text-primary)`).
 2. **In-Place Fields**: Add `contenteditable="true"` and `data-field="[name]"` to editable text nodes.
-3. **Structured Button Wrapping**: Wrap buttons with `<a href="#" data-field="btnUrl" data-element-type="link"><button data-field="btn" data-element-type="button">Text</button></a>`.
-4. **Field Schema**: Provide an array of editable fields (texts, colors, links) so the visual editor renders custom property controls.
+3. **Structured Buttons**: Wrap interactive links around buttons with `data-field` attributes so link targets stay editable.
+4. **Automatic Backing Form**: If the component contains a `<form>` with inputs, textareas, or selects (or passes `form_questions`), `component_create` automatically creates and publishes a native form in **Forms** first and injects `data-bk-form-id`, `data-bk-form-slug`, `action="/api/forms/<slug>/submit"`, and `method="POST"` into the component HTML.
+
+## How Custom Form Submissions Work Live
+
+On your deployed site, any component wired to `/api/forms/<slug>/submit` automatically submits asynchronously via `fetch`, displays inline validation and thank-you feedback, records responses inside **Forms** > **Submissions**, and triggers any active `form_submitted` Cloud Automations.
+
+## Next
+
+- [Section Blueprint Schemas](/docs/pg-sections/section-blueprint-schemas): Learn category schemas before generating components.
+- [View Submissions](/docs/forms-responses/view-submissions): Inspect responses collected from custom components.
 
 ## Content / CMS HTML Export
 
 ```html
-<h2>Authoring Custom Blocks</h2>
-<p>Custom components are stored in the <code>user_components</code> table and instantly become available in the visual builder drawer.</p>
+<p>When native blocks do not match a specific design, you or an agent can build reusable HTML and CSS blocks in <code>user_components</code> using <code>component_create</code>.</p>
+
 <div data-type="info-card" class="tech-callout tech-callout--info" role="note">
   <div class="tech-callout__content">
-    <p><strong>Note:</strong> Always utilize design tokens like <code>var(--surface-1)</code>, <code>var(--accent)</code>, and <code>var(--text-primary)</code> so custom components adapt cleanly to light and dark themes.</p>
+    <p><strong>Automatic Backing Forms:</strong> Components containing a <code>&lt;form&gt;</code> or <code>form_questions</code> automatically provision a published record in <strong>Forms</strong> and bind <code>action="/api/forms/&lt;slug&gt;/submit"</code>, <code>data-bk-form-id</code>, and <code>data-bk-form-slug</code> so submissions persist in your database and trigger <code>form_submitted</code> workflows.</p>
   </div>
 </div>
-<h2>Step-by-Step Creation Guide</h2>
+
+<h2>Authoring Workflow</h2>
 <div data-type="steps" class="tech-steps">
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">Step 1: Inspect Blueprint Schema</div>
+    <div data-type="step-title" class="tech-step__title">1. Inspect Category Blueprints</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Query <code>page_get_section_schema</code> for your target category to understand standard markup structure.</p>
+      <p>Call <code>page_get_section_schema</code> for the target category (including <code>Lead Capture</code>) before authoring markup.</p>
     </div>
   </div>
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">Step 2: Write Scoped HTML &amp; CSS</div>
+    <div data-type="step-title" class="tech-step__title">2. Write Scoped HTML, CSS, and Fields</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Construct semantic markup with <code>data-field</code> hooks and scoped styles under a dedicated class prefix.</p>
+      <p>Use theme variables, <code>data-field</code> attributes, and semantic <code>&lt;form&gt;</code> controls when collecting visitor responses.</p>
     </div>
   </div>
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">Step 3: Register Component in Library</div>
+    <div data-type="step-title" class="tech-step__title">3. Save and Attach to Pages</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Execute <code>component_create</code> with the component name, collection category, HTML, CSS, and field schema.</p>
-    </div>
-  </div>
-</div>
-<h2>Frequently Asked Questions</h2>
-<div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">How do I embed a custom component on a page?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>In the editor, open the section drawer and select your component from the Custom tab. Programmatically, add <code>{ type: "custom", component_id: "comp_xxx" }</code> to the page's section list.</p>
+      <p>Run <code>component_create</code> to save the block (and auto-wire any backing form), then insert it from the Custom tab or view collected entries in <a href="/docs/forms-responses/view-submissions">View Submissions</a>.</p>
     </div>
   </div>
 </div>

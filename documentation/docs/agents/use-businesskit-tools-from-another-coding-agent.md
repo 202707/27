@@ -1,68 +1,45 @@
 ---
 title: "MCP Tool Access"
-subtitle: "Bridge External Coding Agents via Model Context Protocol"
-seo_title: "Agents: Using BusinessKit MCP Tools from External Agents"
+subtitle: "Connect external coding agents with strict profile locking"
+seo_title: "Agents: BusinessKit MCP Server and Per-Profile Isolation"
 slug: use-businesskit-tools-from-another-coding-agent
-description: "Expose BusinessKit database tools to external agents like Claude Code or Cursor using the built-in stdio Model Context Protocol server. Connect tools safely."
+description: "Expose BusinessKit's 140 tools across 12 domains via the built-in stdio MCP server or standalone @businesskit/agent with strict per-profile locking."
 app: agents
 collection: "Connect External Agents"
-type: recipe
+type: how-to
 order: 12
 created: 2026-10-23
-updated: 2026-11-21
-status: publish
+updated: 2026-12-30
+status: published
 verified_from:
-  - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/mcp_server.rs
   - src-tauri/src/commands/agents/tools/mod.rs
+  - businesskit-agent/src/server.ts
+  - businesskit-agent/tools.json
 related:
-  - agents/what-agent-tools-can-do
-  - agents/see-which-tools-are-available
-  - agents/keep-agents-away-from-account-credentials
-  - settings-account/how-data-is-stored
+  - agents/what-are-agents
+  - ag-cli/where-agent-files-go
+  - sa-storage/how-data-is-stored
 faq:
   - q: "What protocol does BusinessKit use to connect external coding agents?"
-  - a: "BusinessKit uses the open Model Context Protocol (MCP) over standard input and output (stdio) using JSON-RPC 2.0 messages."
-  - q: "Can external agents access central database passwords or organization settings?"
-  - a: "No. The MCP server connects strictly to the active profile's UserDB via TursoConn, with zero access to the central database or credentials."
-  - q: "How do I configure Claude Code or Cursor to use BusinessKit tools?"
-  - a: "Add an entry to your external agent's mcpServers config that runs the BusinessKit binary with the --mcp and --profile flags."
+    a: "BusinessKit uses the Model Context Protocol (MCP) over stdio (JSON-RPC 2.0) in the desktop binary (--mcp --profile <id>) and standalone @businesskit/agent, plus authenticated HTTP /mcp on your profile's Cloudflare Worker."
+  - q: "Can an external MCP session switch to another client's business profile?"
+    a: "No. Launching the built-in server with --profile <id> locks the session to that single profile, hides profile_switch and per-tool profile_id overrides, and rejects mismatched profile arguments."
+  - q: "How should I connect standalone @businesskit/agent for multiple businesses?"
+    a: "Use one separate @businesskit/agent workspace clone per business profile. Multi-profile --all setups and profile_switch are disabled in standalone agent clones to prevent cross-client writes."
 ---
 
-**BusinessKit includes an embedded Model Context Protocol (MCP) server that exposes your profile's operational tools to external coding agents.** By launching the desktop binary in MCP mode, external AI assistants like Claude Code, Cursor, or Windsurf can inspect your catalog, draft invoices, receive supplier shipments, and query stock levels over standard JSON-RPC 2.0.
+BusinessKit provides an embedded Model Context Protocol (MCP) server inside the desktop binary plus a standalone `@businesskit/agent` stdio server so external coding agents like Claude Code, Cursor, Codex, or Antigravity can run business operations safely inside one target profile.
 
-## How the MCP Server Operates
+## Profile Locking and Tool Parity
 
-The MCP server connects external developer tools directly to your profile database while enforcing strict security boundaries:
+- **Built-in Desktop MCP (`--mcp --profile <id>`)**: Exposes `138` operational tools across `12` domains (Shop, CRM, Content, Pages, Forms, Domains, Inbox, Social, Automation, Artifacts, Agents, System). Passing `--profile <id>` locks the process to that single profile, removes `profile_switch` and `profile_id` overrides from `tools/list`, and rejects mismatched profile calls.
+- **Standalone `@businesskit/agent` (`140` tools)**: Designed as **one workspace clone per client** (`PROFILE_ID` validated against the database at startup, refusing unexpanded placeholders or `--all`).
+- **Cloudflare Worker `/mcp` (`131` tools)**: Exposes curated Worker-safe tools and routes destructive actions (`content_delete`, `collection_delete`, publishing `content_update`, live `page_publish`) into `worker_mcp_approval` for human sign-off in the app.
 
-```text
-External Coding Agent (Claude Code / Cursor / Windsurf)
-                          │
-                          │ Stdio JSON-RPC 2.0
-                          ▼
-┌─────────────────────────────────────────────────────────┐
-│ BusinessKit MCP Stdio Server (mcp_server.rs)            │
-│ Executed via: `./businesskit --mcp --profile <id>`      │
-│                                                         │
-│ - Reads JSON-RPC requests on stdin                      │
-│ - Writes responses exclusively to stdout                │
-│ - Sends debug logs strictly to stderr                   │
-│ - Connects only to active profile UserDB via TursoConn  │
-└─────────────────────────┬───────────────────────────────┘
-                          │
-                          ▼
-┌─────────────────────────────────────────────────────────┐
-│ Profile Toolbelt Registry (tools/mod.rs)                │
-│ - `inventory_receive_purchase_invoice`                  │
-│ - `product_update_pricing`                              │
-│ - `invoice_create` & `invoice_send`                     │
-│ - `contact_create` & `blog_post_create`                 │
-└─────────────────────────────────────────────────────────┘
-```
+## Configure External Coding Agents
 
-## Configuring External Agents
-
-To connect an external assistant, add BusinessKit to your agent's MCP configuration file (such as `~/.claude/claude_desktop_config.json` or `.cursor/mcp.json`):
+Add BusinessKit with an explicit `--profile` ID to your agent's MCP config (or open a per-profile workspace from the Agent Hub where BusinessKit merges configs without overwriting unrelated servers):
 
 ```json
 {
@@ -72,171 +49,84 @@ To connect an external assistant, add BusinessKit to your agent's MCP configurat
       "args": [
         "--mcp",
         "--profile",
-        "prof_retail_01"
+        "YOUR_PROFILE_ID"
       ]
     }
   }
 }
 ```
 
-Alternatively, you can export the environment variable `BK_PROFILE_ID=prof_retail_01` to define the target profile context.
+## Safe Workspace Updates and Security Guardrails
 
-## Available Toolbelt Capabilities
+- **Context preservation**: When reopening an existing `@businesskit/agent` workspace folder, BusinessKit snapshots your `context/` directory and uses fast-forward updates (`merge --ff-only`), skipping updates with a visible chat/terminal warning if tracked files were edited.
+- **External IDE limit for Antigravity (`agy`)**: App-launched Antigravity chats and PTY tabs are guarded per profile automatically; external IDE windows share the global MCP config saved most recently.
+- **Human-only approvals**: No MCP tool accepts an `approved` self-approval argument for inbox sends, deletes, or live publishes.
 
-Once connected, the external agent can invoke both bare and namespaced tool commands:
+## Next
 
-| Tool Identifier | What the External Agent Can Do |
-| --- | --- |
-| `inventory_receive_purchase_invoice` | Ingest supplier invoices and increase inventory counts |
-| `product_update_pricing` | Update retail selling prices and wholesale price lists |
-| `inventory_add_stock` | Record verified warehouse physical stock counts |
-| `invoice_create` | Draft customer invoices and sales orders |
-| `contact_create` | Insert new leads and accounts into the CRM |
-| `system_get_capabilities` | Discover available profile tools dynamically |
-
-For a complete breakdown of tool operations, review [What Agent Tools Can Do](/docs/agents/what-agent-tools-can-do).
-
-## Strict Security Isolation
-
-The MCP server adheres to strict architectural guardrails:
-
-- **UserDB Only**: The runtime carries credentials exclusively for the specified profile database.
-- **Zero Central DB Access**: External agents have no query path to user tables, password hashes, or organization licenses.
-- **Standard Protocol Compliance**: All stderr logging is isolated, ensuring zero corruption of JSON-RPC standard output channels.
-
-Review [Keep Agents Away from Account Credentials](/docs/agents/keep-agents-away-from-account-credentials) for full security details.
-
-## Related Documentation
-
-- [What Agent Tools Can Do](/docs/agents/what-agent-tools-can-do): Technical capabilities of the agent toolbelt.
-- [See Which Tools Are Available](/docs/agents/see-which-tools-are-available): Viewing active tools in your profile.
-- [Keep Agents Away from Account Credentials](/docs/agents/keep-agents-away-from-account-credentials): Security controls and credential protection.
-- [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding the database architecture.
+- [What Are Agents](/docs/ag-get-started/what-are-agents): Compare Hosted, CLI, and terminal agent modes.
+- [Agent Files](/docs/ag-cli/where-agent-files-go): See where profile workspaces and configs live.
+- [Data Storage](/docs/sa-storage/how-data-is-stored): Review central vs. profile Turso database isolation.
 
 ## Content / CMS HTML Export
 
 ```html
-<p><strong>BusinessKit includes an embedded Model Context Protocol (MCP) server that exposes your profile's operational tools to external coding agents.</strong> By launching the desktop binary in MCP mode, external AI assistants like Claude Code, Cursor, or Windsurf can inspect your catalog, draft invoices, receive supplier shipments, and query stock levels over standard JSON-RPC 2.0.</p>
+<p>BusinessKit provides an embedded Model Context Protocol (MCP) server inside the desktop binary plus a standalone <code>@businesskit/agent</code> stdio server so external coding agents like Claude Code, Cursor, Codex, or Antigravity can run business operations safely inside one target profile.</p>
 
-<h2>How the MCP Server Operates</h2>
+<div data-type="info-card" class="tech-callout tech-callout--info" role="note">
+  <div class="tech-callout__content">
+    <p><strong>Strict Per-Profile Isolation:</strong> Launching the built-in MCP server with <code>--profile &lt;id&gt;</code> locks that process to one profile, hides <code>profile_switch</code> and <code>profile_id</code> arguments, and rejects any cross-profile call.</p>
+  </div>
+</div>
 
-<p>The MCP server connects external developer tools directly to your profile database while enforcing strict security boundaries:</p>
+<h2>MCP Surfaces &amp; Tool Parity</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Surface</th>
+      <th>Tool Count</th>
+      <th>Profile Scope &amp; Guardrails</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Built-in Desktop MCP</strong> (<code>--mcp --profile</code>)</td>
+      <td><code>138</code> tools across <code>12</code> domains</td>
+      <td>Locked to the specified <code>--profile</code> ID; no access to central passwords or tokens</td>
+    </tr>
+    <tr>
+      <td><strong>Standalone <code>@businesskit/agent</code></strong></td>
+      <td><code>140</code> tools across <code>12</code> domains</td>
+      <td>One clone per client; validates <code>PROFILE_ID</code> exists; <code>--all</code> and <code>profile_switch</code> disabled</td>
+    </tr>
+    <tr>
+      <td><strong>Cloudflare Worker <code>/mcp</code></strong></td>
+      <td><code>131</code> allowlisted tools</td>
+      <td>Requires <code>profileId</code>; queues deletes and live publishes into <code>worker_mcp_approval</code></td>
+    </tr>
+  </tbody>
+</table>
 
-<pre><code class="language-plaintext">External Coding Agent (Claude Code / Cursor / Windsurf)
-                          │
-                          │ Stdio JSON-RPC 2.0
-                          ▼
-┌─────────────────────────────────────────────────────────┐
-│ BusinessKit MCP Stdio Server (mcp_server.rs)            │
-│ Executed via: `./businesskit --mcp --profile &lt;id&gt;`      │
-│                                                         │
-│ - Reads JSON-RPC requests on stdin                      │
-│ - Writes responses exclusively to stdout                │
-│ - Sends debug logs strictly to stderr                   │
-│ - Connects only to active profile UserDB via TursoConn  │
-└─────────────────────────┬───────────────────────────────┘
-                          │
-                          ▼
-┌─────────────────────────────────────────────────────────┐
-│ Profile Toolbelt Registry (tools/mod.rs)                │
-│ - `inventory_receive_purchase_invoice`                  │
-│ - `product_update_pricing`                              │
-│ - `invoice_create` &amp; `invoice_send`                     │
-│ - `contact_create` &amp; `blog_post_create`                 │
-└─────────────────────────────────────────────────────────┘</code></pre>
-
-<h2>Configuring External Agents</h2>
-
-<p>To connect an external assistant, add BusinessKit to your agent's MCP configuration file (such as <code>~/.claude/claude_desktop_config.json</code> or <code>.cursor/mcp.json</code>):</p>
-
-<pre><code class="language-json">{
-  &quot;mcpServers&quot;: {
-    &quot;businesskit&quot;: {
-      &quot;command&quot;: &quot;/Applications/BusinessKit.app/Contents/MacOS/businesskit&quot;,
-      &quot;args&quot;: [
-        &quot;--mcp&quot;,
-        &quot;--profile&quot;,
-        &quot;prof_retail_01&quot;
+<h2>Configure External Agents</h2>
+<p>Add BusinessKit with an explicit <code>--profile</code> flag in your MCP configuration:</p>
+<pre data-filename="mcp_config.json"><code class="language-json">{
+  "mcpServers": {
+    "businesskit": {
+      "command": "/Applications/BusinessKit.app/Contents/MacOS/businesskit",
+      "args": [
+        "--mcp",
+        "--profile",
+        "YOUR_PROFILE_ID"
       ]
     }
   }
 }</code></pre>
 
-<p>Alternatively, you can export the environment variable <code>BK_PROFILE_ID=prof_retail_01</code> to define the target profile context.</p>
-
-<h2>Available Toolbelt Capabilities</h2>
-
-<p>Once connected, the external agent can invoke both bare and namespaced tool commands:</p>
-
-<table>
-  <thead>
-    <tr>
-      <th>Tool Identifier</th>
-      <th>What the External Agent Can Do</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>inventory_receive_purchase_invoice</code></td>
-      <td>Ingest supplier invoices and increase inventory counts</td>
-    </tr>
-    <tr>
-      <td><code>product_update_pricing</code></td>
-      <td>Update retail selling prices and wholesale price lists</td>
-    </tr>
-    <tr>
-      <td><code>inventory_add_stock</code></td>
-      <td>Record verified warehouse physical stock counts</td>
-    </tr>
-    <tr>
-      <td><code>invoice_create</code></td>
-      <td>Draft customer invoices and sales orders</td>
-    </tr>
-    <tr>
-      <td><code>contact_create</code></td>
-      <td>Insert new leads and accounts into the CRM</td>
-    </tr>
-    <tr>
-      <td><code>system_get_capabilities</code></td>
-      <td>Discover available profile tools dynamically</td>
-    </tr>
-  </tbody>
-</table>
-
-<p>For a complete breakdown of tool operations, review <a href="/docs/agents/what-agent-tools-can-do">What Agent Tools Can Do</a>.</p>
-
-<h2>Strict Security Isolation</h2>
-
-<p>The MCP server adheres to strict architectural guardrails:</p>
-
+<h2>Workspace Updates &amp; Approval Safety</h2>
 <ul>
-  <li><strong>UserDB Only</strong>: The runtime carries credentials exclusively for the specified profile database.</li>
-  <li><strong>Zero Central DB Access</strong>: External agents have no query path to user tables, password hashes, or organization licenses.</li>
-  <li><strong>Standard Protocol Compliance</strong>: All stderr logging is isolated, ensuring zero corruption of JSON-RPC standard output channels.</li>
+  <li><strong>Safe Fast-Forward Updates:</strong> Reopening a workspace preserves your local <code>context/</code> files and skips automatic updates with a visible warning if tracked files were modified.</li>
+  <li><strong>No Self-Approval Flags:</strong> No MCP tool accepts an <code>approved</code> override; outbound inbox sends, deletes, and publishing updates must be approved by a human inside the app.</li>
 </ul>
 
-<p>Review <a href="/docs/agents/keep-agents-away-from-account-credentials">Keep Agents Away from Account Credentials</a> for full security details.</p>
-
-<h2>Frequently Asked Questions</h2>
-
-<div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">What protocol does BusinessKit use to connect external coding agents?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>BusinessKit uses the open Model Context Protocol (MCP) over standard input and output (stdio) using JSON-RPC 2.0 messages.</p>
-    </div>
-  </div>
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">Can external agents access central database passwords or organization settings?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>No. The MCP server connects strictly to the active profile's UserDB via TursoConn, with zero access to the central database or credentials.</p>
-    </div>
-  </div>
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">How do I configure Claude Code or Cursor to use BusinessKit tools?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>Add an entry to your external agent's mcpServers config that runs the BusinessKit binary with the --mcp and --profile flags.</p>
-    </div>
-  </div>
-</div>
+<p>Compare modes in <a href="/docs/ag-get-started/what-are-agents">What Are Agents</a> or check storage boundaries in <a href="/docs/sa-storage/how-data-is-stored">Data Storage</a>.</p>
 ```

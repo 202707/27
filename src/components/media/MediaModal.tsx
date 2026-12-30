@@ -59,6 +59,8 @@ export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploade
 
   // Format selection signal: 'avif' (default) | 'webp' | 'original'
   const convertFormat = useSignal<"avif" | "webp" | "original">("avif");
+  const isDragging = useSignal(false);
+  const dragDepth = useSignal(0);
 
   // Form Signals
   const uploadUrl = useSignal("");
@@ -84,7 +86,7 @@ export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploade
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const isOpen = track(() => open.value);
     if (isOpen) {
       error.value = null;
@@ -93,13 +95,25 @@ export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploade
       uploadUrl.value = "";
       uploadFileName.value = "";
       uploadAltText.value = "";
+      isDragging.value = false;
+      dragDepth.value = 0;
       checkStatus();
+
+      // Prevent the webview from navigating away if a file is dropped outside the dropzone
+      const preventNav = (ev: DragEvent) => {
+        ev.preventDefault();
+      };
+      window.addEventListener("dragover", preventNav);
+      window.addEventListener("drop", preventNav);
+      cleanup(() => {
+        window.removeEventListener("dragover", preventNav);
+        window.removeEventListener("drop", preventNav);
+      });
     }
   });
 
-  const handlePickFile = $(async (e: Event) => {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (!file) return;
+  const uploadFile = $(async (file: File) => {
+    if (uploading.value) return;
 
     if (storageProvider.value === "r2" && !r2Connected.value) {
       error.value = "Cloudflare R2 is not connected. Please configure R2 in Settings → Connections first.";
@@ -162,6 +176,22 @@ export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploade
       uploading.value = false;
       conversionInfo.value = null;
     }
+  });
+
+  const handlePickFile = $(async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    await uploadFile(file);
+  });
+
+  const handleDropFile = $(async (e: DragEvent) => {
+    isDragging.value = false;
+    dragDepth.value = 0;
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    await uploadFile(file);
   });
 
   const handleSaveUrl = $(async () => {
@@ -280,13 +310,46 @@ export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploade
           </div>
         ) : (
           /* Upload Dropzone */
-          <div style={{ border: "2px dashed var(--border)", borderRadius: "0.5rem", padding: "1.5rem 1rem", textAlign: "center", background: "var(--surface2)" }}>
+          <div
+            preventdefault:dragenter
+            preventdefault:dragover
+            preventdefault:drop
+            onDragEnter$={() => {
+              dragDepth.value += 1;
+              isDragging.value = true;
+            }}
+            onDragOver$={(e) => {
+              if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = uploading.value ? "none" : "copy";
+              }
+              if (!isDragging.value) {
+                isDragging.value = true;
+              }
+            }}
+            onDragLeave$={() => {
+              dragDepth.value = Math.max(0, dragDepth.value - 1);
+              if (dragDepth.value === 0) {
+                isDragging.value = false;
+              }
+            }}
+            onDrop$={handleDropFile}
+            style={{
+              border: isDragging.value ? "2px dashed var(--accent)" : "2px dashed var(--border)",
+              borderRadius: "0.5rem",
+              padding: "1.5rem 1rem",
+              textAlign: "center",
+              background: isDragging.value ? "rgba(99,102,241,0.08)" : "var(--surface2)",
+              transition: "border-color 0.15s ease, background-color 0.15s ease",
+            }}
+          >
             <LuZap style={{ width: "2.25rem", height: "2.25rem", color: "var(--accent)", margin: "0 auto 0.5rem" }} />
             <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.25rem" }}>
-              Upload to {storageProvider.value === "webflow" ? "Webflow Assets API" : "Cloudflare R2 Bucket"}
+              {isDragging.value
+                ? `Drop file to upload to ${storageProvider.value === "webflow" ? "Webflow Assets" : "Cloudflare R2"}`
+                : `Upload to ${storageProvider.value === "webflow" ? "Webflow Assets API" : "Cloudflare R2 Bucket"}`}
             </div>
             <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
-              Select image conversion format below, then browse local file:
+              Drag & drop a file here, or select format below and browse:
             </div>
 
             {/* Format Selection Option Controls */}

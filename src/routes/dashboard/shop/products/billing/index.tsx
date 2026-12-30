@@ -19,6 +19,7 @@ import {
   LuX,
   LuUser,
   LuCreditCard,
+  LuEye,
 } from "@qwikest/icons/lucide";
 import { NewBillModal, type BilledResult, type PrefillBillLine } from "~/components/shop/NewBillModal";
 import { CustomNewBill } from "~/components/shop/CustomNewBill";
@@ -30,9 +31,46 @@ import { InvoicePrintModal, openWhatsAppInvoice } from "~/components/shop/Invoic
 import { OnlineOrderReviewSlideOver } from "~/components/shop/OnlineOrderReviewSlideOver";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import { fmtMoney } from "~/lib/fin-format";
+import { registerScrollUnpinListener } from "~/lib/table-sticky";
 import { ProductsCtx } from "../layout";
 
 const PAGE = 30;
+
+const renderOrderStatusBadge = (status: string) => {
+  const isInvoiced = status === "invoiced";
+  const isRejected = status === "rejected";
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        padding: "0.15rem 0.6rem",
+        borderRadius: "9999px",
+        fontSize: "0.75rem",
+        fontWeight: 600,
+        textTransform: "capitalize",
+        whiteSpace: "nowrap",
+        background: isInvoiced
+          ? "rgba(16,185,129,0.12)"
+          : isRejected
+            ? "rgba(239,68,68,0.12)"
+            : "rgba(59,130,246,0.12)",
+        color: isInvoiced
+          ? "#10b981"
+          : isRejected
+            ? "#ef4444"
+            : "#3b82f6",
+        border: `1px solid ${isInvoiced
+            ? "rgba(16,185,129,0.3)"
+            : isRejected
+              ? "rgba(239,68,68,0.3)"
+              : "rgba(59,130,246,0.3)"
+          }`,
+      }}
+    >
+      {status.replace("_", " ")}
+    </span>
+  );
+};
 
 interface Invoice extends InvoiceBasic {
   channel?: string;
@@ -451,6 +489,89 @@ const STYLES = `
     border-radius: 3px;
     background: var(--accent, #3b82f6);
   }
+  .b2b-table-row {
+    border-bottom: 1px solid var(--border);
+  }
+  .b2b-table-row:hover {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .b2b-table-row:hover .b2b-sticky-actions {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .b2b-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    justify-content: flex-end;
+  }
+  .b2b-action-btn {
+    padding: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+  }
+  .b2b-action-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--accent, #3b82f6);
+  }
+  .b2b-action-btn.view {
+    padding: 0.375rem 0.625rem;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .b2b-mobile-status-col {
+    display: none;
+  }
+  .b2b-desktop-status-col {
+    display: table-cell;
+  }
+  @media (max-width: 640px) {
+    .b2b-mobile-status-col {
+      display: table-cell;
+    }
+    .b2b-desktop-status-col {
+      display: none;
+    }
+    .b2b-view-label {
+      display: none;
+    }
+    .b2b-action-btn.view {
+      padding: 0.375rem;
+    }
+    .b2b-row-actions {
+      gap: 0.35rem;
+    }
+    .b2b-sticky-actions {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: var(--surface-2);
+      box-shadow: inset 1px 0 0 var(--border);
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    thead .b2b-sticky-actions {
+      background: var(--surface-3);
+      z-index: 3;
+    }
+    [data-b2b-scroll="true"][data-scrolled="true"] .b2b-sticky-actions,
+    [data-b2b-scroll="true"][data-scrolled="true"] thead .b2b-sticky-actions {
+      position: static !important;
+      right: auto !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding-left: 0.5rem !important;
+      padding-right: 0.75rem !important;
+    }
+  }
 `;
 
 export default component$(() => {
@@ -479,6 +600,8 @@ export default component$(() => {
   const loadingMoreOrders = useSignal(false);
   const pickedOrderId = useSignal<string | null>(null);
   const showOrderReview = useSignal(false);
+  const b2bScrolled = useSignal(false);
+  const b2bTouchStartX = useSignal<number | null>(null);
 
   const invoices = useSignal<Invoice[]>(store.invoices as Invoice[]);
   const statsInvoices = useSignal<Invoice[]>(store.invoices as Invoice[]);
@@ -760,6 +883,16 @@ export default component$(() => {
 
   // Success toast
   const lastBilled = useSignal<BilledResult | null>(null);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const off = registerScrollUnpinListener("data-b2b-scroll", (scrolled) => {
+      if (b2bScrolled.value !== scrolled) {
+        b2bScrolled.value = scrolled;
+      }
+    });
+    cleanup(off);
+  }, { strategy: "document-ready" });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
@@ -1296,6 +1429,7 @@ export default component$(() => {
               type="button"
               class={["pb-tab-btn", activeTab.value === "orders" ? "active" : ""].join(" ")}
               onClick$={$(() => {
+                b2bScrolled.value = false;
                 activeTab.value = "orders";
                 if (salesOrders.value.length === 0) {
                   loadSalesOrders();
@@ -1574,6 +1708,35 @@ export default component$(() => {
           </div>
         ) : (
           <div
+            key="b2b-table-wrap"
+            data-b2b-scroll="true"
+            data-scrolled={b2bScrolled.value ? "true" : "false"}
+            onTouchStart$={(e) => {
+              b2bTouchStartX.value = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchMove$={(e, el) => {
+              const x = e.touches[0]?.clientX;
+              const movedLeft = b2bTouchStartX.value !== null && x !== undefined && b2bTouchStartX.value - x > 2;
+              if (el.scrollLeft > 1 || movedLeft) {
+                el.setAttribute("data-scrolled", "true");
+                if (!b2bScrolled.value) b2bScrolled.value = true;
+              }
+            }}
+            onTouchEnd$={(_, el) => {
+              b2bTouchStartX.value = null;
+              setTimeout(() => {
+                const scrolled = el.scrollLeft > 1;
+                el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+                b2bScrolled.value = scrolled;
+              }, 120);
+            }}
+            onWheel$={(e, el) => {
+              if (Math.abs(e.deltaX) > 1 || el.scrollLeft > 1) {
+                const scrolled = el.scrollLeft + e.deltaX > 1;
+                el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+                if (b2bScrolled.value !== scrolled) b2bScrolled.value = scrolled;
+              }
+            }}
             style={{
               background: "var(--surface-2)",
               border: "1px solid var(--border)",
@@ -1582,14 +1745,17 @@ export default component$(() => {
               WebkitOverflowScrolling: "touch",
             }}
           >
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr style={{ background: "var(--surface-3)" }}>
+            <table key="b2b-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead key="b2b-thead">
+                <tr key="b2b-head-row" style={{ background: "var(--surface-3)" }}>
                   <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                     #
                   </th>
                   <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                     Date
+                  </th>
+                  <th class="b2b-mobile-status-col" style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
+                    Status
                   </th>
                   <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                     Retailer / Customer
@@ -1597,15 +1763,13 @@ export default component$(() => {
                   <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                     Channel
                   </th>
-                  <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
+                  <th class="b2b-desktop-status-col" style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                     Status
                   </th>
                   <th style={{ textAlign: "right", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                     Total Amount
                   </th>
-                  <th style={{ textAlign: "right", fontSize: "0.75rem", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
-                    Action
-                  </th>
+                  <th class={!b2bScrolled.value ? "b2b-sticky-actions" : undefined} style={{ textAlign: "right", fontSize: "0.75rem", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }} />
                 </tr>
               </thead>
               <tbody>
@@ -1620,7 +1784,7 @@ export default component$(() => {
                   return (
                     <tr
                       key={order.id}
-                      class="billing-table-row"
+                      class="b2b-table-row"
                       onClick$={() => {
                         pickedOrderId.value = order.id;
                         showOrderReview.value = true;
@@ -1633,6 +1797,9 @@ export default component$(() => {
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                         {dateStr}
                       </td>
+                      <td class="b2b-mobile-status-col" style={{ padding: "0.6875rem 0.875rem", whiteSpace: "nowrap" }}>
+                        {renderOrderStatusBadge(order.status)}
+                      </td>
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-primary)", maxWidth: "14rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         <div style={{ fontWeight: 600 }}>{order.customer_name || "Direct Retail Buyer"}</div>
                         {order.customer_phone && (
@@ -1642,60 +1809,38 @@ export default component$(() => {
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-secondary)", textTransform: "capitalize", whiteSpace: "nowrap" }}>
                         {order.channel || "online"}
                       </td>
-                      <td style={{ padding: "0.6875rem 0.875rem" }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "0.15rem 0.6rem",
-                            borderRadius: "9999px",
-                            fontSize: "0.75rem",
-                            fontWeight: 600,
-                            textTransform: "capitalize",
-                            background: order.status === "invoiced"
-                              ? "rgba(16,185,129,0.12)"
-                              : order.status === "rejected"
-                                ? "rgba(239,68,68,0.12)"
-                                : "rgba(59,130,246,0.12)",
-                            color: order.status === "invoiced"
-                              ? "#10b981"
-                              : order.status === "rejected"
-                                ? "#ef4444"
-                                : "#3b82f6",
-                            border: `1px solid ${order.status === "invoiced"
-                                ? "rgba(16,185,129,0.3)"
-                                : order.status === "rejected"
-                                  ? "rgba(239,68,68,0.3)"
-                                  : "rgba(59,130,246,0.3)"
-                              }`,
-                          }}
-                        >
-                          {order.status.replace("_", " ")}
-                        </span>
+                      <td class="b2b-desktop-status-col" style={{ padding: "0.6875rem 0.875rem", whiteSpace: "nowrap" }}>
+                        {renderOrderStatusBadge(order.status)}
                       </td>
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: 700, color: "var(--text-primary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                         {fmt(order.grand_total)}
                       </td>
-                      <td style={{ padding: "0.6875rem 0.875rem", textAlign: "right", whiteSpace: "nowrap" }}>
-                        <button
-                          type="button"
-                          onClick$={(e) => {
-                            e.stopPropagation();
-                            pickedOrderId.value = order.id;
-                            showOrderReview.value = true;
-                          }}
-                          style={{
-                            padding: "0.3rem 0.75rem",
-                            borderRadius: "0.375rem",
-                            border: "1px solid var(--border)",
-                            background: "var(--surface-3)",
-                            fontSize: "0.75rem",
-                            fontWeight: "600",
-                            color: "var(--text-primary)",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {order.status === "invoiced" ? "View Order" : "Review & Invoice"}
-                        </button>
+                      <td
+                        class={!b2bScrolled.value ? "b2b-sticky-actions" : undefined}
+                        style={{ padding: "0.6875rem 0.5rem", paddingRight: "1rem", textAlign: "right", whiteSpace: "nowrap" }}
+                      >
+                        <div class="b2b-row-actions">
+                          <button
+                            type="button"
+                            class="b2b-action-btn view"
+                            title={order.status === "invoiced" ? "View Order" : "Review & Invoice"}
+                            aria-label={order.status === "invoiced" ? "View Order" : "Review & Invoice"}
+                            onClick$={(e) => {
+                              e.stopPropagation();
+                              pickedOrderId.value = order.id;
+                              showOrderReview.value = true;
+                            }}
+                          >
+                            {order.status === "invoiced" ? (
+                              <LuEye style={{ width: "1rem", height: "1rem" }} />
+                            ) : (
+                              <LuFileText style={{ width: "1rem", height: "1rem" }} />
+                            )}
+                            <span class="b2b-view-label">
+                              {order.status === "invoiced" ? "View Order" : "Review & Invoice"}
+                            </span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

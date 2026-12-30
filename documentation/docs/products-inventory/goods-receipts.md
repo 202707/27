@@ -1,243 +1,86 @@
 ---
 title: "Goods Receipts"
-subtitle: "Receive Supplier Shipments and Post Vendor Invoices"
-order: 7
-app: "products-inventory"
-category: "Stock"
-slug: "goods-receipts"
-seo_title: "Inventory: Receiving Supplier Purchase Orders into Stock"
-description: "Record vendor purchase shipments, inward logistics costs, cash discounts, and invoice reference numbers with goods receipts in BusinessKit inventory."
-keywords:
-  - "goods receipts purchases"
-  - "supplier purchase invoices"
-  - "vendor intake inventory"
-  - "landing cost calculation"
-faq:
-  - q: "What documents are generated when you save a goods receipt?"
-    a: "Saving a goods receipt creates a purchase document in shop_documents, writes positive purchase inflows to shop_stock_ledger, and creates batch records."
-  - q: "Can you record freight and logistics costs directly on a receipt?"
-    a: "Yes, BusinessKit includes fields for inward freight expenses, transporter name, LR number, and vehicle number to calculate true landed cost."
-  - q: "Can you record free scheme quantities provided by suppliers?"
-    a: "Yes, each line item on a goods receipt supports a free quantity field, adding units to inventory balance without inflating line item purchase costs."
-status: publish
+subtitle: "Receive supplier stock, split vendor payments, and attach bills"
+seo_title: "Inventory: Goods Receipts, Vendor Payments, and Bill Files"
+slug: goods-receipts
+description: "Record supplier shipments in Receive Stock, pay vendor purchase invoices in dated installments, view attached raw bill files, and filter inventory by warehouse or pay status."
+app: products-inventory
 collection: "Stock"
-updated: 2026-11-21
+type: how-to
+order: 7
+created: 2026-10-23
+updated: 2026-12-30
+status: published
+verified_from:
+  - src-tauri/src/commands/shop/stock.rs
+  - src-tauri/src/commands/shop/payments.rs
+  - src/components/shop/ReceiveStockSlideOver.tsx
+  - src/routes/dashboard/shop/products/inventory/index.tsx
+related:
+  - shop-customers-vendors/vendors-vendor-items
+  - pi-products/batches-expiry-mrp
+  - pi-stock/stock-ledger
+  - shop-setup/warehouses
+faq:
+  - q: "Can I pay a supplier purchase invoice in multiple dated installments?"
+    a: "Yes. Open any saved purchase in Receive Stock or Purchase Invoice View, record partial payments with Payment Date and method, and review the full Payments Made history."
+  - q: "Can I attach and view a photo or PDF of the supplier's original bill?"
+    a: "Yes. Receipts linked to a Media Library file display a File tab in Purchase Invoice View with built-in rotation controls."
 ---
 
-Goods receipts record incoming commercial shipments from suppliers, establishing legal ownership, inward logistics expenses, and inventory valuation. In BusinessKit, saving a goods receipt **increases warehouse stock levels and updates purchasing history in a single transaction**.
+Goods receipts record incoming shipments from suppliers, update warehouse stock and landed cost, attach raw bill scans, and support part-by-part dated vendor payments.
 
-Inward purchasing integrates with contacts defined under [vendors and vendor items](/docs/shop/vendors-vendor-items).
+## Create a Goods Receipt
 
-## Inward Receipt Data Fields
+1. Open **Shop** > **Products** > **Inventory** (`/dashboard/shop/products/inventory`).
+2. Click **Receive Stock** in the toolbar.
+3. Choose the receiving **Warehouse** and **Vendor**, enter **Invoice / Bill #** and **Bill Date**, add received items (billed qty, free qty, unit cost, batch/expiry if needed), and enter inward freight details.
+4. Enter initial payment details (**Payment Method**, **Payment Date**, transaction reference, and **Amount Paid**), or leave unpaid/partial for later settlement.
+5. Click **Receive Stock** to post the `goods_receipt` document, `purchase` stock ledger inflows, and accounting journal entries.
 
-When receiving a supplier delivery, BusinessKit captures detailed header and line-level data to ensure accurate cost accounting.
+## Record Vendor Installments and Inspect Inventory Filters
 
-| Field | Purpose | Example |
-| :--- | :--- | :--- |
-| **Vendor** | Linked vendor contact record | Apex Wholesalers Ltd |
-| **Vendor Bill #** | Supplier commercial invoice reference | `INV-2026-9042` |
-| **Bill Date** | Date issued on supplier tax invoice | `2026-10-15` |
-| **Cash Discount** | Cash discount percentage or lump sum deducted | `2.5%` or `$50.00` |
-| **Inward Expense** | Freight, handling, and loading surcharges | `$120.00` |
-| **Transporter & LR #** | Logistics carrier and Lorry Receipt tracking | `BlueDart - LR88391` |
-| **Free Qty** | Bonus scheme units delivered at zero cost | `12 bonus units` |
+- **Part-by-Part Vendor Payments**: Open any saved purchase from the **Purchases** tab in **Receive Stock** (edit mode) or **Purchase Invoice View** to record subsequent vendor installments with custom **Payment Date** values and review **Payments Made** (automatically posting Debit AP / Credit Cash or Bank ledger entries).
+- **Raw Bill File Tab**: Switch to the **File** tab inside **Purchase Invoice View** to inspect or rotate attached supplier bill scans.
+- **Inventory Toolbar Filters**: Filter the **Purchases**, **Position**, and **Movements** tabs using **Vendor**, **Pay Status**, **Stock Status**, **Movement Type**, and **Warehouse** dropdowns.
 
-For items with production lot numbers or statutory price ceilings, assign [batches, expiry, and MRP](/docs/products-inventory/batches-expiry-mrp) directly on the receipt line.
+## Next
 
-## Creating a Goods Receipt
-
-1. Navigate to **Shop** > **Products** > **Inventory**.
-2. Click **Receive Stock** in the upper-right toolbar to open the slide-over.
-3. Select the receiving **Warehouse** and the active **Vendor**.
-4. Enter the vendor's commercial **Invoice / Bill #** and select the invoice date.
-5. Search and add received products to the item table.
-6. Enter the **Billed Quantity**, **Free Quantity**, and **Unit Cost Price**.
-7. If applicable, enter batch lot numbers, expiration dates, and shelf locations.
-8. Enter freight expenses and carrier details in the logistics section.
-9. Click **Receive Stock** to finalize the document.
-
-```text
-[Receive Stock Header]
-  ├── Vendor: Apex Wholesalers | Bill #: INV-9042 | Date: Oct 15
-  ├── Logistics: Freight $120.00 | Carrier: Express Cargo | LR: 4492
-  └── Lines:
-        ├── Item A: 100 Qty @ $10.00 (+ 10 Free)
-        └── Item B: 50 Qty @ $24.00 (Batch: B101, Exp: 2028-06)
-```
-
-## Inventory and Financial Updates
-
-Upon confirmation, BusinessKit commits the transaction across multiple tables:
-- Inserts a permanent document row in `shop_documents` with document type `goods_receipt`.
-- Creates `purchase` movement rows in the [stock ledger](/docs/products-inventory/stock-ledger).
-- Distributes inward freight proportionately across line items to calculate accurate landing cost.
-- Increments on-hand quantities across target warehouses.
-
-To review historical receipts or inspect line-item breakdowns, click the **Purchases** tab in the inventory workspace.
-
-For a step-by-step workflow connecting inward deliveries to updated POS retail rates, follow [receive a supplier delivery and update selling prices](/docs/products-inventory/receive-supplier-delivery-update-selling-prices).
+- [Warehouses](/docs/shop-setup/warehouses): Manage stores, godowns, and default warehouse locations.
+- [Stock Ledger](/docs/pi-stock/stock-ledger): Inspect movement history by warehouse.
 
 ## Content / CMS HTML Export
 
 ```html
-<p>Goods receipts record incoming commercial shipments from suppliers, establishing legal ownership, inward logistics expenses, and inventory valuation. In BusinessKit, saving a goods receipt <strong>increases warehouse stock levels and updates purchasing history in a single transaction</strong>.</p>
+<p>Goods receipts record incoming shipments from suppliers, update warehouse stock and landed cost, attach raw bill scans, and support part-by-part dated vendor payments.</p>
 
-<p>Inward purchasing integrates with contacts defined under <a href="/docs/shop/vendors-vendor-items">vendors and vendor items</a>.</p>
-
-<h2>Inward Receipt Data Fields</h2>
-
-<p>When receiving a supplier delivery, BusinessKit captures detailed header and line-level data to ensure accurate cost accounting.</p>
-
-<table>
-  <thead>
-    <tr>
-      <th>Field</th>
-      <th>Purpose</th>
-      <th>Example</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><strong>Vendor</strong></td>
-      <td>Linked vendor contact record</td>
-      <td>Apex Wholesalers Ltd</td>
-    </tr>
-    <tr>
-      <td><strong>Vendor Bill #</strong></td>
-      <td>Supplier commercial invoice reference</td>
-      <td><code>INV-2026-9042</code></td>
-    </tr>
-    <tr>
-      <td><strong>Bill Date</strong></td>
-      <td>Date issued on supplier tax invoice</td>
-      <td><code>2026-10-15</code></td>
-    </tr>
-    <tr>
-      <td><strong>Cash Discount</strong></td>
-      <td>Cash discount percentage or lump sum deducted</td>
-      <td><code>2.5%</code> or <code>$50.00</code></td>
-    </tr>
-    <tr>
-      <td><strong>Inward Expense</strong></td>
-      <td>Freight, handling, and loading surcharges</td>
-      <td><code>$120.00</code></td>
-    </tr>
-    <tr>
-      <td><strong>Transporter &amp; LR #</strong></td>
-      <td>Logistics carrier and Lorry Receipt tracking</td>
-      <td><code>BlueDart - LR88391</code></td>
-    </tr>
-    <tr>
-      <td><strong>Free Qty</strong></td>
-      <td>Bonus scheme units delivered at zero cost</td>
-      <td><code>12 bonus units</code></td>
-    </tr>
-  </tbody>
-</table>
-
-<p>For items with production lot numbers or statutory price ceilings, assign <a href="/docs/products-inventory/batches-expiry-mrp">batches, expiry, and MRP</a> directly on the receipt line.</p>
-
-<h2>Creating a Goods Receipt</h2>
-
+<h2>Receive Stock &amp; Post Purchase Invoices</h2>
 <div data-type="steps" class="tech-steps">
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">1. Navigate to Shop &gt; Products &gt;</div>
+    <div data-type="step-title" class="tech-step__title">1. Open Receive Stock</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Navigate to <strong>Shop</strong> &gt; <strong>Products</strong> &gt; <strong>Inventory</strong>.</p>
+      <p>Navigate to <code>/dashboard/shop/products/inventory</code> and click <strong>Receive Stock</strong>.</p>
     </div>
   </div>
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">2. Click Receive Stock in the upper-right</div>
+    <div data-type="step-title" class="tech-step__title">2. Add Vendor, Lines &amp; Logistics</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Click <strong>Receive Stock</strong> in the upper-right toolbar to open the slide-over.</p>
+      <p>Pick a receiving <strong>Warehouse</strong> and <strong>Vendor</strong>, enter bill numbers, billed/free quantities, unit cost, batches, and freight charges.</p>
     </div>
   </div>
   <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">3. Select the receiving Warehouse</div>
+    <div data-type="step-title" class="tech-step__title">3. Record Dated Initial or Installment Payments</div>
     <div data-type="step-content" class="tech-step__content">
-      <p>Select the receiving <strong>Warehouse</strong> and the active <strong>Vendor</strong>.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">4. Enter the vendor's commercial Invoice /</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Enter the vendor's commercial <strong>Invoice / Bill #</strong> and select the invoice date.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">5. Search and add received products</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Search and add received products to the item table.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">6. Enter the Billed Quantity</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Enter the <strong>Billed Quantity</strong>, <strong>Free Quantity</strong>, and <strong>Unit Cost Price</strong>.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">7. If applicable</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>If applicable, enter batch lot numbers, expiration dates, and shelf locations.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">8. Enter freight expenses and carrier details</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Enter freight expenses and carrier details in the logistics section.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">9. Click Receive Stock to finalize</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Click <strong>Receive Stock</strong> to finalize the document.</p>
+      <p>Set <strong>Payment Method</strong>, <strong>Payment Date</strong>, reference, and <strong>Amount Paid</strong> at receipt, or record partial vendor installments anytime from <strong>Purchases</strong> with chronological <strong>Payments Made</strong> tracking and accounting entries.</p>
     </div>
   </div>
 </div>
 
-<pre><code class="language-plaintext">[Receive Stock Header]
-  ├── Vendor: Apex Wholesalers | Bill #: INV-9042 | Date: Oct 15
-  ├── Logistics: Freight $120.00 | Carrier: Express Cargo | LR: 4492
-  └── Lines:
-        ├── Item A: 100 Qty @ $10.00 (+ 10 Free)
-        └── Item B: 50 Qty @ $24.00 (Batch: B101, Exp: 2028-06)</code></pre>
-
-<h2>Inventory and Financial Updates</h2>
-
-<p>Upon confirmation, BusinessKit commits the transaction across multiple tables:</p>
-
+<h2>Attachments &amp; Inventory Filters</h2>
 <ul>
-  <li>Inserts a permanent document row in <code>shop_documents</code> with document type <code>goods_receipt</code>.</li>
-  <li>Creates <code>purchase</code> movement rows in the <a href="/docs/products-inventory/stock-ledger">stock ledger</a>.</li>
-  <li>Distributes inward freight proportionately across line items to calculate accurate landing cost.</li>
-  <li>Increments on-hand quantities across target warehouses.</li>
+  <li><strong>File Attachment Viewer:</strong> Open the <strong>File</strong> tab on saved purchase views to inspect and rotate raw bill scans or PDFs.</li>
+  <li><strong>Toolbar Filters:</strong> Narrow inventory tables by <strong>Vendor</strong>, <strong>Pay Status</strong>, <strong>Stock Status</strong>, <strong>Movement Type</strong>, and active <strong>Warehouse</strong>.</li>
 </ul>
 
-<p>To review historical receipts or inspect line-item breakdowns, click the <strong>Purchases</strong> tab in the inventory workspace.</p>
-
-<p>For a step-by-step workflow connecting inward deliveries to updated POS retail rates, follow <a href="/docs/products-inventory/receive-supplier-delivery-update-selling-prices">receive a supplier delivery and update selling prices</a>.</p>
-
-<h2>Frequently Asked Questions</h2>
-
-<div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">What documents are generated when you save a goods receipt?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>Saving a goods receipt creates a purchase document in shop_documents, writes positive purchase inflows to shop_stock_ledger, and creates batch records.</p>
-    </div>
-  </div>
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">Can you record freight and logistics costs directly on a receipt?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>Yes, BusinessKit includes fields for inward freight expenses, transporter name, LR number, and vehicle number to calculate true landed cost.</p>
-    </div>
-  </div>
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">Can you record free scheme quantities provided by suppliers?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>Yes, each line item on a goods receipt supports a free quantity field, adding units to inventory balance without inflating line item purchase costs.</p>
-    </div>
-  </div>
-</div>
+<p>Manage storage locations in <a href="/docs/shop-setup/warehouses">Warehouses</a> or movement logs in <a href="/docs/pi-stock/stock-ledger">Stock Ledger</a>.</p>
 ```

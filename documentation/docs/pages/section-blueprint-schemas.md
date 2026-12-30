@@ -1,65 +1,60 @@
 ---
 title: "Section Blueprint Schemas"
-slug: "section-blueprint-schemas"
-seo_title: "Pages: Inspecting Category Section Schemas and Production Blueprints"
-summary: "The page_get_section_schema tool allows agents and developers to learn from native section blueprints before creating custom blocks."
-excerpt: "Use agent tools to inspect category section schemas and extract production blueprints for custom development."
-status: "published"
-order_index: 2
-collection_id: "col_pg_sections"
+subtitle: "Inspect category schemas including Lead Capture"
+seo_title: "Pages: Inspecting Section Schemas and Production Blueprints"
+slug: section-blueprint-schemas
+description: "Use page_get_section_schema to inspect Hero, Conversion, Showcase, Social Proof, Content, and Lead Capture schemas before creating custom components."
+app: pages
+collection: "Native Sections"
+type: reference
+order: 2
+created: 2026-10-23
+updated: 2026-12-30
+status: published
+verified_from:
+  - src-tauri/src/commands/agents/tools/pages.rs
+  - src/components/pagex/sections-catalog.json
+related:
+  - pg-sections/assemble-native-sections
+  - pg-components/create-custom-components
+faq:
+  - q: "What parameters does page_get_section_schema accept?"
+    a: "It accepts category or section_type filters (including Hero, Conversion, Showcase, Social Proof, Content, and Lead Capture) and returns editable field schemas, nested item_schema arrays, aliases, and default data."
 ---
 
-# Section Blueprint Schemas
+Category-aligned inspection ensures agents inspect native blueprints in the target category via `page_get_section_schema` before assembling pages or authoring custom components.
 
-Category-aligned learning is a core architectural principle of BusinessKit's visual builder.
+## Supported Schema Categories
 
-## Why Inspect Blueprints First?
+- **Hero**: Minimal, split, and `sc_hero` / `landing_hero` layouts.
+- **Conversion**: `pricing` tiers, billing switches, and `cta_section` banners.
+- **Showcase**: Split demo containers (`sc_use_cases`, `sc_right`, `sc_left`).
+- **Social Proof**: Review card alignments (`testimonials`, `people_section`).
+- **Content**: Collapsible `faq`, `about_section`, and navigation blocks.
+- **Lead Capture**: Full top-level and nested `item_schema` blueprints for `skill_drop`, `drops_showcase`, `chat_drop`, and `resource_vault` (also included in `"list"` queries).
 
-A section's category defines its architectural purpose:
-- **Hero**: Layout ratios, badge pill placements, headline hierarchies.
-- **Conversion**: Pricing card structures, tier highlights, guarantee badges.
-- **Showcase**: Split desktop demo containers, screenshot masks, terminal styles.
-- **Social Proof**: Review card alignments, avatar badges, testimonial stars.
-- **Content**: Accordion triggers, typography line-heights, step blocks.
+## Next
+
+- [Assemble Native Sections](/docs/pg-sections/assemble-native-sections): Overview of every built-in block.
+- [Create Custom Components](/docs/pg-components/create-custom-components): Author custom blocks with automatic backing forms.
 
 ## Content / CMS HTML Export
 
 ```html
-<h2>Category-Aligned Inspection Workflow</h2>
-<p>Before generating a bespoke component, agents call <code>page_get_section_schema</code> to learn production blueprints in that category.</p>
+<p>Category-aligned inspection ensures agents inspect native blueprints in the target category via <code>page_get_section_schema</code> before assembling pages or authoring custom components.</p>
+
 <div data-type="info-card" class="tech-callout tech-callout--tip" role="note">
   <div class="tech-callout__content">
-    <p><strong>Rule:</strong> Never create a component in one category based on rules from an unrelated category (e.g. do not model an FAQ section on pricing cards).</p>
+    <p><strong>Rule:</strong> Inspect the exact target category (for example <code>Hero</code>, <code>Conversion</code>, <code>Content</code>, or <code>Lead Capture</code>) rather than borrowing markup rules from an unrelated category.</p>
   </div>
 </div>
-<h2>Inspection Schema Categories</h2>
-<div data-type="steps" class="tech-steps">
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">Category: Hero</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Call <code>page_get_section_schema(category: "Hero")</code> to inspect minimal, split, and developer hero layouts.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">Category: Conversion</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Call <code>page_get_section_schema(category: "Conversion")</code> to review tier card spacing, interval switchers, and CTA buttons.</p>
-    </div>
-  </div>
-  <div data-type="step-item" class="tech-step">
-    <div data-type="step-title" class="tech-step__title">Category: Content</div>
-    <div data-type="step-content" class="tech-step__content">
-      <p>Call <code>page_get_section_schema(category: "Content")</code> to extract accordion states, collapsible triggers, and structured FAQs.</p>
-    </div>
-  </div>
-</div>
-<h2>Frequently Asked Questions</h2>
-<div data-type="accordion-group" class="tech-accordion">
-  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
-    <div data-type="accordion-title" class="tech-accordion__summary">What parameters does page_get_section_schema return?</div>
-    <div data-type="accordion-content" class="tech-accordion__content">
-      <p>It returns full HTML templates, scoped CSS stylesheets, responsive breakpoints, and editable field schemas for the target category.</p>
-    </div>
-  </div>
-</div>
+
+<h2>Inspection Categories</h2>
+<ul>
+  <li><strong>Hero &amp; Showcase:</strong> Query <code>page_get_section_schema(category: "Hero")</code> or <code>"Showcase"</code> for top banners and <code>sc_*</code> split demos.</li>
+  <li><strong>Conversion &amp; Social Proof:</strong> Inspect <code>pricing</code>, <code>cta_section</code>, and <code>testimonials</code> schemas.</li>
+  <li><strong>Lead Capture:</strong> Inspect <code>skill_drop</code>, <code>drops_showcase</code>, <code>chat_drop</code>, and <code>resource_vault</code> along with nested <code>item_schema</code> arrays.</li>
+</ul>
+
+<p>Review native options in <a href="/docs/pg-sections/assemble-native-sections">Assemble Native Sections</a> or build custom blocks in <a href="/docs/pg-components/create-custom-components">Create Custom Components</a>.</p>
 ```

@@ -6,18 +6,15 @@ import {
   component$,
   useSignal,
   useStylesScoped$,
-  useVisibleTask$,
   $,
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuPrinter, LuDownload, LuCreditCard, LuHistory, LuSparkles, LuPencil, LuImage, LuExternalLink } from "@qwikest/icons/lucide";
+import { LuPrinter, LuDownload, LuCreditCard, LuHistory, LuSparkles, LuPencil } from "@qwikest/icons/lucide";
 import { WhatsAppIcon } from "./InvoicePrintModal";
 import { SlideOver } from "~/components/SlideOver";
 import { fmtMoney, paymentDateInputToUnix, toLocalDateStr } from "~/lib/fin-format";
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { safeInvoke } from "~/lib/ipc";
-import type { MediaItem } from "~/components/media/MediaPickerModal";
+import { invoke } from "@tauri-apps/api/core";
 import { DemoBillGenerator } from "./DemoBillGenerator";
 
 export const CreditCardReaderIcon = component$<{ style?: any; class?: string }>(({ style, class: className }) => (
@@ -317,47 +314,6 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
 
     // False bill / custom generator modal state
     const showFalseBillModal = useSignal(false);
-
-    // Attached raw bill photo / document state
-    const attachedMedia = useSignal<MediaItem | null>(null);
-    const loadingMedia = useSignal(false);
-
-    // eslint-disable-next-line qwik/no-use-visible-task
-    useVisibleTask$(async ({ track }) => {
-      const isOpen = track(() => open.value);
-      const detailMid = track(() => detail.value?.media_id);
-      const invMid = track(() => invoice.value?.media_id);
-      const mId = detailMid || invMid || null;
-
-      if (!isOpen || !mId) {
-        attachedMedia.value = null;
-        loadingMedia.value = false;
-        return;
-      }
-      if (attachedMedia.value?.id === mId) return;
-
-      loadingMedia.value = true;
-      try {
-        const item = await safeInvoke<MediaItem | null>("media_get", { mediaId: mId }, null, 1500);
-        if (item) {
-          attachedMedia.value = item;
-        } else if (mId.startsWith("http") || mId.startsWith("/") || mId.startsWith("data:") || mId.startsWith("file://")) {
-          attachedMedia.value = {
-            id: mId,
-            filename: "Raw Bill Attachment",
-            url: mId,
-            file_type: "image",
-            size_bytes: 0,
-            storage_provider: "direct",
-            created_at: Math.floor(Date.now() / 1000),
-          };
-        } else {
-          attachedMedia.value = null;
-        }
-      } finally {
-        loadingMedia.value = false;
-      }
-    });
 
     // Collect payment form state
     const showCollect = useSignal(false);
@@ -882,101 +838,6 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                   </div>
                 </div>
               )}
-
-              {/* ── Attached Raw / Original Bill Copy ──────────────────── */}
-              {(detail.value?.media_id || inv?.media_id) && (() => {
-                const mId = detail.value?.media_id || inv?.media_id || "";
-                const rawUrl =
-                  attachedMedia.value?.url ||
-                  attachedMedia.value?.local_url ||
-                  (mId.startsWith("http") || mId.startsWith("/") || mId.startsWith("data:") || mId.startsWith("file://") ? mId : "");
-                const displayUrl = rawUrl.startsWith("file://")
-                  ? convertFileSrc(rawUrl.replace(/^file:\/\//, ""))
-                  : rawUrl;
-                const isPdf =
-                  rawUrl.toLowerCase().endsWith(".pdf") ||
-                  rawUrl.toLowerCase().includes(".pdf?") ||
-                  attachedMedia.value?.mime_type === "application/pdf" ||
-                  Boolean(attachedMedia.value?.mime_type?.includes("pdf")) ||
-                  attachedMedia.value?.file_type === "document" ||
-                  attachedMedia.value?.file_type === "pdf" ||
-                  rawUrl.startsWith("data:application/pdf");
-
-                return (
-                  <div style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.75rem", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", minWidth: 0 }}>
-                        <LuImage style={{ width: "0.95rem", height: "0.95rem", color: "var(--accent)", flexShrink: 0 }} />
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)" }}>
-                            Bill File
-                          </div>
-                          <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {attachedMedia.value?.filename || mId}
-                          </div>
-                        </div>
-                      </div>
-                      {rawUrl && (
-                        <button
-                          type="button"
-                          onClick$={async () => {
-                            const openTarget = rawUrl;
-                            try {
-                              await invoke("shop_open_url", { url: openTarget });
-                            } catch {
-                              if (typeof window !== "undefined") window.open(displayUrl || openTarget, "_blank");
-                            }
-                          }}
-                          style={{
-                            height: "1.625rem",
-                            padding: "0 0.55rem",
-                            background: "var(--surface-1)",
-                            border: "1px solid var(--border)",
-                            borderRadius: "0.25rem",
-                            color: "var(--text-primary)",
-                            fontSize: "0.72rem",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.25rem",
-                            flexShrink: 0,
-                          }}
-                        >
-                          <LuExternalLink style={{ width: "0.75rem", height: "0.75rem" }} />
-                          Open
-                        </button>
-                      )}
-                    </div>
-
-                    {loadingMedia.value ? (
-                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", padding: "0.5rem 0" }}>
-                        Loading attached bill image…
-                      </div>
-                    ) : displayUrl ? (
-                      isPdf ? (
-                        <iframe
-                          src={displayUrl}
-                          title="Raw Bill Attachment PDF"
-                          style={{ width: "100%", height: "260px", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "#ffffff" }}
-                        />
-                      ) : (
-                        <img
-                          src={displayUrl}
-                          alt={attachedMedia.value?.filename || "Raw bill attachment"}
-                          width={420}
-                          height={320}
-                          style={{ width: "100%", maxHeight: "340px", objectFit: "contain", borderRadius: "0.375rem", border: "1px solid var(--border)", background: "var(--surface-1)" }}
-                        />
-                      )
-                    ) : (
-                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                        Attachment linked ({mId}), preview URL unavailable.
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
 
               {/* ── Audit Info: 3-column layout inside slideover body ──── */}
               {detail.value && (() => {

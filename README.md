@@ -11,6 +11,13 @@ Desktop (macOS/Windows/Linux) and mobile (iOS/Android) version of the BusinessKi
 - [DOMAINS.md](docs/DOMAINS.md) — Complete database schema mapping across UserDB and Central DB domains.
 - [TECH_STACK.md](docs/TECH_STACK.md) — Technology stack, dependency inventory, and configuration reference.
 
+### Documentation & Public Docs Update Policy (Explicit Approval Only)
+
+- **Two documentation sets exist in this repo**:
+  1. **Project Docs (`docs/`)**: The 6 internal architecture/reference files listed above (`ARCHITECTURE.md`, `CONTEXT.md`, `CODEBASE.md`, `DESIGN_PRINCIPLES.md`, `DOMAINS.md`, `TECH_STACK.md`).
+  2. **Public User Documentation (`documentation/docs/` + CMS)**: Markdown source files in `documentation/docs/` (indexed in `documentation/structure.md` and `documentation/docs/changelog.md`) and their live HTML articles in BusinessKit CMS (`category_id = "cat_32"` on profile `4628a5b1-ac05-4156-9d76-04bbd71119a1` `"BusinessKit"` — never personal or test profiles).
+- **Only update when asked or confirmed by the user**: After completing substantial work on any feature, **do NOT modify `docs/`, `documentation/docs/`, or publish/update CMS documentation automatically**. Instead, propose or ask if documentation should be updated, and update project docs (`docs/`) and public documentation (`documentation/docs/` + CMS) **only when explicitly requested or confirmed by the user**.
+
 ## Architecture & Database (BYODB)
 
 - **Frontend (`src/`)**: Pure Qwik SSG (no `routeLoader$`, `routeAction$`, `server$`). All backend data accessed via IPC `invoke()`.

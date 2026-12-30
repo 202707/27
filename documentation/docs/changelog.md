@@ -1,11 +1,13 @@
 # BusinessKit Documentation Changelog & Inventory
 
-- **Sync Date**: 2026-12-07
+- **Sync Date**: 2026-12-30
 - **Profile ID**: `4628a5b1-ac05-4156-9d76-04bbd71119a1` (`BusinessKit`)
-- **Cleanup**: Deleted 54 SuperConsole/SuperBot articles and 5 SuperConsole collections (`col_1e9e9c76049a`, `col_2b522d700512`, `col_780e06131d03`, `col_9b1cebbc7504`, `col_ffc611a8b949`) from this profile.
-- **Added**: 3 new root collections (`Artifacts`, `Automations`, `Inbox`), 16 child collections (including `Bots` under `Autonomous Agents`), and 22 new documentation articles.
-- **Updated**: 155 existing documentation articles updated with full TipTap HTML exports, SEO/AEO metadata, and sequential `order_index` across both `collections` and `content` tables.
-- **Total Docs in Profile**: 183 (178 published, 5 draft)
+- **2026-12-30 Sync**:
+  - **Bots Root Section (`col_b1d97b3e7849`, `bots/`)**: Promoted Bots to its own root folder and collection, reparented `col_ag_bots` (`slug: ag-bots`, `order_index: 1`) to preserve `/docs/ag-bots/*` URLs, created `Groups & Collaboration` (`col_68e27f70d7ab`, `slug: bot-collaboration`), updated all 4 core Bots docs, and added `Bot Groups` (`bot-groups-and-mentions`) & `Bot Delegation` (`bot-delegation-and-sessions`).
+  - **Forms Root Section (`col_3ef6686fcf8c`, `forms/`)**: Created root collection + 5 child collections (`forms-get-started`, `forms-build`, `forms-publish`, `forms-responses`, `forms-recipes`) and published 12 Forms docs covering setup, builder, publishing, Submission Details drawer, Form Analytics, and recipes.
+  - **Deploy & Feature Sync**: Published `Edge Caching` (`cloudflare-edge-caching`, `post_34e35aadf49a`), and updated Automations, MCP Tool Access, Open Extra Windows, Pages (Lead Capture, SlideOver inspector, custom form auto-wiring), Shop (`Customer Credit`, `Bill Payments`, `Warehouses`), and Inventory (`Goods Receipts`).
+- **Previous Sync (2026-12-07)**: Deleted 54 SuperConsole/SuperBot articles and 5 SuperConsole collections; added `Artifacts`, `Automations`, `Inbox`, and 16 child collections.
+- **Total Docs in Profile**: 198 (`193` published, `5` draft)
 
 ## All Documentation Articles (`cat_32`)
 
