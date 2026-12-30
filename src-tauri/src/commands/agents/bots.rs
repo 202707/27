@@ -1895,6 +1895,48 @@ pub(crate) async fn queue_bot_approval_task_with_parent(
 ) -> Result<Value, String> {
     let task_id = format!("bapp_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let title = format!("{}: Approve {}", bot.name, tool_name);
+    let (approval_type, entity_table, entity_id, content_version, snapshot_json, request_sha256) =
+        crate::commands::agents::approval_audit::build_bot_tool_snapshot(
+            conn,
+            profile_id,
+            tool_name,
+            args,
+        )
+        .await
+        .unwrap_or_else(|_| {
+            let (snap, sha) = crate::commands::agents::approval_audit::build_crm_proposal_snapshot(
+                tool_name,
+                args,
+                None,
+            );
+            ("bot_tool", "bot_tools", tool_name.to_string(), 1, snap, sha)
+        });
+    let short_sha256 = request_sha256.chars().take(8).collect::<String>();
+    let bot_actor = crate::commands::agents::approval_audit::ApprovalActor {
+        user_id: Some(bot.id.clone()),
+        name: Some(bot.name.clone()),
+        email: None,
+    };
+    let req_history_id = crate::commands::agents::approval_audit::record_approval_event(
+        conn,
+        profile_id,
+        approval_type,
+        Some(&task_id),
+        entity_table,
+        &entity_id,
+        "requested",
+        &bot_actor,
+        content_version,
+        &request_sha256,
+        &snapshot_json,
+        Some(&format!(
+            "Bot '{}' requested '{}' under '{}' approval policy.",
+            bot.name, tool_name, bot.approval_mode
+        )),
+        "bot",
+    )
+    .await
+    .ok();
     let payload_json = json!({
         "tool": tool_name,
         "args": args,
@@ -1902,6 +1944,12 @@ pub(crate) async fn queue_bot_approval_task_with_parent(
         "bot_session_id": bot_session_id,
         "bot_name": bot.name,
         "bot_slug": bot.slug,
+        "approval_type": approval_type,
+        "entity_table": entity_table,
+        "entity_id": entity_id,
+        "content_version": content_version,
+        "request_sha256": request_sha256,
+        "request_history_id": req_history_id,
         "reason": format!("Bot '{}' requested a send/publish action under '{}' approval policy.", bot.name, bot.approval_mode)
     })
     .to_string();
@@ -1933,6 +1981,9 @@ pub(crate) async fn queue_bot_approval_task_with_parent(
         "bot_slug": bot.slug,
         "tool": tool_name,
         "args": args,
+        "content_version": content_version,
+        "request_sha256": request_sha256,
+        "short_sha256": short_sha256,
         "status": "awaiting_approval",
         "message": format!("Action '{}' queued for user approval in chat.", tool_name)
     }))
@@ -5463,7 +5514,7 @@ mod tests {
         ).await.unwrap();
 
         let (added, _) = run_versioned_migrations(&user_db, Some("0.0.29")).await.unwrap();
-        assert_eq!(added, 8, "Expected all 8 0.0.30 migrations to apply");
+        assert_eq!(added, 13, "Expected 8 0.0.30 migrations + 5 0.0.33 approval_history table/index migrations to apply");
 
         conn.execute(
             "INSERT INTO agent_chat_sessions (id, profile_id, agent_id, group_id, title, summary, message_count) \

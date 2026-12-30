@@ -1319,19 +1319,42 @@ export const BotsPage = component$(() => {
   const selectedGroup = useComputed$(
     () => botGroups.value.find((g) => g.id === selectedGroupId.value) || null,
   );
-  const effectiveApprovalStates = useComputed$(() => {
-    const map: Record<string, string> = {};
+  const effectiveApprovalMeta = useComputed$(() => {
+    const map: Record<
+      string,
+      { status?: string; contentVersion?: number; shortSha256?: string; approvedBy?: string }
+    > = {};
     for (const m of messages.value) {
       const meta = m.metadata;
       if (meta && meta.kind === "bot_approval_followup" && meta.approval_id) {
+        const aid = String(meta.approval_id);
         const st = String(meta.status || "").toLowerCase();
-        if (st === "approved" || st === "rejected" || st === "failed") {
-          map[String(meta.approval_id)] = st;
-        }
+        const prev = map[aid] || {};
+        map[aid] = {
+          status:
+            st === "approved" || st === "rejected" || st === "failed" ? st : prev.status,
+          contentVersion:
+            typeof meta.content_version === "number" ? meta.content_version : prev.contentVersion,
+          shortSha256:
+            typeof meta.short_sha256 === "string" && meta.short_sha256
+              ? meta.short_sha256
+              : prev.shortSha256,
+          approvedBy:
+            typeof meta.approved_by === "string" && meta.approved_by
+              ? meta.approved_by
+              : prev.approvedBy,
+        };
       }
     }
     for (const [k, v] of Object.entries(resolvedApprovals.value)) {
-      map[k] = v;
+      map[k] = { ...(map[k] || {}), status: v };
+    }
+    return map;
+  });
+  const effectiveApprovalStates = useComputed$(() => {
+    const map: Record<string, string> = {};
+    for (const [k, v] of Object.entries(effectiveApprovalMeta.value)) {
+      if (v.status) map[k] = v.status;
     }
     return map;
   });
@@ -3788,12 +3811,35 @@ export const BotsPage = component$(() => {
                                   {delPending.map((pa: any) => {
                                     const pid = pa.approval_id || pa.task_id || pa.id || "";
                                     if (!pid) return null;
-                                    const localState = effectiveApprovalStates.value[pid];
+                                    const localMeta = effectiveApprovalMeta.value[pid];
+                                    const localState = localMeta?.status;
+                                    const badgeVer =
+                                      localMeta?.contentVersion ??
+                                      (typeof pa.content_version === "number" ? pa.content_version : undefined);
+                                    const badgeSha =
+                                      localMeta?.shortSha256 ??
+                                      (typeof pa.short_sha256 === "string"
+                                        ? pa.short_sha256
+                                        : typeof pa.request_sha256 === "string"
+                                          ? pa.request_sha256.slice(0, 8)
+                                          : undefined);
+                                    const badgeActor = localMeta?.approvedBy;
                                     return (
                                       <div key={pid} class="bots-approval-card" style="max-width:100%;">
                                         <div class="bots-approval-top">
-                                          <span>
-                                            Delegated approval: <code>{pa.tool_name || pa.tool || "action"}</code>
+                                          <span style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
+                                            <span>
+                                              Delegated approval: <code>{pa.tool_name || pa.tool || "action"}</code>
+                                            </span>
+                                            {badgeVer !== undefined && (
+                                              <span class="bots-pill" style="font-size:0.68rem;">v{badgeVer}</span>
+                                            )}
+                                            {badgeSha && (
+                                              <span class="bots-pill" style="font-size:0.68rem;font-family:monospace;">#{badgeSha}</span>
+                                            )}
+                                            {badgeActor && (
+                                              <span class="bots-pill" style="font-size:0.68rem;">by {badgeActor}</span>
+                                            )}
                                           </span>
                                           {localState ? (
                                             <span class="bots-pill">
@@ -3858,12 +3904,37 @@ export const BotsPage = component$(() => {
                           const approvalId = tc.result?.approval_id || tc.result?.task_id;
                           const isPendingApproval = tc.result?.awaiting_approval && approvalId;
                           if (isPendingApproval) {
-                            const localState = effectiveApprovalStates.value[approvalId];
+                            const localMeta = effectiveApprovalMeta.value[approvalId];
+                            const localState = localMeta?.status;
+                            const badgeVer =
+                              localMeta?.contentVersion ??
+                              (typeof tc.result?.content_version === "number"
+                                ? tc.result.content_version
+                                : undefined);
+                            const badgeSha =
+                              localMeta?.shortSha256 ??
+                              (typeof tc.result?.short_sha256 === "string"
+                                ? tc.result.short_sha256
+                                : typeof tc.result?.request_sha256 === "string"
+                                  ? tc.result.request_sha256.slice(0, 8)
+                                  : undefined);
+                            const badgeActor = localMeta?.approvedBy;
                             return (
                               <div key={tc.id} class="bots-approval-card">
                                 <div class="bots-approval-top">
-                                  <span>
-                                    Approval needed: <code>{tc.tool}</code>
+                                  <span style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
+                                    <span>
+                                      Approval needed: <code>{tc.tool}</code>
+                                    </span>
+                                    {badgeVer !== undefined && (
+                                      <span class="bots-pill" style="font-size:0.68rem;">v{badgeVer}</span>
+                                    )}
+                                    {badgeSha && (
+                                      <span class="bots-pill" style="font-size:0.68rem;font-family:monospace;">#{badgeSha}</span>
+                                    )}
+                                    {badgeActor && (
+                                      <span class="bots-pill" style="font-size:0.68rem;">by {badgeActor}</span>
+                                    )}
                                   </span>
                                   {localState ? (
                                     <span class="bots-pill">

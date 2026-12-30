@@ -1048,7 +1048,7 @@ pub async fn resolve_agent_approval(
             }
 
             if task_type.as_deref() == Some("bot_approval") {
-                return resolve_bot_approval_internal(
+                return resolve_bot_approval_internal_with_actor(
                     &conn,
                     &profile_id,
                     &approval_id,
@@ -1056,6 +1056,7 @@ pub async fn resolve_agent_approval(
                     &input_raw,
                     approve,
                     reason,
+                    &actor,
                 )
                 .await;
             }
@@ -1127,18 +1128,32 @@ async fn post_bot_approval_followup(
     approval_id: &str,
     status_label: &str,
     content: &str,
+    content_version: Option<i64>,
+    short_sha256: Option<&str>,
+    approved_by: Option<&str>,
 ) {
     let sid = session_id.trim();
     if sid.is_empty() {
         return;
     }
     let msg_id = format!("msg_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
-    let meta = serde_json::json!({
+    let mut meta_obj = serde_json::json!({
         "kind": "bot_approval_followup",
         "approval_id": approval_id,
         "status": status_label,
-    })
-    .to_string();
+    });
+    if let Some(obj) = meta_obj.as_object_mut() {
+        if let Some(v) = content_version {
+            obj.insert("content_version".to_string(), serde_json::json!(v));
+        }
+        if let Some(h) = short_sha256.filter(|s| !s.is_empty()) {
+            obj.insert("short_sha256".to_string(), serde_json::json!(h));
+        }
+        if let Some(a) = approved_by.filter(|s| !s.is_empty()) {
+            obj.insert("approved_by".to_string(), serde_json::json!(a));
+        }
+    }
+    let meta = meta_obj.to_string();
     let preview: String = if content.chars().count() > 120 {
         format!("{}...", content.chars().take(117).collect::<String>())
     } else {
@@ -1389,6 +1404,30 @@ pub(crate) async fn resolve_bot_approval_internal(
     approve: bool,
     reason: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    let default_actor = crate::commands::agents::approval_audit::ApprovalActor::system("local");
+    resolve_bot_approval_internal_with_actor(
+        conn,
+        profile_id,
+        approval_id,
+        bot_id,
+        input_raw,
+        approve,
+        reason,
+        &default_actor,
+    )
+    .await
+}
+
+pub(crate) async fn resolve_bot_approval_internal_with_actor(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    bot_id: &str,
+    input_raw: &str,
+    approve: bool,
+    reason: Option<String>,
+    actor: &crate::commands::agents::approval_audit::ApprovalActor,
+) -> Result<serde_json::Value, String> {
     let parsed: serde_json::Value =
         serde_json::from_str(input_raw).unwrap_or_else(|_| serde_json::json!({}));
     let tool_name = parsed
@@ -1397,6 +1436,16 @@ pub(crate) async fn resolve_bot_approval_internal(
         .unwrap_or("")
         .trim()
         .to_string();
+    let tool_args = parsed
+        .get("args")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let expected_sha = parsed
+        .get("request_sha256")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let actor_label = actor.display_label();
     let origin_session_id = parsed
         .get("session_id")
         .and_then(serde_json::Value::as_str)
@@ -1435,6 +1484,61 @@ pub(crate) async fn resolve_bot_approval_internal(
 
     if !approve {
         let err_msg = reason.unwrap_or_else(|| "Rejected by human".into());
+        let (rej_ver, rej_sha_opt) = if !tool_name.is_empty() {
+            match crate::commands::agents::approval_audit::build_bot_tool_snapshot(
+                conn, profile_id, &tool_name, &tool_args,
+            )
+            .await
+            {
+                Ok((app_type, entity_table, entity_id, ver, snap, sha)) => {
+                    let short = sha.chars().take(8).collect::<String>();
+                    let _ = crate::commands::agents::approval_audit::record_approval_event(
+                        conn,
+                        profile_id,
+                        app_type,
+                        Some(approval_id),
+                        entity_table,
+                        &entity_id,
+                        "rejected",
+                        actor,
+                        ver,
+                        &sha,
+                        &snap,
+                        Some(&err_msg),
+                        "bot",
+                    )
+                    .await;
+                    (Some(ver), Some(short))
+                }
+                Err(_) => {
+                    let (snap, sha) = crate::commands::agents::approval_audit::build_crm_proposal_snapshot(
+                        &tool_name,
+                        &tool_args,
+                        None,
+                    );
+                    let short = sha.chars().take(8).collect::<String>();
+                    let _ = crate::commands::agents::approval_audit::record_approval_event(
+                        conn,
+                        profile_id,
+                        "bot_tool",
+                        Some(approval_id),
+                        "bot_tools",
+                        &tool_name,
+                        "rejected",
+                        actor,
+                        1,
+                        &sha,
+                        &snap,
+                        Some(&err_msg),
+                        "bot",
+                    )
+                    .await;
+                    (Some(1), Some(short))
+                }
+            }
+        } else {
+            (None, None)
+        };
         conn.execute(
             "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
              WHERE id = ?2 AND profile_id = ?3 AND status = 'awaiting_approval'",
@@ -1458,6 +1562,9 @@ pub(crate) async fn resolve_bot_approval_internal(
                 approval_id,
                 "rejected",
                 &msg_text,
+                rej_ver,
+                rej_sha_opt.as_deref(),
+                Some(&actor_label),
             )
             .await;
         }
@@ -1472,20 +1579,80 @@ pub(crate) async fn resolve_bot_approval_internal(
                     approval_id,
                     "rejected",
                     &msg_text,
+                    rej_ver,
+                    rej_sha_opt.as_deref(),
+                    Some(&actor_label),
                 )
                 .await;
             }
         }
-        return Ok(serde_json::json!({ "status": "rejected", "approval_id": approval_id }));
+        return Ok(serde_json::json!({
+            "status": "rejected",
+            "approval_id": approval_id,
+            "content_version": rej_ver,
+            "short_sha256": rej_sha_opt,
+            "approved_by": actor_label
+        }));
     }
 
-    let tool_args = parsed
-        .get("args")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({}));
     if tool_name.is_empty() {
         return Err("Bot approval payload missing tool name".into());
     }
+
+    // Verify target snapshot SHA-256 BEFORE claiming/executing (fails closed if mutated or missing hash)
+    let (approval_type, entity_table, entity_id, content_version, snapshot_json, cur_sha) =
+        crate::commands::agents::approval_audit::build_bot_tool_snapshot(
+            conn, profile_id, &tool_name, &tool_args,
+        )
+        .await?;
+    let short_sha = cur_sha.chars().take(8).collect::<String>();
+    crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+        conn,
+        profile_id,
+        approval_type,
+        Some(approval_id),
+        entity_table,
+        &entity_id,
+        expected_sha,
+        content_version,
+        &cur_sha,
+        &snapshot_json,
+        actor,
+        "approve",
+        "bot",
+    )
+    .await?;
+
+    // Atomic compare-and-set claim so double-click Approve executes at most once
+    let claimed = conn
+        .execute(
+            "UPDATE agent_tasks SET status = 'running', is_read = 1, updated_at = unixepoch() \
+             WHERE id = ?1 AND profile_id = ?2 AND task_type = 'bot_approval' AND status = 'awaiting_approval'",
+            crate::turso_params![approval_id.to_string(), profile_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if claimed == 0 {
+        return Err("Bot approval already resolved or in progress".into());
+    }
+
+    let _ = crate::commands::agents::approval_audit::record_approval_event(
+        conn,
+        profile_id,
+        approval_type,
+        Some(approval_id),
+        entity_table,
+        &entity_id,
+        "approved",
+        actor,
+        content_version,
+        &cur_sha,
+        &snapshot_json,
+        reason.as_deref(),
+        "bot",
+    )
+    .await;
+
     let ctx = crate::commands::agents::tools::ToolCtx {
         user_db: conn,
         profile_id: profile_id.to_string(),
@@ -1497,6 +1664,23 @@ pub(crate) async fn resolve_bot_approval_internal(
 
     match crate::commands::agents::tools::execute(&tool_name, tool_args, &ctx).await {
         Ok(val) => {
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                approval_type,
+                Some(approval_id),
+                entity_table,
+                &entity_id,
+                "executed",
+                actor,
+                content_version,
+                &cur_sha,
+                &snapshot_json,
+                Some(&format!("Executed bot tool '{tool_name}'")),
+                "bot",
+            )
+            .await;
+
             let _ = conn
                 .execute(
                     "UPDATE agent_tasks SET status = 'completed', output = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
@@ -1538,6 +1722,9 @@ pub(crate) async fn resolve_bot_approval_internal(
                     approval_id,
                     "approved",
                     &msg_text,
+                    Some(content_version),
+                    Some(&short_sha),
+                    Some(&actor_label),
                 )
                 .await;
             }
@@ -1552,6 +1739,9 @@ pub(crate) async fn resolve_bot_approval_internal(
                         approval_id,
                         "approved",
                         &msg_text,
+                        Some(content_version),
+                        Some(&short_sha),
+                        Some(&actor_label),
                     )
                     .await;
                 }
@@ -1560,6 +1750,9 @@ pub(crate) async fn resolve_bot_approval_internal(
             Ok(serde_json::json!({
                 "status": "approved",
                 "approval_id": approval_id,
+                "content_version": content_version,
+                "short_sha256": short_sha,
+                "approved_by": actor_label,
                 "result": val
             }))
         }
@@ -1583,6 +1776,9 @@ pub(crate) async fn resolve_bot_approval_internal(
                     approval_id,
                     "failed",
                     &msg_text,
+                    Some(content_version),
+                    Some(&short_sha),
+                    Some(&actor_label),
                 )
                 .await;
             }

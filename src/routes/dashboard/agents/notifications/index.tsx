@@ -815,6 +815,7 @@ export default component$(() => {
               <option value="collection_delete">Collection delete</option>
               <option value="crm_approval">CRM proposal</option>
               <option value="crm_activity">CRM activity</option>
+              <option value="bot_tool">Bot tool</option>
               <option value="automation_approval">Automation gate</option>
             </select>
 

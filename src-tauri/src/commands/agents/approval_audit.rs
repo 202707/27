@@ -947,6 +947,72 @@ pub async fn build_worker_mcp_target_snapshot(
     }
 }
 
+/// Builds the canonical target snapshot for `bot_approval` gated tool calls.
+/// Reuses live-DB target snapshots for page/content/collection/artifact/CRM mutations
+/// and hashes canonicalized `{ tool, args }` for all other bot tools (e.g. `invoice_send`, `system_repair_db`).
+/// Returns `(approval_type, entity_table, entity_id, content_version, snapshot_json, sha256)`.
+pub async fn build_bot_tool_snapshot(
+    conn: &TursoConn,
+    profile_id: &str,
+    tool_name: &str,
+    tool_args: &Value,
+) -> Result<(&'static str, &'static str, String, i64, String, String), String> {
+    match tool_name {
+        "content_delete" | "content_update" | "collection_delete" | "page_publish" => {
+            build_worker_mcp_target_snapshot(conn, profile_id, tool_name, tool_args).await
+        }
+        "artifact_publish" => {
+            let id = tool_args
+                .get("artifact_id")
+                .or_else(|| tool_args.get("id"))
+                .and_then(Value::as_str)
+                .ok_or("Missing artifact_id in artifact_publish args")?;
+            let slug = tool_args.get("slug").and_then(Value::as_str);
+            let (ver, snap, sha) = build_artifact_snapshot_from_db(conn, profile_id, id, slug).await?;
+            Ok(("artifact_publish", "artifacts", id.to_string(), ver, snap, sha))
+        }
+        "crm_update_deal_stage" => {
+            let target = load_crm_target_state(conn, profile_id, tool_name, tool_args).await;
+            let did = tool_args
+                .get("deal_id")
+                .or_else(|| tool_args.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let (snap, sha) = build_crm_proposal_snapshot(tool_name, tool_args, target.as_ref());
+            Ok(("bot_tool", "crm_deals", did, 1, snap, sha))
+        }
+        "crm_merge_contacts" => {
+            let target = load_crm_target_state(conn, profile_id, tool_name, tool_args).await;
+            let cid = tool_args
+                .get("primary_id")
+                .or_else(|| tool_args.get("primary_contact_id"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_string();
+            let (snap, sha) = build_crm_proposal_snapshot(tool_name, tool_args, target.as_ref());
+            Ok(("bot_tool", "crm_contacts", cid, 1, snap, sha))
+        }
+        _ => {
+            let mut map = BTreeMap::new();
+            map.insert("args".to_string(), canonicalize_value(tool_args));
+            map.insert("tool".to_string(), Value::String(tool_name.trim().to_string()));
+            let json = canonical_json_from_map(map);
+            let sha = sha256_str_hex(&json);
+            let entity_id = tool_args
+                .get("id")
+                .or_else(|| tool_args.get("invoice_id"))
+                .or_else(|| tool_args.get("contact_id"))
+                .or_else(|| tool_args.get("deal_id"))
+                .or_else(|| tool_args.get("message_id"))
+                .and_then(Value::as_str)
+                .unwrap_or(tool_name)
+                .to_string();
+            Ok(("bot_tool", "bot_tools", entity_id, 1, json, sha))
+        }
+    }
+}
+
 // ── Stored-Origin Approval Requirement Helpers ────────────────────────────────
 
 /// Returns true if an outbound email requires approval hash verification.
@@ -1890,5 +1956,111 @@ mod tests {
         // Missing hash fails closed for worker_mcp
         let missing = verify_hash_or_record_mismatch(&conn, pid, "content_delete", Some("t_old"), "content", "ct_p2", None, cv2, &csha2, &csnap2, &alice, "approve", "worker_mcp").await.unwrap_err();
         assert!(missing.starts_with(APPROVAL_MISSING_HASH_PREFIX));
+    }
+
+    #[tokio::test]
+    async fn test_bot_approval_records_history_and_blocks_mutated_target() {
+        let (_srv, conn) = setup_test_db().await;
+        for sql in crate::db::schema::pages::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        let pid = "prof_bot_app";
+        conn.execute(
+            "INSERT INTO pages (id, profile_id, user_id, slug, title, sections, published, archived, content_version) \
+             VALUES ('pg_bot1', ?1, 'u_owner', 'launch', 'Original Launch', '[]', 0, 0, 1)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let bot_args = serde_json::json!({ "page_id_or_slug": "pg_bot1", "published": true });
+        let (app_type, entity_table, entity_id, ver1, snap1, sha1) =
+            build_bot_tool_snapshot(&conn, pid, "page_publish", &bot_args)
+                .await
+                .unwrap();
+        assert_eq!(app_type, "page_publish");
+        assert_eq!(entity_table, "pages");
+        assert_eq!(entity_id, "pg_bot1");
+        assert_eq!(ver1, 1);
+
+        let bot_actor = ApprovalActor {
+            user_id: Some("bot_1".to_string()),
+            name: Some("LaunchBot".to_string()),
+            email: None,
+        };
+        let _ = record_approval_event(
+            &conn, pid, app_type, Some("bapp_test1"), entity_table, &entity_id,
+            "requested", &bot_actor, ver1, &sha1, &snap1, None, "bot",
+        )
+        .await
+        .unwrap();
+
+        let task_input = serde_json::json!({
+            "tool": "page_publish",
+            "args": bot_args,
+            "bot_name": "LaunchBot",
+            "approval_type": app_type,
+            "entity_table": entity_table,
+            "entity_id": entity_id,
+            "content_version": ver1,
+            "request_sha256": sha1,
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type, is_read, created_at, updated_at) \
+             VALUES ('bapp_test1', 'bot_1', ?1, 'Approve page_publish', ?2, 'awaiting_approval', 'bot_approval', 0, unixepoch(), unixepoch())",
+            crate::turso_params![pid, task_input.clone()],
+        )
+        .await
+        .unwrap();
+
+        // Mutate the target page between request and approval
+        conn.execute(
+            "UPDATE pages SET title = 'Tampered Launch', content_version = 2 WHERE id = 'pg_bot1'",
+            crate::turso_params![],
+        )
+        .await
+        .unwrap();
+
+        let human = ApprovalActor {
+            user_id: Some("u_alice".to_string()),
+            name: Some("Alice".to_string()),
+            email: Some("alice@example.test".to_string()),
+        };
+        let err = crate::commands::agents::tasks::resolve_bot_approval_internal_with_actor(
+            &conn, pid, "bapp_test1", "bot_1", &task_input, true, None, &human,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.starts_with(APPROVAL_CONTENT_CHANGED_PREFIX), "unexpected err: {err}");
+
+        // Confirm history recorded both requested + blocked_mismatch
+        let mut q = conn
+            .query(
+                "SELECT decision, actor_name, content_version FROM approval_history \
+                 WHERE profile_id = ?1 AND source_task_id = 'bapp_test1' ORDER BY created_at ASC, rowid ASC",
+                crate::turso_params![pid],
+            )
+            .await
+            .unwrap();
+        let r1 = q.next().await.unwrap().unwrap();
+        assert_eq!(r1.get::<String>(0).unwrap(), "requested");
+        assert_eq!(r1.get::<String>(1).unwrap(), "LaunchBot");
+        assert_eq!(r1.get::<i64>(2).unwrap(), 1);
+        let r2 = q.next().await.unwrap().unwrap();
+        assert_eq!(r2.get::<String>(0).unwrap(), "blocked_mismatch");
+        assert_eq!(r2.get::<String>(1).unwrap(), "Alice");
+        assert_eq!(r2.get::<i64>(2).unwrap(), 2);
+
+        // Fallback bot_tool hash for arbitrary tools (e.g. invoice_send)
+        let (t2, tbl2, id2, _, _, sha_a) = build_bot_tool_snapshot(
+            &conn, pid, "invoice_send", &serde_json::json!({ "invoice_id": "inv_1", "amount": 100 }),
+        ).await.unwrap();
+        let (_, _, _, _, _, sha_b) = build_bot_tool_snapshot(
+            &conn, pid, "invoice_send", &serde_json::json!({ "invoice_id": "inv_1", "amount": 9999 }),
+        ).await.unwrap();
+        assert_eq!(t2, "bot_tool");
+        assert_eq!(tbl2, "bot_tools");
+        assert_eq!(id2, "inv_1");
+        assert_ne!(sha_a, sha_b);
     }
 }
