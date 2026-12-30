@@ -37,6 +37,7 @@ pub const ARTIFACTS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS artifacts (
     published_html TEXT,
     published_at INTEGER,
     export_url TEXT,
+    content_version INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 )"#;

@@ -277,6 +277,11 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- 'pending_approval'|'approved'|'rejected'|'auto_sent'
     approval_requested_at INTEGER,
     approved_at INTEGER,
+    approved_by TEXT,
+    content_version INTEGER NOT NULL DEFAULT 1,
+    request_sha256 TEXT,
+    approved_sha256 TEXT,
+    approved_history_id TEXT,
 
     read_at INTEGER,                 -- NULL = unread
 

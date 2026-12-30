@@ -585,6 +585,368 @@ pub async fn build_email_snapshot_from_db(
     ))
 }
 
+// ── Phase 2 Snapshot Builders (Pages, Content, Collections, Artifacts, CRM) ───
+
+pub async fn build_page_snapshot_from_db(
+    conn: &TursoConn,
+    profile_id: &str,
+    id_or_slug: &str,
+    action: &str,
+    extra_args: Option<&Value>,
+) -> Result<(String, i64, String, String), String> {
+    let mut rows = conn
+        .query(
+            "SELECT id, slug, title, COALESCE(excerpt,''), COALESCE(sections,'[]'), COALESCE(faq,'[]'), \
+                    COALESCE(seo_title,''), COALESCE(seo_description,''), COALESCE(seo_og_image,''), \
+                    COALESCE(published,0), COALESCE(archived,0), COALESCE(content_version,1) \
+             FROM pages WHERE profile_id = ?1 AND (id = ?2 OR slug = ?2) LIMIT 1",
+            crate::turso_params![profile_id.to_string(), id_or_slug.trim().to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let r = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Page '{id_or_slug}' not found"))?;
+    let id = r.get::<String>(0).unwrap_or_default();
+    let ver = r.get::<i64>(11).unwrap_or(1);
+    let mut map = BTreeMap::new();
+    map.insert("action".to_string(), Value::String(action.to_string()));
+    if let Some(a) = extra_args {
+        map.insert("args".to_string(), canonicalize_value(a));
+    }
+    map.insert("archived".to_string(), Value::from(r.get::<i64>(10).unwrap_or(0)));
+    map.insert("excerpt".to_string(), Value::String(normalize_newlines(&r.get::<String>(3).unwrap_or_default())));
+    map.insert("faq".to_string(), Value::String(r.get::<String>(5).unwrap_or_else(|_| "[]".into())));
+    map.insert("id".to_string(), Value::String(id.clone()));
+    map.insert("published".to_string(), Value::from(r.get::<i64>(9).unwrap_or(0)));
+    map.insert("sections".to_string(), Value::String(r.get::<String>(4).unwrap_or_else(|_| "[]".into())));
+    map.insert("seo_description".to_string(), Value::String(r.get::<String>(7).unwrap_or_default()));
+    map.insert("seo_og_image".to_string(), Value::String(r.get::<String>(8).unwrap_or_default()));
+    map.insert("seo_title".to_string(), Value::String(r.get::<String>(6).unwrap_or_default()));
+    map.insert("slug".to_string(), Value::String(r.get::<String>(1).unwrap_or_default()));
+    map.insert("title".to_string(), Value::String(normalize_newlines(&r.get::<String>(2).unwrap_or_default())));
+    let json = canonical_json_from_map(map);
+    let sha = sha256_str_hex(&json);
+    Ok((id, ver, json, sha))
+}
+
+pub async fn build_content_snapshot_from_db(
+    conn: &TursoConn,
+    profile_id: &str,
+    id_or_slug: &str,
+    action: &str,
+    extra_args: Option<&Value>,
+) -> Result<(String, i64, String, String), String> {
+    let mut rows = conn
+        .query(
+            "SELECT id, COALESCE(cms_id,''), COALESCE(collection_id,''), slug, title, \
+                    COALESCE(subtitle,''), COALESCE(excerpt,''), COALESCE(content,''), \
+                    COALESCE(sections,'[]'), COALESCE(seo_title,''), COALESCE(seo_description,''), \
+                    COALESCE(hero_image_url,''), COALESCE(published,0), COALESCE(archived,0), \
+                    COALESCE(content_version,1) \
+             FROM content WHERE profile_id = ?1 AND (id = ?2 OR slug = ?2) LIMIT 1",
+            crate::turso_params![profile_id.to_string(), id_or_slug.trim().to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let r = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Content item '{id_or_slug}' not found"))?;
+    let id = r.get::<String>(0).unwrap_or_default();
+    let ver = r.get::<i64>(14).unwrap_or(1);
+    let mut map = BTreeMap::new();
+    map.insert("action".to_string(), Value::String(action.to_string()));
+    if let Some(a) = extra_args {
+        map.insert("args".to_string(), canonicalize_value(a));
+    }
+    map.insert("archived".to_string(), Value::from(r.get::<i64>(13).unwrap_or(0)));
+    map.insert("cms_id".to_string(), Value::String(r.get::<String>(1).unwrap_or_default()));
+    map.insert("collection_id".to_string(), Value::String(r.get::<String>(2).unwrap_or_default()));
+    map.insert("content".to_string(), Value::String(normalize_newlines(&r.get::<String>(7).unwrap_or_default())));
+    map.insert("excerpt".to_string(), Value::String(normalize_newlines(&r.get::<String>(6).unwrap_or_default())));
+    map.insert("hero_image_url".to_string(), Value::String(r.get::<String>(11).unwrap_or_default()));
+    map.insert("id".to_string(), Value::String(id.clone()));
+    map.insert("published".to_string(), Value::from(r.get::<i64>(12).unwrap_or(0)));
+    map.insert("sections".to_string(), Value::String(r.get::<String>(8).unwrap_or_else(|_| "[]".into())));
+    map.insert("seo_description".to_string(), Value::String(r.get::<String>(10).unwrap_or_default()));
+    map.insert("seo_title".to_string(), Value::String(r.get::<String>(9).unwrap_or_default()));
+    map.insert("slug".to_string(), Value::String(r.get::<String>(3).unwrap_or_default()));
+    map.insert("subtitle".to_string(), Value::String(normalize_newlines(&r.get::<String>(5).unwrap_or_default())));
+    map.insert("title".to_string(), Value::String(normalize_newlines(&r.get::<String>(4).unwrap_or_default())));
+    let json = canonical_json_from_map(map);
+    let sha = sha256_str_hex(&json);
+    Ok((id, ver, json, sha))
+}
+
+pub async fn build_collection_snapshot_from_db(
+    conn: &TursoConn,
+    profile_id: &str,
+    id_or_slug: &str,
+    action: &str,
+    extra_args: Option<&Value>,
+) -> Result<(String, i64, String, String), String> {
+    let mut rows = conn
+        .query(
+            "SELECT id, COALESCE(parent_id,''), title, slug, COALESCE(description,''), \
+                    COALESCE(category_slug,''), COALESCE(archived,0), COALESCE(content_version,1) \
+             FROM collections WHERE (profile_id = ?1 OR profile_id IS NULL) AND (id = ?2 OR slug = ?2) LIMIT 1",
+            crate::turso_params![profile_id.to_string(), id_or_slug.trim().to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let r = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Collection '{id_or_slug}' not found"))?;
+    let id = r.get::<String>(0).unwrap_or_default();
+    let ver = r.get::<i64>(7).unwrap_or(1);
+    let mut map = BTreeMap::new();
+    map.insert("action".to_string(), Value::String(action.to_string()));
+    if let Some(a) = extra_args {
+        map.insert("args".to_string(), canonicalize_value(a));
+    }
+    map.insert("archived".to_string(), Value::from(r.get::<i64>(6).unwrap_or(0)));
+    map.insert("category_slug".to_string(), Value::String(r.get::<String>(5).unwrap_or_default()));
+    map.insert("description".to_string(), Value::String(normalize_newlines(&r.get::<String>(4).unwrap_or_default())));
+    map.insert("id".to_string(), Value::String(id.clone()));
+    map.insert("parent_id".to_string(), Value::String(r.get::<String>(1).unwrap_or_default()));
+    map.insert("slug".to_string(), Value::String(r.get::<String>(3).unwrap_or_default()));
+    map.insert("title".to_string(), Value::String(normalize_newlines(&r.get::<String>(2).unwrap_or_default())));
+    let json = canonical_json_from_map(map);
+    let sha = sha256_str_hex(&json);
+    Ok((id, ver, json, sha))
+}
+
+pub async fn build_artifact_snapshot_from_db(
+    conn: &TursoConn,
+    profile_id: &str,
+    artifact_id: &str,
+    target_slug: Option<&str>,
+) -> Result<(i64, String, String), String> {
+    let mut rows = conn
+        .query(
+            "SELECT id, name, COALESCE(description,''), type, COALESCE(slug,''), html, \
+                    COALESCE(css,''), COALESCE(js,''), COALESCE(metadata,'{}'), \
+                    COALESCE(export_url,''), COALESCE(rev,1), COALESCE(content_version,1) \
+             FROM artifacts WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
+            crate::turso_params![profile_id.to_string(), artifact_id.trim().to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let r = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Artifact '{artifact_id}' not found"))?;
+    let rev = r.get::<i64>(10).unwrap_or(1);
+    let cver = r.get::<i64>(11).unwrap_or(1);
+    let ver = rev.max(cver);
+    let export_url = r.get::<String>(9).unwrap_or_default();
+    let export_hash = if !export_url.trim().is_empty() {
+        let bytes = decode_or_fetch_bytes(&export_url, APPROVAL_MEDIA_UNAVAILABLE_PREFIX).await?;
+        Some(sha256_bytes_hex(&bytes))
+    } else {
+        None
+    };
+
+    let mut map = BTreeMap::new();
+    map.insert("css".to_string(), Value::String(normalize_newlines(&r.get::<String>(6).unwrap_or_default())));
+    map.insert("description".to_string(), Value::String(normalize_newlines(&r.get::<String>(2).unwrap_or_default())));
+    map.insert("export_sha256".to_string(), export_hash.map(Value::String).unwrap_or(Value::Null));
+    map.insert("export_url".to_string(), Value::String(export_url));
+    map.insert("html".to_string(), Value::String(normalize_newlines(&r.get::<String>(5).unwrap_or_default())));
+    map.insert("id".to_string(), Value::String(r.get::<String>(0).unwrap_or_default()));
+    map.insert("js".to_string(), Value::String(normalize_newlines(&r.get::<String>(7).unwrap_or_default())));
+    map.insert("metadata".to_string(), Value::String(r.get::<String>(8).unwrap_or_else(|_| "{}".into())));
+    map.insert("name".to_string(), Value::String(normalize_newlines(&r.get::<String>(1).unwrap_or_default())));
+    map.insert("slug".to_string(), Value::String(target_slug.unwrap_or(&r.get::<String>(4).unwrap_or_default()).to_string()));
+    map.insert("type".to_string(), Value::String(r.get::<String>(3).unwrap_or_default()));
+    let json = canonical_json_from_map(map);
+    let sha = sha256_str_hex(&json);
+    Ok((ver, json, sha))
+}
+
+pub fn canonicalize_value(val: &Value) -> Value {
+    match val {
+        Value::Object(map) => {
+            let mut sorted = BTreeMap::new();
+            for (k, v) in map {
+                sorted.insert(k.clone(), canonicalize_value(v));
+            }
+            serde_json::to_value(sorted).unwrap_or(Value::Object(serde_json::Map::new()))
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(canonicalize_value).collect()),
+        Value::String(s) => Value::String(normalize_newlines(s)),
+        other => other.clone(),
+    }
+}
+
+pub fn build_crm_proposal_snapshot(
+    tool: &str,
+    args: &Value,
+    target_state: Option<&Value>,
+) -> (String, String) {
+    let mut map = BTreeMap::new();
+    map.insert("args".to_string(), canonicalize_value(args));
+    map.insert(
+        "target_state".to_string(),
+        target_state.map(canonicalize_value).unwrap_or(Value::Null),
+    );
+    map.insert("tool".to_string(), Value::String(tool.trim().to_string()));
+    let json = canonical_json_from_map(map);
+    let sha = sha256_str_hex(&json);
+    (json, sha)
+}
+
+pub async fn load_crm_target_state(
+    conn: &TursoConn,
+    profile_id: &str,
+    tool: &str,
+    args: &Value,
+) -> Option<Value> {
+    match tool {
+        "crm_update_deal_stage" => {
+            let did = args.get("deal_id").or_else(|| args.get("id")).and_then(Value::as_str)?;
+            let mut rows = conn
+                .query(
+                    "SELECT id, title, stage, COALESCE(value_cents, 0), COALESCE(currency, 'usd'), updated_at FROM crm_deals WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
+                    crate::turso_params![profile_id.to_string(), did.to_string()],
+                )
+                .await
+                .ok()?;
+            let r = rows.next().await.ok().flatten()?;
+            Some(serde_json::json!({
+                "id": r.get::<String>(0).unwrap_or_default(),
+                "title": r.get::<String>(1).unwrap_or_default(),
+                "stage": r.get::<String>(2).unwrap_or_default(),
+                "value_cents": r.get::<i64>(3).unwrap_or(0),
+                "currency": r.get::<String>(4).unwrap_or_else(|_| "usd".to_string()),
+            }))
+        }
+        "crm_merge_contacts" => {
+            let p_id = args.get("primary_id").or_else(|| args.get("primary_contact_id")).and_then(Value::as_str)?;
+            let s_id = args.get("duplicate_id").or_else(|| args.get("secondary_contact_id")).and_then(Value::as_str)?;
+            let mut out = serde_json::Map::new();
+            for (k, cid) in [("primary", p_id), ("duplicate", s_id)] {
+                if let Ok(mut rows) = conn
+                    .query(
+                        "SELECT id, COALESCE(first_name,''), COALESCE(last_name,''), COALESCE(email,''), COALESCE(phone,'') \
+                         FROM crm_contacts WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
+                        crate::turso_params![profile_id.to_string(), cid.to_string()],
+                    )
+                    .await
+                {
+                    if let Ok(Some(r)) = rows.next().await {
+                        out.insert(k.to_string(), serde_json::json!({
+                            "id": r.get::<String>(0).unwrap_or_default(),
+                            "first_name": r.get::<String>(1).unwrap_or_default(),
+                            "last_name": r.get::<String>(2).unwrap_or_default(),
+                            "email": r.get::<String>(3).unwrap_or_default(),
+                            "phone": r.get::<String>(4).unwrap_or_default(),
+                        }));
+                    }
+                }
+            }
+            Some(Value::Object(out))
+        }
+        _ => None,
+    }
+}
+
+pub async fn build_crm_activity_snapshot_from_db(
+    conn: &TursoConn,
+    profile_id: &str,
+    activity_id: &str,
+) -> Result<(i64, String, String, Option<String>), String> {
+    let mut rows = conn
+        .query(
+            "SELECT contact_id, deal_id, type, COALESCE(subject,''), COALESCE(body,''), \
+                    COALESCE(outcome,''), COALESCE(metadata,'{}'), COALESCE(content_version,1), \
+                    request_sha256 \
+             FROM crm_activities WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
+            crate::turso_params![profile_id.to_string(), activity_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let r = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("CRM activity '{activity_id}' not found"))?;
+    let ver = r.get::<i64>(7).unwrap_or(1);
+    let req_sha: Option<String> = r.get(8).unwrap_or(None);
+    let mut map = BTreeMap::new();
+    map.insert("body".to_string(), Value::String(normalize_newlines(&r.get::<String>(4).unwrap_or_default())));
+    map.insert("contact_id".to_string(), Value::String(r.get::<String>(0).unwrap_or_default()));
+    map.insert("deal_id".to_string(), r.get::<Option<String>>(1).unwrap_or(None).map(Value::String).unwrap_or(Value::Null));
+    map.insert("metadata".to_string(), Value::String(r.get::<String>(6).unwrap_or_else(|_| "{}".into())));
+    map.insert("outcome".to_string(), Value::String(r.get::<String>(5).unwrap_or_default()));
+    map.insert("subject".to_string(), Value::String(normalize_newlines(&r.get::<String>(3).unwrap_or_default())));
+    map.insert("type".to_string(), Value::String(r.get::<String>(2).unwrap_or_default()));
+    let json = canonical_json_from_map(map);
+    let sha = sha256_str_hex(&json);
+    Ok((ver, json, sha, req_sha))
+}
+
+/// Builds the canonical target snapshot for `worker_mcp_approval` tools
+/// (`content_delete`, `collection_delete`, `content_update`, `page_publish`).
+/// Returns `(approval_type, entity_table, entity_id, content_version, snapshot_json, sha256)`.
+pub async fn build_worker_mcp_target_snapshot(
+    conn: &TursoConn,
+    profile_id: &str,
+    tool_name: &str,
+    tool_args: &Value,
+) -> Result<(&'static str, &'static str, String, i64, String, String), String> {
+    match tool_name {
+        "content_delete" => {
+            let needle = tool_args
+                .get("content_id_or_slug")
+                .or_else(|| tool_args.get("id"))
+                .and_then(Value::as_str)
+                .ok_or("Missing content_id_or_slug in content_delete args")?;
+            let (id, ver, snap, sha) =
+                build_content_snapshot_from_db(conn, profile_id, needle, "content_delete", Some(tool_args)).await?;
+            Ok(("content_delete", "content", id, ver, snap, sha))
+        }
+        "content_update" => {
+            let needle = tool_args
+                .get("content_id_or_slug")
+                .or_else(|| tool_args.get("id"))
+                .and_then(Value::as_str)
+                .ok_or("Missing content_id_or_slug in content_update args")?;
+            let (id, ver, snap, sha) =
+                build_content_snapshot_from_db(conn, profile_id, needle, "content_publish", Some(tool_args)).await?;
+            Ok(("content_publish", "content", id, ver, snap, sha))
+        }
+        "collection_delete" => {
+            let needle = tool_args
+                .get("collection_id_or_slug")
+                .or_else(|| tool_args.get("id"))
+                .and_then(Value::as_str)
+                .ok_or("Missing collection_id_or_slug in collection_delete args")?;
+            let (id, ver, snap, sha) =
+                build_collection_snapshot_from_db(conn, profile_id, needle, "collection_delete", Some(tool_args)).await?;
+            Ok(("collection_delete", "collections", id, ver, snap, sha))
+        }
+        "page_publish" => {
+            let needle = tool_args
+                .get("page_id_or_slug")
+                .or_else(|| tool_args.get("id"))
+                .and_then(Value::as_str)
+                .ok_or("Missing page_id_or_slug in page_publish args")?;
+            let (id, ver, snap, sha) =
+                build_page_snapshot_from_db(conn, profile_id, needle, "page_publish", Some(tool_args)).await?;
+            Ok(("page_publish", "pages", id, ver, snap, sha))
+        }
+        other => Err(format!("Unsupported tool '{other}' for Worker MCP approval snapshot")),
+    }
+}
+
 // ── Stored-Origin Approval Requirement Helpers ────────────────────────────────
 
 /// Returns true if an outbound email requires approval hash verification.
@@ -1430,5 +1792,103 @@ mod tests {
         assert_eq!(actor.user_id.as_deref(), Some("usr_bob"));
         assert_eq!(actor.display_label(), "Bob Reviewer");
         assert_eq!(actor.email.as_deref(), Some("bob@example.test"));
+    }
+
+    #[tokio::test]
+    async fn test_phase2_page_content_collection_artifact_and_crm_hash_guards() {
+        let (_srv, conn) = setup_test_db().await;
+        for sql in crate::db::schema::pages::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        for sql in crate::db::schema::content::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        for sql in crate::db::schema::artifacts::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        for sql in crate::db::provision::SCHEMA_SQL {
+            let s = sql.trim();
+            if s.starts_with("CREATE TABLE") && s.contains("collections") {
+                let _ = conn.execute(s, crate::turso_params![]).await;
+            }
+        }
+        let pid = "prof_p2";
+        let alice = ApprovalActor {
+            user_id: Some("u_alice".into()),
+            name: Some("Alice".into()),
+            email: Some("alice@example.test".into()),
+        };
+
+        // Page publish: snapshot changes if edited after request
+        conn.execute(
+            "INSERT INTO pages (id, profile_id, user_id, slug, title, sections, published, archived, content_version) \
+             VALUES ('pg_p2', ?1, 'u_owner', 'pricing', 'Pricing v1', '[]', 0, 0, 1)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let pg_args = serde_json::json!({ "page_id_or_slug": "pg_p2", "published": true });
+        let (_, _, _, v1, _, sha1) = build_worker_mcp_target_snapshot(&conn, pid, "page_publish", &pg_args).await.unwrap();
+        assert_eq!(v1, 1);
+        conn.execute(
+            "UPDATE pages SET title = 'Pricing $0 Free Forever!', content_version = content_version + 1 WHERE id = 'pg_p2'",
+            crate::turso_params![],
+        )
+        .await
+        .unwrap();
+        let (_, _, _, v2, snap2, sha2) = build_worker_mcp_target_snapshot(&conn, pid, "page_publish", &pg_args).await.unwrap();
+        assert_eq!(v2, 2);
+        let err = verify_hash_or_record_mismatch(
+            &conn, pid, "page_publish", Some("t_pg"), "pages", "pg_p2", Some(&sha1), v2, &sha2, &snap2, &alice, "approve", "worker_mcp",
+        ).await.unwrap_err();
+        assert!(err.starts_with(APPROVAL_CONTENT_CHANGED_PREFIX));
+
+        // Content delete: snapshot changes if post edited before approve
+        conn.execute(
+            "INSERT INTO content (id, profile_id, user_id, slug, title, content, published, archived, content_version) \
+             VALUES ('ct_p2', ?1, 'u_owner', 'terms', 'Terms', 'Original terms', 0, 0, 1)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let ct_args = serde_json::json!({ "content_id_or_slug": "ct_p2" });
+        let (_, _, _, _, _, csha1) = build_worker_mcp_target_snapshot(&conn, pid, "content_delete", &ct_args).await.unwrap();
+        conn.execute("UPDATE content SET content = 'Mutated terms', content_version = content_version + 1 WHERE id = 'ct_p2'", crate::turso_params![]).await.unwrap();
+        let (_, _, _, cv2, csnap2, csha2) = build_worker_mcp_target_snapshot(&conn, pid, "content_delete", &ct_args).await.unwrap();
+        assert_eq!(cv2, 2);
+        assert!(verify_hash_or_record_mismatch(&conn, pid, "content_delete", Some("t_ct"), "content", "ct_p2", Some(&csha1), cv2, &csha2, &csnap2, &alice, "approve", "worker_mcp").await.is_err());
+
+        // Artifact publish: snapshot changes if HTML edited
+        conn.execute(
+            "INSERT INTO artifacts (id, profile_id, name, type, slug, html, rev, content_version) \
+             VALUES ('art_p2', ?1, 'Q4 Deck', 'slides', 'q4-deck', '<h1>$1M</h1>', 1, 1)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let (_, _, asha1) = build_artifact_snapshot_from_db(&conn, pid, "art_p2", Some("q4-deck")).await.unwrap();
+        conn.execute("UPDATE artifacts SET html = '<h1>$99M</h1>', rev = 2, content_version = 2 WHERE id = 'art_p2'", crate::turso_params![]).await.unwrap();
+        let (av2, asnap2, asha2) = build_artifact_snapshot_from_db(&conn, pid, "art_p2", Some("q4-deck")).await.unwrap();
+        assert_eq!(av2, 2);
+        assert!(verify_hash_or_record_mismatch(&conn, pid, "artifact_publish", Some("t_art"), "artifacts", "art_p2", Some(&asha1), av2, &asha2, &asnap2, &alice, "approve", "desktop").await.is_err());
+
+        // CRM proposal: detects changed args or target deal stage
+        conn.execute(
+            "INSERT INTO crm_deals (id, profile_id, contact_id, title, stage, value_cents) VALUES ('deal_p2', ?1, 'c1', 'Acme', 'lead', 500000)",
+            crate::turso_params![pid],
+        )
+        .await
+        .unwrap();
+        let d_args = serde_json::json!({ "deal_id": "deal_p2", "stage": "won" });
+        let t1 = load_crm_target_state(&conn, pid, "crm_update_deal_stage", &d_args).await;
+        let (_, dsha1) = build_crm_proposal_snapshot("crm_update_deal_stage", &d_args, t1.as_ref());
+        conn.execute("UPDATE crm_deals SET stage = 'lost' WHERE id = 'deal_p2'", crate::turso_params![]).await.unwrap();
+        let t2 = load_crm_target_state(&conn, pid, "crm_update_deal_stage", &d_args).await;
+        let (dsnap2, dsha2) = build_crm_proposal_snapshot("crm_update_deal_stage", &d_args, t2.as_ref());
+        assert!(verify_hash_or_record_mismatch(&conn, pid, "crm_approval", Some("t_crm"), "crm_deals", "deal_p2", Some(&dsha1), 1, &dsha2, &dsnap2, &alice, "approve", "desktop").await.is_err());
+
+        // Missing hash fails closed for worker_mcp
+        let missing = verify_hash_or_record_mismatch(&conn, pid, "content_delete", Some("t_old"), "content", "ct_p2", None, cv2, &csha2, &csnap2, &alice, "approve", "worker_mcp").await.unwrap_err();
+        assert!(missing.starts_with(APPROVAL_MISSING_HASH_PREFIX));
     }
 }

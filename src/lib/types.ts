@@ -1658,6 +1658,9 @@ export interface AgentNotificationItem {
   payload: any;
   isRead: boolean;
   error: string | null;
+  contentVersion?: number | null;
+  approvedBy?: string | null;
+  shortSha256?: string | null;
   createdAt: number;
   updatedAt: number;
 }

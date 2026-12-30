@@ -504,11 +504,17 @@ pub async fn notify_worker_approval(
 
     if let Some(ref worker_url) = resolve_worker_base_url(state, profile_id).await {
         let signing_secret = get_or_create_automation_signing_secret(&conn, profile_id).await?;
+        let actor = state.get_current_approval_actor().await;
         let payload = serde_json::json!({
             "instanceId": workflow_instance_id,
             "profileId": profile_id,
             "approved": approve,
             "reason": reason,
+            "actor": {
+                "user_id": actor.user_id,
+                "name": actor.name,
+                "email": actor.email,
+            },
         });
         if let Ok(res) = signed_worker_request(
             worker_url,

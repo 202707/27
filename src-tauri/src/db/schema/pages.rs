@@ -22,6 +22,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     seo_title TEXT,
     seo_description TEXT,
     seo_og_image TEXT,
+    content_version INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,

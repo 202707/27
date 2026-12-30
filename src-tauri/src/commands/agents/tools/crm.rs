@@ -233,12 +233,44 @@ pub async fn queue_approval_item(
 
     let task_id = new_id("apr");
     let now = now_ts();
+    let target_state =
+        crate::commands::agents::approval_audit::load_crm_target_state(conn, profile_id, tool, &args)
+            .await;
+    let (snapshot_json, request_sha256) =
+        crate::commands::agents::approval_audit::build_crm_proposal_snapshot(
+            tool,
+            &args,
+            target_state.as_ref(),
+        );
+    let req_actor = crate::commands::agents::approval_audit::ApprovalActor::system("crm_agent");
+    let entity_id = source_id.unwrap_or(&task_id);
+    let request_history_id = crate::commands::agents::approval_audit::record_approval_event(
+        conn,
+        profile_id,
+        "crm_approval",
+        Some(&task_id),
+        "crm",
+        entity_id,
+        "requested",
+        &req_actor,
+        1,
+        &request_sha256,
+        &snapshot_json,
+        Some(reason),
+        "agent",
+    )
+    .await
+    .ok();
+
     let payload = json!({
         "tool": tool,
         "args": args,
         "reason": reason,
         "sources": sources,
         "cooldown_key": idem_key,
+        "content_version": 1,
+        "request_sha256": request_sha256,
+        "request_history_id": request_history_id,
     });
     let input_str = payload.to_string();
 

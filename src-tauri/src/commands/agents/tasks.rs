@@ -104,6 +104,9 @@ pub struct AgentNotificationItem {
     pub payload: serde_json::Value,
     pub is_read: bool,
     pub error: Option<String>,
+    pub content_version: Option<i64>,
+    pub approved_by: Option<String>,
+    pub short_sha256: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -734,6 +737,16 @@ pub async fn list_agent_notifications(
             .and_then(serde_json::Value::as_array)
             .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
             .unwrap_or_default();
+        let content_version = parsed.get("content_version").and_then(serde_json::Value::as_i64);
+        let short_sha256 = parsed
+            .get("request_sha256")
+            .or_else(|| parsed.get("approved_sha256"))
+            .and_then(serde_json::Value::as_str)
+            .map(|s| s.chars().take(8).collect());
+        let approved_by = output
+            .as_deref()
+            .and_then(|o| serde_json::from_str::<serde_json::Value>(o).ok())
+            .and_then(|v| v.get("approved_by").and_then(serde_json::Value::as_str).map(String::from));
         let payload = parsed.get("args").cloned().unwrap_or(parsed);
 
         items.push(AgentNotificationItem {
@@ -750,6 +763,9 @@ pub async fn list_agent_notifications(
             payload,
             is_read,
             error,
+            content_version,
+            approved_by,
+            short_sha256,
             created_at,
             updated_at,
         });
@@ -799,6 +815,9 @@ pub async fn list_agent_notifications(
                     payload: serde_json::json!({}),
                     is_read: false,
                     error: None,
+                    content_version: Some(1),
+                    approved_by: None,
+                    short_sha256: None,
                     created_at,
                     updated_at: created_at,
                 });
@@ -896,29 +915,44 @@ pub async fn resolve_agent_approval(
         let conn = db.conn().map_err(|e| e.to_string())?;
 
         // Route CRM agent_tasks & crm_activities through the CRM executor + cooldown helper first
-        if let Ok(val) = crate::commands::crm_agent::resolve_crm_approval_internal(
+        match crate::commands::crm_agent::resolve_crm_approval_internal_with_actor(
             &conn,
             &profile_id,
             &approval_id,
             approve,
             reason.clone(),
+            &actor,
         )
         .await
         {
-            return Ok(val);
+            Ok(val) => return Ok(val),
+            Err(e) if e.starts_with(crate::commands::agents::approval_audit::APPROVAL_CONTENT_CHANGED_PREFIX)
+                || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_MISSING_HASH_PREFIX) =>
+            {
+                return Err(e);
+            }
+            Err(_) => {}
         }
 
         // Route Artifacts publish approvals (`agent_id == 'artifacts'`)
-        if let Ok(val) = crate::commands::agents::tools::artifacts::resolve_artifact_approval_internal(
+        match crate::commands::agents::tools::artifacts::resolve_artifact_approval_internal_with_actor(
             &conn,
             &profile_id,
             &approval_id,
             approve,
             reason.clone(),
+            &actor,
         )
         .await
         {
-            return Ok(val);
+            Ok(val) => return Ok(val),
+            Err(e) if e.starts_with(crate::commands::agents::approval_audit::APPROVAL_CONTENT_CHANGED_PREFIX)
+                || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_MISSING_HASH_PREFIX)
+                || e.starts_with(crate::commands::agents::approval_audit::APPROVAL_MEDIA_UNAVAILABLE_PREFIX) =>
+            {
+                return Err(e);
+            }
+            Err(_) => {}
         }
 
         // Route Inbox agent_tasks through the Inbox executor + cooldown helper
@@ -1001,13 +1035,14 @@ pub async fn resolve_agent_approval(
             let input_raw: String = r.get::<Option<String>>(3).unwrap_or(None).unwrap_or_else(|| "{}".into());
 
             if task_type.as_deref() == Some("worker_mcp_approval") {
-                return resolve_worker_mcp_approval_internal(
+                return resolve_worker_mcp_approval_internal_with_actor(
                     &conn,
                     &profile_id,
                     &approval_id,
                     &input_raw,
                     approve,
                     reason,
+                    &actor,
                 )
                 .await;
             }
@@ -1144,6 +1179,28 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
     approve: bool,
     reason: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    let default_actor = crate::commands::agents::approval_audit::ApprovalActor::system("local");
+    resolve_worker_mcp_approval_internal_with_actor(
+        conn,
+        profile_id,
+        approval_id,
+        input_raw,
+        approve,
+        reason,
+        &default_actor,
+    )
+    .await
+}
+
+pub(crate) async fn resolve_worker_mcp_approval_internal_with_actor(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    input_raw: &str,
+    approve: bool,
+    reason: Option<String>,
+    actor: &crate::commands::agents::approval_audit::ApprovalActor,
+) -> Result<serde_json::Value, String> {
     let parsed: serde_json::Value =
         serde_json::from_str(input_raw).unwrap_or_else(|_| serde_json::json!({}));
     let tool_name = parsed
@@ -1152,6 +1209,13 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
         .unwrap_or("")
         .trim()
         .to_string();
+    let tool_args = parsed
+        .get("args")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let expected_sha = parsed
+        .get("request_sha256")
+        .and_then(serde_json::Value::as_str);
 
     if !approve {
         let err_msg = reason.unwrap_or_else(|| "Rejected by human".into());
@@ -1159,12 +1223,35 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
             .execute(
                 "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
                  WHERE id = ?2 AND profile_id = ?3 AND task_type = 'worker_mcp_approval' AND status = 'awaiting_approval'",
-                crate::turso_params![err_msg, approval_id.to_string(), profile_id.to_string()],
+                crate::turso_params![err_msg.clone(), approval_id.to_string(), profile_id.to_string()],
             )
             .await
             .map_err(|e| e.to_string())?;
         if affected == 0 {
             return Err("Worker MCP approval already resolved or not awaiting_approval".into());
+        }
+        if let Ok((atype, etable, eid, ver, snap, sha)) =
+            crate::commands::agents::approval_audit::build_worker_mcp_target_snapshot(
+                conn, profile_id, &tool_name, &tool_args,
+            )
+            .await
+        {
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                atype,
+                Some(approval_id),
+                etable,
+                &eid,
+                "rejected",
+                actor,
+                ver,
+                &sha,
+                &snap,
+                Some(&err_msg),
+                "worker_mcp",
+            )
+            .await;
         }
         return Ok(serde_json::json!({ "status": "rejected", "approval_id": approval_id }));
     }
@@ -1180,6 +1267,29 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
         ));
     }
 
+    // Verify target snapshot SHA-256 BEFORE claiming/executing (missing hash requires re-approval)
+    let (approval_type, entity_table, entity_id, content_version, snapshot_json, cur_sha) =
+        crate::commands::agents::approval_audit::build_worker_mcp_target_snapshot(
+            conn, profile_id, &tool_name, &tool_args,
+        )
+        .await?;
+    crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+        conn,
+        profile_id,
+        approval_type,
+        Some(approval_id),
+        entity_table,
+        &entity_id,
+        expected_sha,
+        content_version,
+        &cur_sha,
+        &snapshot_json,
+        actor,
+        "approve",
+        "worker_mcp",
+    )
+    .await?;
+
     // Atomic compare-and-set claim so concurrent/double Approve executes at most once
     let claimed = conn
         .execute(
@@ -1193,10 +1303,23 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
         return Err("Worker MCP approval already resolved or in progress".into());
     }
 
-    let tool_args = parsed
-        .get("args")
-        .cloned()
-        .unwrap_or_else(|| serde_json::json!({}));
+    let _ = crate::commands::agents::approval_audit::record_approval_event(
+        conn,
+        profile_id,
+        approval_type,
+        Some(approval_id),
+        entity_table,
+        &entity_id,
+        "approved",
+        actor,
+        content_version,
+        &cur_sha,
+        &snapshot_json,
+        None,
+        "worker_mcp",
+    )
+    .await;
+
     let ctx = crate::commands::agents::tools::ToolCtx {
         user_db: conn,
         profile_id: profile_id.to_string(),
@@ -1208,6 +1331,22 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
 
     match crate::commands::agents::tools::execute(&tool_name, tool_args, &ctx).await {
         Ok(val) => {
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                approval_type,
+                Some(approval_id),
+                entity_table,
+                &entity_id,
+                "executed",
+                actor,
+                content_version,
+                &cur_sha,
+                &snapshot_json,
+                None,
+                "worker_mcp",
+            )
+            .await;
             let _ = conn
                 .execute(
                     "UPDATE agent_tasks SET status = 'completed', output = ?1, is_read = 1, completed_at = unixepoch(), updated_at = unixepoch() \
@@ -1223,6 +1362,8 @@ pub(crate) async fn resolve_worker_mcp_approval_internal(
                 "status": "completed",
                 "approval_id": approval_id,
                 "tool": tool_name,
+                "approved_by": actor.display_label(),
+                "content_version": content_version,
                 "result": val
             }))
         }
@@ -1832,9 +1973,13 @@ mod tests {
         assert!(r.next().await.unwrap().is_some(), "rejected delete must leave row untouched");
 
         // 2. Approve publishing content_update -> published becomes 1, second approve fails
+        let pub_args = serde_json::json!({ "content_id_or_slug": "post_keep", "content_type": "blog", "published": true });
+        let (_, _, _, pub_ver, _, pub_sha) = crate::commands::agents::approval_audit::build_worker_mcp_target_snapshot(&conn, pid, "content_update", &pub_args).await.unwrap();
         let pub_input = serde_json::json!({
             "tool": "content_update",
-            "args": { "content_id_or_slug": "post_keep", "content_type": "blog", "published": true }
+            "args": pub_args,
+            "content_version": pub_ver,
+            "request_sha256": pub_sha
         })
         .to_string();
         conn.execute(
@@ -1860,9 +2005,13 @@ mod tests {
         );
 
         // 3. Approve content_delete -> deletes post_del once, second approve fails
+        let del_args = serde_json::json!({ "content_id_or_slug": "post_del", "content_type": "blog" });
+        let (_, _, _, del_ver, _, del_sha) = crate::commands::agents::approval_audit::build_worker_mcp_target_snapshot(&conn, pid, "content_delete", &del_args).await.unwrap();
         let del_input = serde_json::json!({
             "tool": "content_delete",
-            "args": { "content_id_or_slug": "post_del", "content_type": "blog" }
+            "args": del_args,
+            "content_version": del_ver,
+            "request_sha256": del_sha
         })
         .to_string();
         conn.execute(
@@ -1887,9 +2036,13 @@ mod tests {
         );
 
         // 4. Approve collection_delete -> soft-archives col_1 once
+        let col_args = serde_json::json!({ "collection_id_or_slug": "col_1", "content_type": "blog", "force": true });
+        let (_, _, _, col_ver, _, col_sha) = crate::commands::agents::approval_audit::build_worker_mcp_target_snapshot(&conn, pid, "collection_delete", &col_args).await.unwrap();
         let col_input = serde_json::json!({
             "tool": "collection_delete",
-            "args": { "collection_id_or_slug": "col_1", "content_type": "blog", "force": true }
+            "args": col_args,
+            "content_version": col_ver,
+            "request_sha256": col_sha
         })
         .to_string();
         conn.execute(
@@ -1921,9 +2074,13 @@ mod tests {
         )
         .await
         .unwrap();
+        let pg_args = serde_json::json!({ "page_id_or_slug": "pg_1", "published": true });
+        let (_, _, _, pg_ver, _, pg_sha) = crate::commands::agents::approval_audit::build_worker_mcp_target_snapshot(&conn, pid, "page_publish", &pg_args).await.unwrap();
         let pg_input = serde_json::json!({
             "tool": "page_publish",
-            "args": { "page_id_or_slug": "pg_1", "published": true }
+            "args": pg_args,
+            "content_version": pg_ver,
+            "request_sha256": pg_sha
         })
         .to_string();
         conn.execute(

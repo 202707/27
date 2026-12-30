@@ -393,6 +393,7 @@ pub async fn page_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
         .unwrap_or_default()
         .as_secs() as i64;
 
+    updates.push("content_version = COALESCE(content_version, 1) + 1".to_string());
     updates.push(format!("updated_at = ?{}", params.len() + 1));
     params.push(now.into());
     updates.push(format!("updated_by = ?{}", params.len() + 1));

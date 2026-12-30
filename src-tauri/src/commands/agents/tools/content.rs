@@ -1356,6 +1356,7 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
            archived           = COALESCE(?26, archived),
            archived_at        = CASE WHEN ?26 = 1 THEN strftime('%s','now') WHEN ?26 = 0 THEN NULL ELSE archived_at END,
            order_index        = COALESCE(?27, order_index),
+           content_version    = COALESCE(content_version, 1) + 1,
            updated_at         = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?28 AND profile_id = ?29",
         turso_params![
@@ -1772,6 +1773,7 @@ pub async fn collection_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, 
            archived      = COALESCE(?11, archived),
            is_active     = CASE WHEN ?11 = 1 THEN 0 WHEN ?11 = 0 THEN 1 ELSE is_active END,
            archived_at   = CASE WHEN ?11 = 1 THEN strftime('%s','now') WHEN ?11 = 0 THEN NULL ELSE archived_at END,
+           content_version = COALESCE(content_version, 1) + 1,
            updated_at    = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?12 AND (profile_id = ?1 OR profile_id IS NULL)",
         turso_params![

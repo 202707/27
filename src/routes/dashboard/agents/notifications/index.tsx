@@ -808,6 +808,14 @@ export default component$(() => {
               <option value="social_post">Social post</option>
               <option value="social_reply">Social reply</option>
               <option value="social_broadcast">Social broadcast</option>
+              <option value="page_publish">Page publish</option>
+              <option value="content_publish">Content publish</option>
+              <option value="artifact_publish">Artifact publish</option>
+              <option value="content_delete">Content delete</option>
+              <option value="collection_delete">Collection delete</option>
+              <option value="crm_approval">CRM proposal</option>
+              <option value="crm_activity">CRM activity</option>
+              <option value="automation_approval">Automation gate</option>
             </select>
 
             <select
@@ -1009,6 +1017,16 @@ export default component$(() => {
                   </span>
 
                   <div class="an-card-title">{item.title}</div>
+
+                  {(item.contentVersion || item.shortSha256 || item.approvedBy) && (
+                    <div class="an-hist-controls" style="margin-top:0.2rem;">
+                      {item.contentVersion ? <span class="an-badge">v{item.contentVersion}</span> : null}
+                      {item.shortSha256 ? (
+                        <span class="an-badge" style="font-family:monospace;">#{item.shortSha256}</span>
+                      ) : null}
+                      {item.approvedBy ? <span class="an-badge">by {item.approvedBy}</span> : null}
+                    </div>
+                  )}
 
                   {(() => {
                     const rText = formatSendErrorWarning(item.reason);

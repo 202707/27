@@ -558,6 +558,33 @@ pub async fn artifact_publish(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         .clone()
         .or_else(|| current.slug.clone())
         .unwrap_or_else(|| slugify_artifact(&current.name));
+
+    let (content_version, snapshot_json, request_sha256) =
+        crate::commands::agents::approval_audit::build_artifact_snapshot_from_db(
+            ctx.user_db,
+            &ctx.profile_id,
+            &current.id,
+            Some(&target_slug),
+        )
+        .await?;
+    let req_actor = crate::commands::agents::approval_audit::ApprovalActor::system(&ctx.agent_name);
+    let request_history_id = crate::commands::agents::approval_audit::record_approval_event(
+        ctx.user_db,
+        &ctx.profile_id,
+        "artifact_publish",
+        Some(&task_id),
+        "artifacts",
+        &current.id,
+        "requested",
+        &req_actor,
+        content_version,
+        &request_sha256,
+        &snapshot_json,
+        Some(&reason),
+        "agent",
+    )
+    .await?;
+
     let payload = json!({
         "tool": "artifact_publish",
         "args": {
@@ -566,6 +593,9 @@ pub async fn artifact_publish(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         },
         "reason": reason,
         "sources": [format!("artifacts:{}", current.id)],
+        "content_version": content_version,
+        "request_sha256": request_sha256,
+        "request_history_id": request_history_id,
     });
     let title = format!("Publish {} '{}'", current.r#type, current.name);
 
@@ -742,6 +772,18 @@ pub async fn resolve_artifact_approval_internal(
     approve: bool,
     reason: Option<String>,
 ) -> Result<Value, String> {
+    let default_actor = crate::commands::agents::approval_audit::ApprovalActor::system("local");
+    resolve_artifact_approval_internal_with_actor(conn, profile_id, approval_id, approve, reason, &default_actor).await
+}
+
+pub async fn resolve_artifact_approval_internal_with_actor(
+    conn: &TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    approve: bool,
+    reason: Option<String>,
+    actor: &crate::commands::agents::approval_audit::ApprovalActor,
+) -> Result<Value, String> {
     let mut rows = conn
         .query(
             "SELECT id, input FROM agent_tasks
@@ -761,6 +803,7 @@ pub async fn resolve_artifact_approval_internal(
         .unwrap_or_else(|| "{}".to_string());
     let parsed: Value = serde_json::from_str(&input_str).unwrap_or_else(|_| json!({}));
     let args = parsed.get("args").cloned().unwrap_or_else(|| json!({}));
+    let expected_sha = parsed.get("request_sha256").and_then(Value::as_str);
 
     if approve {
         let art_id = args
@@ -768,12 +811,70 @@ pub async fn resolve_artifact_approval_internal(
             .and_then(Value::as_str)
             .ok_or_else(|| "Missing artifact id in approval payload".to_string())?;
         let slug = args.get("slug").and_then(Value::as_str);
+
+        let (content_ver, snap_json, cur_sha) =
+            crate::commands::agents::approval_audit::build_artifact_snapshot_from_db(
+                conn, profile_id, art_id, slug,
+            )
+            .await?;
+        crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            conn,
+            profile_id,
+            "artifact_publish",
+            Some(approval_id),
+            "artifacts",
+            art_id,
+            expected_sha,
+            content_ver,
+            &cur_sha,
+            &snap_json,
+            actor,
+            "approve",
+            "desktop",
+        )
+        .await?;
+
+        let _ = crate::commands::agents::approval_audit::record_approval_event(
+            conn,
+            profile_id,
+            "artifact_publish",
+            Some(approval_id),
+            "artifacts",
+            art_id,
+            "approved",
+            actor,
+            content_ver,
+            &cur_sha,
+            &snap_json,
+            None,
+            "desktop",
+        )
+        .await;
+
         let published = publish_artifact_internal(conn, profile_id, art_id, slug).await?;
+        let _ = crate::commands::agents::approval_audit::record_approval_event(
+            conn,
+            profile_id,
+            "artifact_publish",
+            Some(approval_id),
+            "artifacts",
+            art_id,
+            "executed",
+            actor,
+            content_ver,
+            &cur_sha,
+            &snap_json,
+            None,
+            "desktop",
+        )
+        .await;
         let out = json!({
             "id": published.id,
             "slug": published.slug,
             "is_published": published.is_published,
             "published_at": published.published_at,
+            "approved_by": actor.display_label(),
+            "content_version": content_ver,
         });
         conn.execute(
             "UPDATE agent_tasks SET status = 'approved', output = ?1, is_read = 1, completed_at = strftime('%s','now'), updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
@@ -784,6 +885,30 @@ pub async fn resolve_artifact_approval_internal(
         Ok(json!({ "status": "approved", "result": out }))
     } else {
         let err_msg = reason.unwrap_or_else(|| "Rejected by human".to_string());
+        if let Some(art_id) = args.get("id").and_then(Value::as_str) {
+            let slug = args.get("slug").and_then(Value::as_str);
+            let (ver, snap, sha) = crate::commands::agents::approval_audit::build_artifact_snapshot_from_db(
+                conn, profile_id, art_id, slug,
+            )
+            .await
+            .unwrap_or_else(|_| (1, input_str.clone(), crate::commands::agents::approval_audit::sha256_str_hex(&input_str)));
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "artifact_publish",
+                Some(approval_id),
+                "artifacts",
+                art_id,
+                "rejected",
+                actor,
+                ver,
+                &sha,
+                &snap,
+                Some(&err_msg),
+                "desktop",
+            )
+            .await;
+        }
         conn.execute(
             "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, completed_at = strftime('%s','now'), updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
             crate::turso_params![err_msg, approval_id, profile_id],

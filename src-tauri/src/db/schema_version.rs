@@ -14,7 +14,7 @@ use crate::db::schema::Migration;
 
 /// Current schema version maintained independently of the app binary version (`Cargo.toml`).
 /// Bump this only when adding a new `VersionMigrations` bucket below.
-pub const SCHEMA_VERSION: &str = "0.0.33";
+pub const SCHEMA_VERSION: &str = "0.0.34";
 
 #[derive(Clone, Copy)]
 pub struct VersionMigrations {
@@ -270,6 +270,20 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
             Migration { id: "social_broadcasts_approved_at_v1", table: "social_broadcasts", sql: "ALTER TABLE social_broadcasts ADD COLUMN approved_at INTEGER" },
         ],
     },
+    VersionMigrations {
+        version: "0.0.34",
+        migrations: &[
+            Migration { id: "pages_content_version_v1", table: "pages", sql: "ALTER TABLE pages ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "content_content_version_v1", table: "content", sql: "ALTER TABLE content ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "collections_content_version_v1", table: "collections", sql: "ALTER TABLE collections ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "artifacts_content_version_v1", table: "artifacts", sql: "ALTER TABLE artifacts ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "crm_activities_approved_by_v1", table: "crm_activities", sql: "ALTER TABLE crm_activities ADD COLUMN approved_by TEXT" },
+            Migration { id: "crm_activities_content_version_v1", table: "crm_activities", sql: "ALTER TABLE crm_activities ADD COLUMN content_version INTEGER NOT NULL DEFAULT 1" },
+            Migration { id: "crm_activities_request_sha256_v1", table: "crm_activities", sql: "ALTER TABLE crm_activities ADD COLUMN request_sha256 TEXT" },
+            Migration { id: "crm_activities_approved_sha256_v1", table: "crm_activities", sql: "ALTER TABLE crm_activities ADD COLUMN approved_sha256 TEXT" },
+            Migration { id: "crm_activities_approved_history_id_v1", table: "crm_activities", sql: "ALTER TABLE crm_activities ADD COLUMN approved_history_id TEXT" },
+        ],
+    },
 ];
 
 /// Parses `"0.0.25"` / `"v0.0.25"` / `"0.0.25-rc1"` into `(major, minor, patch)`.
@@ -484,8 +498,8 @@ mod tests {
 
     #[test]
     fn test_0_0_24_keeps_single_migration_and_0_0_27_has_clean_tables() {
-        assert_eq!(SCHEMA_VERSION, "0.0.33");
-        assert_eq!(VERSIONED_MIGRATIONS.len(), 8);
+        assert_eq!(SCHEMA_VERSION, "0.0.34");
+        assert_eq!(VERSIONED_MIGRATIONS.len(), 9);
         assert_eq!(VERSIONED_MIGRATIONS[0].version, "0.0.24");
         assert_eq!(VERSIONED_MIGRATIONS[0].migrations.len(), 1);
         assert_eq!(
@@ -498,6 +512,7 @@ mod tests {
         assert_eq!(VERSIONED_MIGRATIONS[5].version, "0.0.31");
         assert_eq!(VERSIONED_MIGRATIONS[6].version, "0.0.32");
         assert_eq!(VERSIONED_MIGRATIONS[7].version, "0.0.33");
+        assert_eq!(VERSIONED_MIGRATIONS[8].version, "0.0.34");
 
         let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.24"), "0.0.27")
             .into_iter()

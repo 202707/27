@@ -1069,6 +1069,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     is_active INTEGER DEFAULT 1,
     archived INTEGER NOT NULL DEFAULT 0,
     archived_at INTEGER,
+    content_version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   )"#,

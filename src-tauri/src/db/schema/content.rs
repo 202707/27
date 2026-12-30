@@ -90,6 +90,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     sources TEXT,
     sent_count INTEGER DEFAULT 0,
     order_index INTEGER DEFAULT 0,
+    content_version INTEGER NOT NULL DEFAULT 1,
 
     -- Timestamps
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),

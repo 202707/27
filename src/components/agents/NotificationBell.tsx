@@ -742,6 +742,14 @@ export const NotificationBell = component$(() => {
 
                     <div class="nb-item-title">{item.title}</div>
 
+                    {(item.contentVersion || item.shortSha256 || item.approvedBy) && (
+                      <div class="nb-meta" style="gap:0.35rem;flex-wrap:wrap;">
+                        {item.contentVersion ? <span>v{item.contentVersion}</span> : null}
+                        {item.shortSha256 ? <span style="font-family:monospace;">#{item.shortSha256}</span> : null}
+                        {item.approvedBy ? <span>by {item.approvedBy}</span> : null}
+                      </div>
+                    )}
+
                     {(() => {
                       const raw =
                         item.reason ||

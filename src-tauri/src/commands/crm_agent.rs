@@ -1806,12 +1806,24 @@ pub(crate) async fn resolve_crm_approval_internal(
     approve: bool,
     reason: Option<String>,
 ) -> Result<Value, String> {
+    let default_actor = crate::commands::agents::approval_audit::ApprovalActor::system("local");
+    resolve_crm_approval_internal_with_actor(conn, profile_id, approval_id, approve, reason, &default_actor).await
+}
+
+pub(crate) async fn resolve_crm_approval_internal_with_actor(
+    conn: &TursoConn,
+    profile_id: &str,
+    approval_id: &str,
+    approve: bool,
+    reason: Option<String>,
+    actor: &crate::commands::agents::approval_audit::ApprovalActor,
+) -> Result<Value, String> {
     let now = now_ts();
 
     // Check agent_tasks first
     let mut rows = conn
         .query(
-            "SELECT id, input, idempotency_key FROM agent_tasks \
+            "SELECT id, input, idempotency_key, source_id FROM agent_tasks \
              WHERE id = ?1 AND profile_id = ?2 AND agent_id = 'crm' AND status = 'awaiting_approval' LIMIT 1",
             turso_params![approval_id.to_string(), profile_id.to_string()],
         )
@@ -1821,31 +1833,109 @@ pub(crate) async fn resolve_crm_approval_internal(
     if let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
         let input_str: String = r.get::<Option<String>>(1).unwrap_or(None).unwrap_or_else(|| "{}".into());
         let idem_opt: Option<String> = r.get(2).unwrap_or(None);
+        let source_id_opt: Option<String> = r.get(3).unwrap_or(None);
         let parsed: Value = serde_json::from_str(&input_str).unwrap_or_else(|_| json!({}));
         let tool = parsed.get("tool").and_then(Value::as_str).unwrap_or("");
         let args = parsed.get("args").cloned().unwrap_or_else(|| json!({}));
+        let expected_sha = parsed.get("request_sha256").and_then(Value::as_str);
+        let entity_id = source_id_opt.as_deref().unwrap_or(approval_id);
         let cooldown_key = parsed
             .get("cooldown_key")
             .and_then(Value::as_str)
             .map(String::from)
             .or(idem_opt);
 
+        let target_state =
+            crate::commands::agents::approval_audit::load_crm_target_state(conn, profile_id, tool, &args)
+                .await;
+        let (snap_json, cur_sha) =
+            crate::commands::agents::approval_audit::build_crm_proposal_snapshot(
+                tool,
+                &args,
+                target_state.as_ref(),
+            );
+
         if approve {
+            crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+                conn,
+                profile_id,
+                "crm_approval",
+                Some(approval_id),
+                "crm",
+                entity_id,
+                expected_sha,
+                1,
+                &cur_sha,
+                &snap_json,
+                actor,
+                "approve",
+                "desktop",
+            )
+            .await?;
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "crm_approval",
+                Some(approval_id),
+                "crm",
+                entity_id,
+                "approved",
+                actor,
+                1,
+                &cur_sha,
+                &snap_json,
+                None,
+                "desktop",
+            )
+            .await;
             let exec_res = execute_approved_crm_action(conn, profile_id, tool, &args).await?;
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "crm_approval",
+                Some(approval_id),
+                "crm",
+                entity_id,
+                "executed",
+                actor,
+                1,
+                &cur_sha,
+                &snap_json,
+                None,
+                "desktop",
+            )
+            .await;
             conn.execute(
                 "UPDATE agent_tasks SET status = 'approved', output = ?1, is_read = 1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
                 turso_params![exec_res.to_string(), now, approval_id.to_string(), profile_id.to_string()],
             )
             .await
             .map_err(|e| e.to_string())?;
-            return Ok(json!({ "status": "approved", "result": exec_res }));
+            return Ok(json!({ "status": "approved", "result": exec_res, "approved_by": actor.display_label() }));
         } else {
+            let rej_reason = reason.unwrap_or_else(|| "Rejected by human".into());
+            let _ = crate::commands::agents::approval_audit::record_approval_event(
+                conn,
+                profile_id,
+                "crm_approval",
+                Some(approval_id),
+                "crm",
+                entity_id,
+                "rejected",
+                actor,
+                1,
+                &cur_sha,
+                &snap_json,
+                Some(&rej_reason),
+                "desktop",
+            )
+            .await;
             if let Some(ck) = cooldown_key {
                 let _ = record_rejection_cooldown(conn, profile_id, &ck, 14).await;
             }
             conn.execute(
                 "UPDATE agent_tasks SET status = 'rejected', error = ?1, is_read = 1, updated_at = ?2 WHERE id = ?3 AND profile_id = ?4",
-                turso_params![reason.unwrap_or_else(|| "Rejected by human".into()), now, approval_id.to_string(), profile_id.to_string()],
+                turso_params![rej_reason, now, approval_id.to_string(), profile_id.to_string()],
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -1854,12 +1944,66 @@ pub(crate) async fn resolve_crm_approval_internal(
     }
 
     // Fallback: crm_activities pending_approval
+    let (act_ver, act_snap, act_sha, act_req_sha) =
+        crate::commands::agents::approval_audit::build_crm_activity_snapshot_from_db(
+            conn,
+            profile_id,
+            approval_id,
+        )
+        .await?;
+    if approve && act_req_sha.is_some() {
+        crate::commands::agents::approval_audit::verify_hash_or_record_mismatch(
+            conn,
+            profile_id,
+            "crm_activity",
+            None,
+            "crm_activities",
+            approval_id,
+            act_req_sha.as_deref(),
+            act_ver,
+            &act_sha,
+            &act_snap,
+            actor,
+            "approve",
+            "desktop",
+        )
+        .await?;
+    }
     let new_status = if approve { "approved" } else { "rejected" };
+    let hist_id = crate::commands::agents::approval_audit::record_approval_event(
+        conn,
+        profile_id,
+        "crm_activity",
+        None,
+        "crm_activities",
+        approval_id,
+        new_status,
+        actor,
+        act_ver,
+        &act_sha,
+        &act_snap,
+        reason.as_deref(),
+        "desktop",
+    )
+    .await?;
     let updated = conn
         .execute(
-            "UPDATE crm_activities SET approval_status = ?1, approved_at = CASE WHEN ?1 = 'approved' THEN ?2 ELSE approved_at END \
-             WHERE id = ?3 AND profile_id = ?4 AND approval_status = 'pending_approval'",
-            turso_params![new_status, now, approval_id.to_string(), profile_id.to_string()],
+            "UPDATE crm_activities \
+             SET approval_status = ?1, \
+                 approved_at = CASE WHEN ?1 = 'approved' THEN ?2 ELSE approved_at END, \
+                 approved_by = CASE WHEN ?1 = 'approved' THEN ?3 ELSE approved_by END, \
+                 approved_sha256 = CASE WHEN ?1 = 'approved' THEN ?4 ELSE approved_sha256 END, \
+                 approved_history_id = CASE WHEN ?1 = 'approved' THEN ?5 ELSE approved_history_id END \
+             WHERE id = ?6 AND profile_id = ?7 AND approval_status = 'pending_approval'",
+            turso_params![
+                new_status,
+                now,
+                actor.display_label(),
+                act_sha,
+                hist_id,
+                approval_id.to_string(),
+                profile_id.to_string()
+            ],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1868,7 +2012,7 @@ pub(crate) async fn resolve_crm_approval_internal(
         return Err("Approval item not found or already resolved".into());
     }
 
-    Ok(json!({ "status": new_status }))
+    Ok(json!({ "status": new_status, "approved_by": actor.display_label(), "content_version": act_ver }))
 }
 
 pub(crate) async fn reject_all_crm_approvals_internal(
