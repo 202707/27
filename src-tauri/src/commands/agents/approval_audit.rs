@@ -3,7 +3,7 @@
 // Append-only approval history and SHA-256 content-integrity verification.
 // Phase 1 covers email send, scheduled email send, social post, social reply,
 // and social broadcast flows plus approver attribution, JSON/CSV export, and
-// configurable retention (default 365 days, decoupled from 120d agent_tasks prune).
+// configurable retention (default 180 days, decoupled from 120d agent_tasks prune).
 //
 // NOTE: This is an append-only audit log stored in the profile's UserDB; it is
 // NOT marketed as tamper-proof against someone with direct DB credentials.
@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::State;
 use uuid::Uuid;
 
-pub const APPROVAL_HISTORY_RETENTION_DEFAULT_DAYS: i64 = 365;
+pub const APPROVAL_HISTORY_RETENTION_DEFAULT_DAYS: i64 = 180;
 pub const APPROVAL_RETENTION_CONFIG_KEY: &str = "security.approval_history_retention_days";
 pub const APPROVAL_CONTENT_CHANGED_PREFIX: &str = "APPROVAL_CONTENT_CHANGED";
 pub const APPROVAL_MISSING_HASH_PREFIX: &str = "APPROVAL_REAPPROVAL_REQUIRED";
@@ -1162,7 +1162,7 @@ pub async fn verify_hash_or_record_mismatch(
     Ok(())
 }
 
-// ── Retention & Pruning (Default 365 Days, Decoupled from 120d agent_tasks) ───
+// ── Retention & Pruning (Default 180 Days, Decoupled from 120d agent_tasks) ───
 
 pub fn is_valid_retention_days(days: i64) -> bool {
     matches!(days, 0 | 180 | 365 | 730 | 1095)
@@ -1216,7 +1216,7 @@ pub async fn set_approval_retention_days_internal(
     Ok(days)
 }
 
-/// Prunes expired `approval_history` rows older than configured retention days (default 365d).
+/// Prunes expired `approval_history` rows older than configured retention days (default 180d).
 /// Never prunes when retention is `0` (keep forever) and never prunes rows linked to
 /// still-pending/scheduled/awaiting_approval items.
 pub async fn prune_expired_approval_history(
@@ -1738,10 +1738,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_retention_default_365_configurable_and_export_json_csv() {
+    async fn test_retention_default_180_configurable_and_export_json_csv() {
         let (_srv, conn) = setup_test_db().await;
         let pid = "prof_ret";
-        assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 365);
+        assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 180);
         assert!(set_approval_retention_days_internal(&conn, pid, 730).await.is_ok());
         assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 730);
         assert!(set_approval_retention_days_internal(&conn, pid, 13).await.is_err());
