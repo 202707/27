@@ -2673,6 +2673,26 @@ export default component$(() => {
         }}
         onEditDraft$={handleEditDraft}
         onSendDraft$={handleSendDraft}
+        onDeleteDraft$={$(async (draft: InboxMessage) => {
+          await invoke("inbox_delete_draft", { draftId: draft.id });
+          messages.value = messages.value.filter((m) => m.id !== draft.id);
+          inboxSessionCache.threads.clear();
+          const curMb = selectedMailboxId.value;
+          const refreshed = await safeInvoke<InboxThread[]>(
+            "inbox_list_threads",
+            { mailboxId: curMb === "__all__" ? null : curMb, stateFilter: null, limit: 150, offset: 0 },
+            threads.value,
+            3000
+          );
+          if (Array.isArray(refreshed)) {
+            inboxSessionCache.threads.set(curMb, refreshed);
+            threads.value = refreshed;
+          }
+          await refreshReviewCount();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
+          }
+        })}
         onRefresh$={$(async () => {
           if (selectedThreadId.value) {
             const refreshed = await safeInvoke<InboxMessage[]>(

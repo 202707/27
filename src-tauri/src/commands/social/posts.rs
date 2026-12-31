@@ -190,7 +190,7 @@ pub async fn create_social_post(
             publish_now, use_queue, platform_post_id, platform_post_url, error, scheduled_via, source, source_id)
          VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9,?10, unixepoch(), unixepoch(), ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         crate::turso_params![
-            id.clone(), profile_id.clone(), data.group_id, data.account_id,
+            id.clone(), profile_id.clone(), data.group_id, data.account_id.clone().unwrap_or_default(),
             data.platform, data.content, final_media, final_status.clone(), data.scheduled_for, published_at,
             external_post_id, external_account_id, is_publish_now, is_use_queue,
             platform_post_id, platform_post_url, error_message, scheduled_via,

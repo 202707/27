@@ -32,6 +32,7 @@ import {
   LuCheck,
   LuSend,
   LuPencil,
+  LuTrash2,
   LuMaximize2,
   LuMinimize2,
 } from "@qwikest/icons/lucide";
@@ -69,6 +70,7 @@ export interface ThreadSlideOverProps {
   onExpandReply$?: PropFunction<(payload: { html: string; text: string }) => void>;
   onEditDraft$?: PropFunction<(draft: InboxMessage) => void | Promise<void>>;
   onSendDraft$?: PropFunction<(draft: InboxMessage) => void | Promise<void>>;
+  onDeleteDraft$?: PropFunction<(draft: InboxMessage) => void | Promise<void>>;
   onClose$?: PropFunction<() => void>;
   onRefresh$?: PropFunction<() => void>;
 }
@@ -443,42 +445,53 @@ const STYLES = `
 
   .state-select {
     height: 2rem;
-    padding: 0 1.75rem 0 0.65rem;
-    border-radius: 0.375rem;
+    padding: 0 1.65rem 0 0.55rem;
+    border-radius: 0.5rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-primary);
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     font-weight: 500;
     cursor: pointer;
     outline: none;
     appearance: none;
+    transition: all 0.15s ease;
     background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
     background-repeat: no-repeat;
-    background-position: right 0.5rem center;
-    background-size: 0.85rem;
+    background-position: right 0.45rem center;
+    background-size: 0.75rem;
   }
-  .state-select:focus { border-color: var(--accent); }
+  .state-select:hover {
+    background-color: var(--surface-3);
+    border-color: var(--border-hover, var(--border));
+  }
+  .state-select:focus { border-color: var(--accent, #3b82f6); }
 
   .btn-action {
+    position: relative;
     height: 2rem;
-    font-size: 0.78rem;
-    padding: 0 0.75rem;
-    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    padding: 0 0.55rem;
+    border-radius: 0.5rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-primary);
     cursor: pointer;
     font-weight: 500;
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
-    gap: 0.35rem;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 0.3rem;
     white-space: nowrap;
-    transition: background 120ms ease, border-color 120ms ease;
+    line-height: 1.2;
+    transition: all 0.15s ease;
   }
   .btn-action:hover {
-    background: var(--field-fill);
-    border-color: var(--text-secondary);
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--border-hover, var(--border));
   }
   .btn-action:disabled {
     opacity: 0.55;
@@ -654,22 +667,18 @@ const STYLES = `
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 0.875rem;
-    padding: 0.875rem;
+    gap: 0.5rem;
+    padding: 0.5rem;
     background: var(--field-fill);
     border: 1px solid var(--border);
     border-radius: 0.5rem;
   }
 
   .message-bubble {
-    background: transparent;
-    border: none;
-    border-radius: 0;
-    padding: 0;
-  }
-  .message-bubble + .message-bubble {
-    padding-top: 0.875rem;
-    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.875rem;
   }
 
   .msg-header {
@@ -1422,6 +1431,32 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                           >
                             <LuSend style="width:0.68rem;height:0.68rem;" />
                             {sendingDraftId.value === msg.id ? "Sending…" : "Send Now"}
+                          </button>
+                        )}
+                        {props.onDeleteDraft$ && (
+                          <button
+                            type="button"
+                            class="msg-att-btn"
+                            title="Delete only this draft"
+                            disabled={sendingDraftId.value === msg.id}
+                            style="color:#ef4444;"
+                            onClick$={async () => {
+                              sendingDraftId.value = msg.id;
+                              try {
+                                await props.onDeleteDraft$!(msg);
+                                toast.value = "Draft deleted.";
+                              } catch (e: any) {
+                                toast.value =
+                                  typeof e === "string"
+                                    ? e
+                                    : (e?.message || "Failed to delete draft.");
+                              } finally {
+                                sendingDraftId.value = null;
+                              }
+                            }}
+                          >
+                            <LuTrash2 style="width:0.68rem;height:0.68rem;" />
+                            Delete Draft
                           </button>
                         )}
                       </div>

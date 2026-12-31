@@ -279,38 +279,49 @@ export const ComposeSocialPosts = component$<ComposeSocialPostsProps>((props) =>
           }
         });
       } else {
-        if (accIdsToProcess.length === 0) {
-          if (mode.value === "draft" && accounts.length === 1) {
-            accIdsToProcess = [accounts[0].id];
-          } else {
+        if (accIdsToProcess.length === 0 && mode.value === "draft") {
+          await invoke("create_social_post", {
+            data: {
+              accountId: "",
+              platform: "draft",
+              content: content.value,
+              mediaItems: selectedImage.value || null,
+              scheduledFor: null,
+              groupId: null,
+              mode: "draft",
+              connectionId: undefined,
+            }
+          });
+        } else {
+          if (accIdsToProcess.length === 0) {
             alert("Please select at least one social account before saving.");
             submitting.value = false;
             return;
           }
-        }
-        let createdCount = 0;
-        for (const accountId of accIdsToProcess) {
-          const account = accounts.find((a: any) => a.id === accountId);
-          if (!account) continue;
+          let createdCount = 0;
+          for (const accountId of accIdsToProcess) {
+            const account = accounts.find((a: any) => a.id === accountId);
+            if (!account) continue;
 
-          await invoke("create_social_post", {
-            data: {
-              accountId: account.id,
-              platform: account.platform,
-              content: content.value,
-              mediaItems: selectedImage.value || null,
-              scheduledFor: scheduled_for,
-              groupId: null,
-              mode: mode.value,
-              connectionId: connId && socialStore.connections.some(c => c.id === connId) ? connId : undefined,
-            }
-          });
-          createdCount += 1;
-        }
-        if (createdCount === 0) {
-          alert("Could not find the selected social account.");
-          submitting.value = false;
-          return;
+            await invoke("create_social_post", {
+              data: {
+                accountId: account.id,
+                platform: account.platform,
+                content: content.value,
+                mediaItems: selectedImage.value || null,
+                scheduledFor: scheduled_for,
+                groupId: null,
+                mode: mode.value,
+                connectionId: connId && socialStore.connections.some(c => c.id === connId) ? connId : undefined,
+              }
+            });
+            createdCount += 1;
+          }
+          if (createdCount === 0) {
+            alert("Could not find the selected social account.");
+            submitting.value = false;
+            return;
+          }
         }
       }
 
@@ -512,9 +523,11 @@ export const ComposeSocialPosts = component$<ComposeSocialPostsProps>((props) =>
         </>
       )}
 
-      {mode.value !== "draft" && accounts.length > 0 && (
+      {accounts.length > 0 && (
         <>
-          <div class="section-label" style="font-size:0.75rem; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.04em; margin-top:0.75rem; margin-bottom:0.35rem;">Publish to</div>
+          <div class="section-label" style="font-size:0.75rem; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.04em; margin-top:0.75rem; margin-bottom:0.35rem;">
+            {mode.value === "draft" ? "Save to (optional)" : "Publish to"}
+          </div>
           <div class="account-checkbox-list" style="display:flex; flex-direction:column; gap:0.4rem; max-height:140px; overflow-y:auto; margin-top:0.5rem;">
             {uniqueAccounts.map((a: any) => {
               return (

@@ -704,6 +704,93 @@ pub async fn inbox_approve_draft(
     Ok(msg)
 }
 
+/// Delete a single outbound draft row (and its attachments) without touching inbound/sent emails in the thread.
+#[tauri::command]
+pub async fn inbox_delete_draft(
+    draft_id: String,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT COALESCE(content_version, 1), COALESCE(approval_required, 0), approved_sha256, \
+                    approved_history_id, COALESCE(author, '') \
+             FROM inbox_messages \
+             WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND send_status = 'draft' LIMIT 1",
+            crate::turso_params![draft_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(r) = rows.next().await.map_err(|e| e.to_string())? else {
+        return Err("Draft not found or already sent".into());
+    };
+    let ver = r.get::<i64>(0).unwrap_or(1);
+    let req_flag = r.get::<i64>(1).unwrap_or(0);
+    let approved_sha: Option<String> = r.get(2).unwrap_or(None);
+    let approved_hid: Option<String> = r.get(3).unwrap_or(None);
+    let author: String = r.get(4).unwrap_or_default();
+
+    if approved_sha.is_some() || req_flag == 1 || author == "agent" {
+        let actor = state.get_current_approval_actor().await;
+        let (snap, sha) = crate::commands::agents::approval_audit::build_email_snapshot_from_db(
+            &conn,
+            &profile_id,
+            &draft_id,
+            false,
+        )
+        .await
+        .map(|(_, s, h, _, _, _, _)| (s, h))
+        .unwrap_or_else(|_| {
+            let s = serde_json::json!({ "id": draft_id, "deleted": true }).to_string();
+            let h = crate::commands::agents::approval_audit::sha256_str_hex(&s);
+            (s, h)
+        });
+        let _ = crate::commands::agents::approval_audit::record_approval_event(
+            &conn,
+            &profile_id,
+            "email_send",
+            approved_hid.as_deref(),
+            "inbox_messages",
+            &draft_id,
+            "invalidated",
+            &actor,
+            ver,
+            &sha,
+            &snap,
+            Some("Draft deleted by user"),
+            "desktop",
+        )
+        .await;
+    }
+
+    let _ = conn
+        .execute(
+            "DELETE FROM inbox_attachments WHERE message_id = ?1 AND profile_id = ?2",
+            crate::turso_params![draft_id.clone(), profile_id.clone()],
+        )
+        .await;
+    let deleted = conn
+        .execute(
+            "DELETE FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND send_status = 'draft'",
+            crate::turso_params![draft_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = conn
+        .execute(
+            "UPDATE agent_tasks SET status = 'cancelled', error = 'Draft deleted by user', updated_at = unixepoch() \
+             WHERE profile_id = ?1 AND source_id = ?2 AND agent_id = 'inbox' AND status = 'awaiting_approval'",
+            crate::turso_params![profile_id, draft_id],
+        )
+        .await;
+    Ok(deleted > 0)
+}
+
 // ── inbox_reject_draft ────────────────────────────────────────────────────────
 // Human rejects an agent-proposed draft: deletes the rejected draft row (since
 // send_status has no 'rejected' enum and 'failed' means delivery failure) and

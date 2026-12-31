@@ -1527,6 +1527,7 @@ pub fn run() {
             commands::inbox::inbox_update_message_status,
             commands::inbox::inbox_approve_draft,
             commands::inbox::inbox_reject_draft,
+            commands::inbox::inbox_delete_draft,
             commands::inbox::inbox_schedule_send,
             commands::inbox::inbox_list_agent_drafts,
             commands::inbox::inbox_list_rules,
