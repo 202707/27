@@ -33,6 +33,10 @@ import {
   LuSend,
   LuPencil,
   LuTrash2,
+  LuAlertTriangle,
+  LuSnowflake,
+  LuBan,
+  LuUndo2,
   LuMaximize2,
   LuMinimize2,
 } from "@qwikest/icons/lucide";
@@ -444,13 +448,13 @@ const STYLES = `
   }
 
   .state-select {
-    height: 2rem;
-    padding: 0 1.65rem 0 0.55rem;
+    height: 1.75rem;
+    padding: 0 1.5rem 0 0.45rem;
     border-radius: 0.5rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-primary);
-    font-size: 0.75rem;
+    font-size: 0.7rem;
     font-weight: 500;
     cursor: pointer;
     outline: none;
@@ -458,8 +462,8 @@ const STYLES = `
     transition: all 0.15s ease;
     background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
     background-repeat: no-repeat;
-    background-position: right 0.45rem center;
-    background-size: 0.75rem;
+    background-position: right 0.35rem center;
+    background-size: 0.7rem;
   }
   .state-select:hover {
     background-color: var(--surface-3);
@@ -469,9 +473,9 @@ const STYLES = `
 
   .btn-action {
     position: relative;
-    height: 2rem;
-    font-size: 0.75rem;
-    padding: 0 0.55rem;
+    height: 1.75rem;
+    font-size: 0.7rem;
+    padding: 0 0.45rem;
     border-radius: 0.5rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
@@ -483,10 +487,14 @@ const STYLES = `
     align-items: center;
     justify-content: center;
     flex-wrap: nowrap;
-    gap: 0.3rem;
+    gap: 0.25rem;
     white-space: nowrap;
     line-height: 1.2;
     transition: all 0.15s ease;
+  }
+  .btn-action :global(svg) {
+    color: var(--text-secondary);
+    flex-shrink: 0;
   }
   .btn-action:hover {
     background: var(--surface-3);
@@ -668,10 +676,10 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    padding: 0.5rem;
-    background: var(--field-fill);
-    border: 1px solid var(--border);
-    border-radius: 0.5rem;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
   }
 
   .message-bubble {
@@ -1194,7 +1202,12 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                     }
                   }}
                 >
-                  {extractingProp.value ? "Scanning…" : "Extract Bill / Deal"}
+                  {extractingProp.value ? "Scanning…" : (
+                    <>
+                      <LuSparkles style="width:0.72rem;height:0.72rem;" />
+                      Extract Bill / Deal
+                    </>
+                  )}
                 </button>
 
                 <button
@@ -1279,6 +1292,7 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                   class="btn-action"
                   onClick$={() => props.onMoveFolder$!("spam")}
                 >
+                  <LuAlertTriangle style="width:0.72rem;height:0.72rem;" />
                   Spam
                 </button>
                 <button
@@ -1286,6 +1300,7 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                   class="btn-action"
                   onClick$={() => props.onMoveFolder$!("trash")}
                 >
+                  <LuTrash2 style="width:0.72rem;height:0.72rem;" />
                   Trash
                 </button>
               </>
@@ -1308,6 +1323,7 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                   if (props.onClose$) props.onClose$();
                 }}
               >
+                <LuUndo2 style="width:0.72rem;height:0.72rem;" />
                 Not Cold
               </button>
             ) : (
@@ -1322,6 +1338,7 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                     if (props.onClose$) props.onClose$();
                   }}
                 >
+                  <LuSnowflake style="width:0.72rem;height:0.72rem;" />
                   Cold Email
                 </button>
                 <button
@@ -1340,6 +1357,7 @@ export const ThreadSlideOver = component$<ThreadSlideOverProps>((props) => {
                     setTimeout(() => { toast.value = ""; }, 3000);
                   }}
                 >
+                  <LuBan style="width:0.72rem;height:0.72rem;" />
                   Unsubscribe
                 </button>
               </>

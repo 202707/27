@@ -107,18 +107,52 @@ const STYLES = `
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    height: 2.125rem;
-    padding: 0 0.875rem;
+    height: 2rem;
+    padding: 0 0.55rem;
     border-radius: 0.5rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-primary);
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
     font-weight: 500;
     cursor: pointer;
-    transition: border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+    gap: 0.3rem;
+    transition: all 0.15s ease;
   }
-  .an-btn:hover:not(:disabled) { border-color: var(--text-secondary); }
+  .an-btn :global(svg) { color: var(--text-secondary); flex-shrink: 0; }
+  .an-btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--border-hover, var(--border));
+  }
+  .an-btn.is-icon {
+    width: 2rem;
+    padding: 0;
+    justify-content: center;
+  }
+  .an-search-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 2rem;
+    padding: 0 0.55rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    width: 210px;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .an-search-inline:focus-within { border-color: var(--accent, #3b82f6); }
+  .an-search-inline input {
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    outline: none;
+    width: 100%;
+    min-width: 0;
+  }
   .an-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .an-btn.is-secondary {
     color: var(--text-secondary);
@@ -395,24 +429,42 @@ const STYLES = `
   }
   .an-select {
     height: 2rem;
-    padding: 0 0.6rem;
-    border-radius: 0.45rem;
+    padding: 0 0.55rem;
+    border-radius: 0.5rem;
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-primary);
-    font-size: 0.78rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    transition: all 0.15s ease;
+  }
+  .an-select:hover {
+    background: var(--surface-3);
+    border-color: var(--border-hover, var(--border));
   }
   .an-badge {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
-    padding: 0.12rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.6875rem;
+    gap: 0.2rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.5rem;
+    font-size: 0.65rem;
     font-weight: 600;
+    line-height: 1.3;
     border: 1px solid var(--border);
     background: var(--surface-1);
     color: var(--text-primary);
+    max-width: 9.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .an-actor-email {
+    color: var(--text-secondary);
+    font-weight: 400;
+    font-size: 0.76rem;
   }
   .an-badge.is-approved, .an-badge.is-executed {
     background: rgba(16, 185, 129, 0.12);
@@ -460,6 +512,35 @@ function formatTimestamp(ts: number): string {
     return new Date(ts * 1000).toLocaleString();
   } catch {
     return "";
+  }
+}
+
+function getEntityHref(entityTable: string): { href: string; label: string } | null {
+  switch (entityTable) {
+    case "inbox_messages":
+      return { href: "/dashboard/inbox/", label: "Open Inbox" };
+    case "social_posts":
+      return { href: "/dashboard/social/posts/", label: "Open Social Posts" };
+    case "social_messages":
+      return { href: "/dashboard/social/inbox/", label: "Open Social Inbox" };
+    case "social_broadcasts":
+      return { href: "/dashboard/social/sequences/", label: "Open Broadcasts" };
+    case "pages":
+      return { href: "/dashboard/pages/", label: "Open Pages" };
+    case "content":
+    case "collections":
+      return { href: "/dashboard/content/", label: "Open Content" };
+    case "artifacts":
+      return { href: "/dashboard/artifacts/", label: "Open Artifacts" };
+    case "crm_deals":
+    case "crm_contacts":
+    case "crm_activities":
+      return { href: "/dashboard/crm/", label: "Open CRM" };
+    case "bot_tools":
+    case "agent_tasks":
+      return { href: "/dashboard/agents/bots/", label: "Open Bots" };
+    default:
+      return null;
   }
 }
 
@@ -672,32 +753,6 @@ export default component$(() => {
 
   return (
     <div class="an-page">
-      <div class="an-search-row">
-        <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
-        <input
-          type="text"
-          value={searchQuery.value}
-          onInput$={(_e, el) => {
-            searchQuery.value = el.value;
-          }}
-          placeholder="Search notifications by title, agent, summary, or source..."
-          aria-label="Search notifications"
-          class="an-search-input"
-        />
-        {searchQuery.value && (
-          <button
-            type="button"
-            onClick$={() => {
-              searchQuery.value = "";
-            }}
-            aria-label="Clear search"
-            class="an-search-clear"
-          >
-            <LuX style="width:0.8rem;height:0.8rem;" />
-          </button>
-        )}
-      </div>
-
       <div class="an-toolbar">
         <div class="an-tabs">
           <button
@@ -752,16 +807,41 @@ export default component$(() => {
         </div>
 
         <div class="an-actions">
+          <div class="an-search-inline">
+            <LuSearch style="width:0.8rem;height:0.8rem;color:var(--text-secondary);flex-shrink:0;" />
+            <input
+              type="text"
+              value={searchQuery.value}
+              onInput$={(_e, el) => {
+                searchQuery.value = el.value;
+              }}
+              placeholder="Search…"
+              aria-label="Search notifications and history"
+            />
+            {searchQuery.value && (
+              <button
+                type="button"
+                onClick$={() => {
+                  searchQuery.value = "";
+                }}
+                aria-label="Clear search"
+                class="an-search-clear"
+              >
+                <LuX style="width:0.75rem;height:0.75rem;" />
+              </button>
+            )}
+          </div>
           <button
             type="button"
             disabled={loading.value}
             onClick$={() => loadData()}
-            class="an-btn"
+            class="an-btn is-icon"
+            title="Refresh"
+            aria-label="Refresh"
           >
             <LuRefreshCw
-              style={`width:0.875rem;height:0.875rem;${loading.value ? "animation:spin 1s linear infinite;" : ""}`}
+              style={`width:0.85rem;height:0.85rem;${loading.value ? "animation:spin 1s linear infinite;" : ""}`}
             />
-            Refresh
           </button>
           {pendingApprovals.value > 0 && (
             <button
@@ -924,34 +1004,54 @@ export default component$(() => {
                           #{shortSha}
                         </span>
                       </div>
-                      <div class="an-card-title" style="font-size:0.84rem;">
+                      <div class="an-card-title" style="font-size:0.83rem;">
                         {who}
-                        {row.actor_email && row.actor_name ? ` (${row.actor_email})` : ""} · {row.entity_table}:{row.entity_id}
+                        {row.actor_email && row.actor_name && (
+                          <span class="an-actor-email">{` · ${row.actor_email}`}</span>
+                        )}
                       </div>
                       {row.reason && <div class="an-reason">{row.reason}</div>}
-                      {isExpanded && (
+                      {isExpanded && (() => {
+                        const target = getEntityHref(row.entity_table);
+                        return (
                         <div>
-                          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:0.4rem;font-size:0.72rem;color:var(--text-secondary);">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-top:0.4rem;font-size:0.72rem;color:var(--text-secondary);">
                             <span style="font-family:monospace;word-break:break-all;">SHA-256: {row.content_sha256}</span>
-                            <button
-                              type="button"
-                              class="an-btn"
-                              style="height:1.6rem;padding:0 0.5rem;font-size:0.7rem;"
-                              onClick$={() => {
-                                navigator.clipboard?.writeText(row.content_sha256);
-                                copiedHashId.value = row.id;
-                                setTimeout(() => {
-                                  if (copiedHashId.value === row.id) copiedHashId.value = null;
-                                }, 1500);
-                              }}
-                            >
-                              <LuCopy style="width:0.7rem;height:0.7rem;" />
-                              {copiedHashId.value === row.id ? "Copied" : "Copy hash"}
-                            </button>
+                            <div style="display:flex;align-items:center;gap:0.35rem;">
+                              {target && (
+                                <a
+                                  href={target.href}
+                                  class="an-btn"
+                                  style="height:1.65rem;padding:0 0.5rem;font-size:0.7rem;text-decoration:none;"
+                                >
+                                  <LuExternalLink style="width:0.7rem;height:0.7rem;" />
+                                  {target.label}
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                class="an-btn"
+                                style="height:1.65rem;padding:0 0.5rem;font-size:0.7rem;"
+                                onClick$={() => {
+                                  navigator.clipboard?.writeText(row.content_sha256);
+                                  copiedHashId.value = row.id;
+                                  setTimeout(() => {
+                                    if (copiedHashId.value === row.id) copiedHashId.value = null;
+                                  }, 1500);
+                                }}
+                              >
+                                <LuCopy style="width:0.7rem;height:0.7rem;" />
+                                {copiedHashId.value === row.id ? "Copied" : "Copy hash"}
+                              </button>
+                            </div>
+                          </div>
+                          <div style="margin-top:0.3rem;font-size:0.7rem;color:var(--text-secondary);font-family:monospace;">
+                            {row.entity_table}:{row.entity_id}
                           </div>
                           <pre class="an-snapshot-pre">{prettySnapshot}</pre>
                         </div>
-                      )}
+                        );
+                      })()}
                     </div>
                     <div class="an-card-side">
                       <span class="an-time" title={formatTimestamp(row.decided_at)}>

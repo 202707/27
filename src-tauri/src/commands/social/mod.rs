@@ -100,6 +100,8 @@ pub struct SocialPostRow {
     pub ai_label: Option<String>,
     pub labels: String,
     pub idempotency_key: Option<String>,
+    pub content_version: i64,
+    pub approved_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -274,6 +276,12 @@ pub(crate) fn post_from_row(row: &crate::db::turso::TursoRow) -> Result<SocialPo
             .get::<String>(25)
             .unwrap_or_else(|_| "[]".to_string()),
         idempotency_key: row.get::<String>(26).ok(),
+        content_version: row
+            .get::<String>(27)
+            .ok()
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(1),
+        approved_by: row.get::<String>(28).ok(),
     })
 }
 

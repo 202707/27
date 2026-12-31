@@ -120,6 +120,7 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
   const isPublished = post.status?.toLowerCase() === "published";
   const isScheduled = post.status?.toLowerCase() === "scheduled";
   const isPendingApproval = post.approvalStatus === "pending";
+  const contentVer = typeof post.contentVersion === "number" ? post.contentVersion : 1;
   const actionBusy = useSignal(false);
 
   const handleQuickApprove = $(async (e: Event) => {
@@ -191,9 +192,16 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
       
       {media && (
         <div class="media-preview-container">
-          <span class="post-status-pill post-status-pill-absolute">
-            {post.status}
-          </span>
+          <div style="position:absolute; top:0.5rem; left:0.5rem; z-index:10; display:flex; gap:0.25rem; align-items:center;">
+            <span class="post-status-pill" style="background:rgba(0,0,0,0.6); color:white; border:none;">
+              {post.status}
+            </span>
+            {(contentVer > 1 || isPendingApproval || (post.source && post.source !== "manual")) && (
+              <span class="post-status-pill" style="background:rgba(0,0,0,0.6); color:white; border:none;">
+                v{contentVer}
+              </span>
+            )}
+          </div>
           {media.url.match(/\\.(mp4|webm)$/i) ? (
              <video src={media.url} class="media-preview-img" muted autoplay loop playsInline />
           ) : (
@@ -209,6 +217,12 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
         {!media && (
           <div class="post-card-header" style="justify-content:flex-start; gap:0.35rem; flex-wrap:wrap;">
             <span class="post-status-pill">{post.status}</span>
+            {(contentVer > 1 || isPendingApproval || (post.source && post.source !== "manual")) && (
+              <span class="post-status-pill">v{contentVer}</span>
+            )}
+            {post.approvedBy && (
+              <span class="post-status-pill">by {post.approvedBy}</span>
+            )}
             {isPendingApproval && (
               <span class="post-status-pill" style="background:rgba(245,158,11,0.14); border-color:rgba(245,158,11,0.4); color:#f59e0b;">
                 Pending Approval

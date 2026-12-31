@@ -136,23 +136,35 @@ const STYLES = `
   .chip-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: #f59e0b; }
   .chip-accent { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.4); color: var(--accent); }
   .btn-inline {
-    height: 1.9rem;
-    padding: 0 0.75rem;
-    border-radius: 0.375rem;
-    font-size: 0.78rem;
-    font-weight: 600;
+    height: 1.75rem;
+    padding: 0 0.55rem;
+    border-radius: 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 500;
     cursor: pointer;
     border: 1px solid var(--border);
-    background: var(--surface-3);
+    background: var(--surface-2);
     color: var(--text-primary);
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
+    justify-content: center;
+    gap: 0.3rem;
+    white-space: nowrap;
+    line-height: 1.2;
+    transition: all 0.15s ease;
+  }
+  .btn-inline:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--border-hover, var(--border));
   }
   .btn-inline-primary {
     background: var(--button-primary-bg);
     color: var(--button-primary-text);
-    border: none;
+    border: 1px solid transparent;
+  }
+  .btn-inline-primary:hover:not(:disabled) {
+    background: var(--button-primary-bg);
+    opacity: 0.9;
   }
   .btn-inline:disabled { opacity: 0.5; cursor: not-allowed; }
   .edit-box {
@@ -249,7 +261,7 @@ export default component$(() => {
     } catch (e: any) {
       const msg = String(e);
       if (msg.includes("PAST_SCHEDULE_TIME")) {
-        statusBanner.value = "Scheduled time is in the past — click 'Publish Now' or pick a future time.";
+        statusBanner.value = "Scheduled time is in the past. Click 'Publish Now' or pick a future time.";
       } else {
         statusBanner.value = `Action failed: ${msg}`;
       }
@@ -403,7 +415,7 @@ export default component$(() => {
 
             {reviewCount === 0 ? (
               <div style="font-size:0.84rem; color:var(--text-secondary); padding:0.5rem 0;">
-                All caught up — no pending AI post drafts, reply suggestions, or CRM proposals.
+                All caught up. No pending AI post drafts, reply suggestions, or CRM proposals.
               </div>
             ) : (
               <>
@@ -425,7 +437,7 @@ export default component$(() => {
                           <span class="chip chip-warn">Publishes only while BusinessKit is open</span>
                         )}
                         {p.past_schedule_time && (
-                          <span class="chip chip-warn">Scheduled time passed — Publish Now or pick new time</span>
+                          <span class="chip chip-warn">Scheduled time passed: Publish Now or pick new time</span>
                         )}
                       </div>
 
@@ -610,6 +622,6 @@ export default component$(() => {
 });
 
 export const head: DocumentHead = {
-  title: "Social — Dashboard",
+  title: "Social | Dashboard",
   meta: [{ name: "description", content: "Manage your social media accounts, AI review queue, posts, and analytics." }],
 };

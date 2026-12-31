@@ -710,7 +710,8 @@ pub(super) async fn fetch_social_post_row(
                     CAST(platform_post_id AS TEXT), CAST(platform_post_url AS TEXT), CAST(error AS TEXT),
                     CAST(0 AS TEXT) as likes, CAST(0 AS TEXT) as comments, CAST(0 AS TEXT) as shares, CAST(0 AS TEXT) as impressions, CAST(scheduled_via AS TEXT), CAST(created_at AS TEXT), CAST(updated_at AS TEXT),
                     CAST(COALESCE(approval_status, 'auto_sent') AS TEXT), CAST(COALESCE(source, 'manual') AS TEXT), CAST(source_id AS TEXT),
-                    CAST(COALESCE(ai_generated, 0) AS TEXT), CAST(ai_label AS TEXT), CAST(COALESCE(labels, '[]') AS TEXT), CAST(idempotency_key AS TEXT)
+                    CAST(COALESCE(ai_generated, 0) AS TEXT), CAST(ai_label AS TEXT), CAST(COALESCE(labels, '[]') AS TEXT), CAST(idempotency_key AS TEXT),
+                    CAST(COALESCE(content_version, 1) AS TEXT), CAST(approved_by AS TEXT)
              FROM social_posts WHERE id = ?1",
             crate::turso_params![post_id.to_string()],
         )
