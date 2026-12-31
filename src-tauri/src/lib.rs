@@ -1252,6 +1252,7 @@ pub fn run() {
             commands::social::list_social_posts,
             commands::social::sync_social_posts,
             commands::social::create_social_post,
+            commands::social::update_social_post,
             commands::social::delete_social_post,
             commands::social::schedule_post,
             commands::social::zernio_list_inbox_conversations,

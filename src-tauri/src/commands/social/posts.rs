@@ -222,6 +222,134 @@ pub async fn create_social_post(
     Ok(created)
 }
 
+/// Update an existing social post draft/scheduled post, incrementing `content_version`
+/// and invalidating any prior approval.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePostData {
+    pub content: String,
+    pub media_items: Option<String>,
+    pub scheduled_for: Option<i64>,
+    pub mode: Option<String>,
+}
+
+#[tauri::command]
+pub async fn update_social_post(
+    id: String,
+    data: UpdatePostData,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    app_handle: tauri::AppHandle,
+) -> Result<SocialPostRow, String> {
+    state.require_license_for_window(window.label()).await?;
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut prior_rows = conn
+        .query(
+            "SELECT account_id, platform, COALESCE(media_items, '[]'), scheduled_for, \
+                    COALESCE(source, 'manual'), COALESCE(approval_status, 'auto_sent'), \
+                    COALESCE(approval_required, 0), COALESCE(content_version, 1), approved_sha256 \
+             FROM social_posts WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+            crate::turso_params![id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let pr = prior_rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Post not found".to_string())?;
+    let account_id: String = pr.get(0).unwrap_or_default();
+    let platform: String = pr.get(1).unwrap_or_default();
+    let old_media: String = pr.get(2).unwrap_or_else(|_| "[]".into());
+    let source: String = pr.get(4).unwrap_or_else(|_| "manual".into());
+    let prev_app_status: String = pr.get(5).unwrap_or_else(|_| "auto_sent".into());
+    let prev_req: i64 = pr.get(6).unwrap_or(0);
+    let prev_ver: i64 = pr.get(7).unwrap_or(1);
+    let prev_approved_sha: Option<String> = pr.get(8).unwrap_or(None);
+
+    let new_media = data.media_items.unwrap_or(old_media);
+    let next_ver = prev_ver + 1;
+    let next_status = match data.mode.as_deref().unwrap_or("draft") {
+        "schedule" if data.scheduled_for.is_some() => "scheduled",
+        _ => "draft",
+    };
+
+    conn.execute(
+        "UPDATE social_posts
+         SET content = ?1,
+             media_items = ?2,
+             scheduled_for = ?3,
+             status = ?4,
+             content_version = ?5,
+             approval_status = CASE WHEN ?6 = 1 OR approved_sha256 IS NOT NULL OR source = 'agent' THEN 'pending' ELSE approval_status END,
+             approved_sha256 = NULL,
+             approved_history_id = NULL,
+             approved_by = NULL,
+             approved_at = NULL,
+             updated_at = unixepoch()
+         WHERE id = ?7 AND profile_id = ?8",
+        crate::turso_params![
+            data.content.clone(),
+            new_media.clone(),
+            data.scheduled_for,
+            next_status,
+            next_ver,
+            prev_req,
+            id.clone(),
+            profile_id.clone()
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if prev_approved_sha.is_some() || prev_req == 1 || prev_app_status == "approved" || source == "agent" {
+        let actor = state.get_current_approval_actor().await;
+        let mh = crate::commands::agents::approval_audit::hash_social_media_strict(Some(new_media.as_str()))
+            .await
+            .unwrap_or_default();
+        let (snap, sha) = crate::commands::agents::approval_audit::build_social_post_snapshot(
+            &account_id,
+            &platform,
+            &data.content,
+            data.scheduled_for,
+            next_status,
+            mh,
+        );
+        let _ = crate::commands::agents::approval_audit::record_approval_event(
+            &conn,
+            &profile_id,
+            "social_post",
+            None,
+            "social_posts",
+            &id,
+            "invalidated",
+            &actor,
+            next_ver,
+            &sha,
+            &snap,
+            Some("Social post edited; prior approval invalidated"),
+            "desktop",
+        )
+        .await;
+    }
+
+    let updated = fetch_social_post_row(&conn, &id).await?;
+    crate::emit_to_profile_bg(
+        &app_handle,
+        &profile_id,
+        "social-post-updated",
+        serde_json::json!({
+            "post_id": updated.id,
+            "status": updated.status,
+            "platform": updated.platform,
+        }),
+    );
+    Ok(updated)
+}
+
 /// Schedule an existing draft post (sets status=scheduled + scheduled_for).
 #[tauri::command]
 pub async fn schedule_post(

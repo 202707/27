@@ -807,6 +807,9 @@ export default component$(() => {
   const editDraftCc = useSignal("");
   const editDraftSubject = useSignal("");
   const editDraftBody = useSignal("");
+  const editToRef = useSignal<HTMLInputElement>();
+  const editSubjectRef = useSignal<HTMLInputElement>();
+  const editBodyRef = useSignal<HTMLTextAreaElement>();
   const savingDraft = useSignal(false);
 
   const applyAssistantToInputs = $((ap: InboxAssistantProfile | null) => {
@@ -886,6 +889,9 @@ export default component$(() => {
       await safeInvoke<InboxMessage>("inbox_send", { draftId: id }, undefined as any, 20000);
       notice.value = "Draft approved and sent.";
       markSwrStale(["inbox"]);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
+      }
       await loadToday(true);
     } catch (e: any) {
       notice.value = e?.message ?? "Failed to approve and send draft.";
@@ -901,6 +907,9 @@ export default component$(() => {
       await safeInvoke("inbox_reject_draft", { messageId: id }, undefined, 5000);
       notice.value = "Draft rejected and placed on 14-day cooldown.";
       markSwrStale(["inbox"]);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
+      }
       await loadToday(true);
     } catch (e: any) {
       notice.value = e?.message ?? "Failed to reject draft.";
@@ -932,11 +941,14 @@ export default component$(() => {
 
   const handleSaveDraftEdit = $(async () => {
     const id = editingDraftId.value;
-    if (!id) return;
+    if (!id || savingDraft.value) return;
     savingDraft.value = true;
     notice.value = null;
     try {
-      const toList = editDraftTo.value
+      const latestTo = editToRef.value?.value ?? editDraftTo.value;
+      const latestSubject = editSubjectRef.value?.value ?? editDraftSubject.value;
+      const latestBody = editBodyRef.value?.value ?? editDraftBody.value;
+      const toList = latestTo
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
@@ -944,12 +956,18 @@ export default component$(() => {
         mailboxId: editDraftMailboxId.value,
         toAddrs: JSON.stringify(toList),
         ccAddrs: editDraftCc.value.trim() ? editDraftCc.value.trim() : undefined,
-        subject: editDraftSubject.value,
-        bodyText: editDraftBody.value,
+        subject: latestSubject,
+        bodyText: latestBody,
       });
+      editDraftTo.value = latestTo;
+      editDraftSubject.value = latestSubject;
+      editDraftBody.value = latestBody;
       editingDraftId.value = null;
       notice.value = "Draft updated (version incremented; any previous approval invalidated).";
       markSwrStale(["inbox"]);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
+      }
       await loadToday(true);
     } catch (e: any) {
       notice.value = typeof e === "string" ? e : (e?.message ?? "Failed to save draft edits.");
@@ -965,6 +983,9 @@ export default component$(() => {
       await inboxResolveApproval(id, approve, approve ? undefined : "Rejected in Reply Zero review");
       notice.value = approve ? "Approval executed." : "Approval rejected (14-day cooldown set).";
       markSwrStale(["inbox"]);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
+      }
       await loadToday(true);
     } catch (e: any) {
       notice.value = e?.message ?? "Failed to resolve approval.";
@@ -1559,6 +1580,7 @@ export default component$(() => {
                             {isEditing ? (
                               <div class="review-edit-box">
                                 <input
+                                  ref={editToRef}
                                   type="text"
                                   class="review-edit-input"
                                   placeholder="To (comma-separated)"
@@ -1566,6 +1588,7 @@ export default component$(() => {
                                   onInput$={(e) => { editDraftTo.value = (e.target as HTMLInputElement).value; }}
                                 />
                                 <input
+                                  ref={editSubjectRef}
                                   type="text"
                                   class="review-edit-input"
                                   placeholder="Subject"
@@ -1573,6 +1596,7 @@ export default component$(() => {
                                   onInput$={(e) => { editDraftSubject.value = (e.target as HTMLInputElement).value; }}
                                 />
                                 <textarea
+                                  ref={editBodyRef}
                                   class="review-edit-textarea"
                                   value={editDraftBody.value}
                                   onInput$={(e) => { editDraftBody.value = (e.target as HTMLTextAreaElement).value; }}

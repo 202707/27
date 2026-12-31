@@ -19,7 +19,7 @@ import {
   useStylesScoped$,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuX } from "@qwikest/icons/lucide";
+import { LuArchive, LuTrash2, LuX } from "@qwikest/icons/lucide";
 import type { InboxThread } from "../../lib/types";
 
 export type CategoryTabKey = "primary" | "promotions" | "social" | "updates" | "forums" | "all";
@@ -51,6 +51,8 @@ export interface ThreadListProps {
   onStartDrag$?: PropFunction<(payload: { threadId: string; label: string; x: number; y: number }) => void>;
   onSaveSenderRule$?: PropFunction<(prompt: MoveCategoryPrompt) => void>;
   onDismissMovePrompt$?: PropFunction<() => void>;
+  onArchive$?: PropFunction<(threadId: string) => void>;
+  onDelete$?: PropFunction<(threadId: string) => void>;
 }
 
 const CATEGORY_TABS: { key: CategoryTabKey; label: string }[] = [
@@ -405,12 +407,61 @@ const STYLES = `
     min-width: 0;
   }
 
+  .row-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    flex-shrink: 0;
+    margin-left: auto;
+    min-width: 3.25rem;
+  }
+
+  .row-actions {
+    display: none;
+    align-items: center;
+    gap: 0.2rem;
+  }
+
+  .thread-row:hover .row-actions,
+  .thread-row:focus-within .row-actions {
+    display: inline-flex;
+  }
+
+  .thread-row:hover .time,
+  .thread-row:focus-within .time {
+    display: none;
+  }
+
+  .row-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 0.3rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+  .row-action-btn:hover {
+    background: var(--surface-2);
+    border-color: var(--border);
+    color: var(--text-primary);
+  }
+  .row-action-btn-danger:hover {
+    color: #ef4444;
+    border-color: rgba(239, 68, 68, 0.35);
+  }
+
   .time {
     font-size: 0.72rem;
     color: var(--text-secondary);
     white-space: nowrap;
     flex-shrink: 0;
-    margin-left: auto;
   }
 
   .empty {
@@ -607,7 +658,39 @@ export const ThreadList = component$<ThreadListProps>((props) => {
                   )}
                 </div>
 
-                <span class="time">{relativeTime(th.last_message_at)}</span>
+                <div class="row-right">
+                  {(props.onArchive$ || props.onDelete$) && (
+                    <div
+                      class="row-actions"
+                      onPointerDown$={(e) => e.stopPropagation()}
+                      onClick$={(e) => e.stopPropagation()}
+                    >
+                      {props.onArchive$ && (
+                        <button
+                          type="button"
+                          class="row-action-btn"
+                          title="Archive"
+                          aria-label="Archive"
+                          onClick$={() => props.onArchive$!(th.id)}
+                        >
+                          <LuArchive style="width:0.85rem;height:0.85rem;" />
+                        </button>
+                      )}
+                      {props.onDelete$ && (
+                        <button
+                          type="button"
+                          class="row-action-btn row-action-btn-danger"
+                          title="Delete"
+                          aria-label="Delete"
+                          onClick$={() => props.onDelete$!(th.id)}
+                        >
+                          <LuTrash2 style="width:0.85rem;height:0.85rem;" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <span class="time">{relativeTime(th.last_message_at)}</span>
+                </div>
               </div>
             );
           })

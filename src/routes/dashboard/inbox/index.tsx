@@ -2488,6 +2488,52 @@ export default component$(() => {
               onStartDrag$={handleStartDrag}
               onSaveSenderRule$={handleSaveSenderRule}
               onDismissMovePrompt$={$(() => { movePrompt.value = null; })}
+              onArchive$={$(async (threadId: string) => {
+                const target = threads.value.find((t) => t.id === threadId);
+                if (!target) return;
+                const nextLabels = JSON.stringify(
+                  parseThreadLabels(target.labels_json).filter((l) => l !== "INBOX")
+                );
+                try {
+                  await invoke("inbox_update_thread", {
+                    threadId,
+                    data: { state: "done", labelsJson: nextLabels },
+                  });
+                  const nextList = threads.value.map((t) =>
+                    t.id === threadId ? { ...t, state: "done" as const, labels_json: nextLabels } : t
+                  );
+                  threads.value = nextList;
+                  inboxSessionCache.threads.set(selectedMailboxId.value, nextList);
+                  if (selectedThreadId.value === threadId) {
+                    selectedThreadId.value = null;
+                    selectedThread.value = null;
+                  }
+                } catch (e: any) {
+                  error.value = typeof e === "string" ? e : (e?.message ?? "Failed to archive email");
+                }
+              })}
+              onDelete$={$(async (threadId: string) => {
+                const target = threads.value.find((t) => t.id === threadId);
+                if (!target) return;
+                const nextLabels = setFolderLabels(target.labels_json, "trash");
+                try {
+                  await invoke("inbox_update_thread", {
+                    threadId,
+                    data: { labelsJson: nextLabels },
+                  });
+                  const nextList = threads.value.map((t) =>
+                    t.id === threadId ? { ...t, labels_json: nextLabels } : t
+                  );
+                  threads.value = nextList;
+                  inboxSessionCache.threads.set(selectedMailboxId.value, nextList);
+                  if (selectedThreadId.value === threadId) {
+                    selectedThreadId.value = null;
+                    selectedThread.value = null;
+                  }
+                } catch (e: any) {
+                  error.value = typeof e === "string" ? e : (e?.message ?? "Failed to delete email");
+                }
+              })}
             />
           )}
         </div>

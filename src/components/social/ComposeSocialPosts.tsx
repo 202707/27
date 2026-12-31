@@ -277,10 +277,18 @@ export const ComposeSocialPosts = component$<ComposeSocialPostsProps>((props) =>
             scheduledFor: scheduled_for,
             mode: mode.value,
           }
-        }).catch(async (e) => {
-          console.warn("update_social_post failed/missing:", e);
         });
       } else {
+        if (accIdsToProcess.length === 0) {
+          if (mode.value === "draft" && accounts.length === 1) {
+            accIdsToProcess = [accounts[0].id];
+          } else {
+            alert("Please select at least one social account before saving.");
+            submitting.value = false;
+            return;
+          }
+        }
+        let createdCount = 0;
         for (const accountId of accIdsToProcess) {
           const account = accounts.find((a: any) => a.id === accountId);
           if (!account) continue;
@@ -297,6 +305,12 @@ export const ComposeSocialPosts = component$<ComposeSocialPostsProps>((props) =>
               connectionId: connId && socialStore.connections.some(c => c.id === connId) ? connId : undefined,
             }
           });
+          createdCount += 1;
+        }
+        if (createdCount === 0) {
+          alert("Could not find the selected social account.");
+          submitting.value = false;
+          return;
         }
       }
 
