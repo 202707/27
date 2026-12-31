@@ -36,6 +36,7 @@ import {
   LuInbox,
   LuBarChart2,
   LuCalendar,
+  LuPencil,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { safeInvoke } from "~/components/insights/types";
@@ -60,6 +61,7 @@ import {
   inboxGeneratePrimaryBriefNow,
   inboxGetAnalytics,
   inboxListMeetingBriefs,
+  inboxUpdateDraft,
 } from "~/lib/ipc";
 import type {
   InboxAgingReminder,
@@ -752,6 +754,13 @@ export default component$(() => {
 
   const activeSection = useSignal<QueueSection>("all");
   const searchQuery = useSignal("");
+  const editingDraftId = useSignal<string | null>(null);
+  const editDraftMailboxId = useSignal("");
+  const editDraftTo = useSignal("");
+  const editDraftCc = useSignal("");
+  const editDraftSubject = useSignal("");
+  const editDraftBody = useSignal("");
+  const savingDraft = useSignal(false);
 
   const applyAssistantToInputs = $((ap: InboxAssistantProfile | null) => {
     if (!ap) return;
@@ -848,6 +857,54 @@ export default component$(() => {
       notice.value = e?.message ?? "Failed to reject draft.";
     } finally {
       busyId.value = null;
+    }
+  });
+
+  const startEditDraft = $((d: {
+    id: string;
+    mailbox_id: string;
+    to_addrs: string;
+    cc_addrs?: string | null;
+    subject: string | null;
+    body_text: string | null;
+  }) => {
+    editingDraftId.value = d.id;
+    editDraftMailboxId.value = d.mailbox_id;
+    try {
+      const parsedTo = JSON.parse(d.to_addrs || "[]");
+      editDraftTo.value = Array.isArray(parsedTo) ? parsedTo.join(", ") : d.to_addrs;
+    } catch {
+      editDraftTo.value = d.to_addrs || "";
+    }
+    editDraftCc.value = d.cc_addrs || "";
+    editDraftSubject.value = d.subject || "";
+    editDraftBody.value = d.body_text || "";
+  });
+
+  const handleSaveDraftEdit = $(async () => {
+    const id = editingDraftId.value;
+    if (!id) return;
+    savingDraft.value = true;
+    notice.value = null;
+    try {
+      const toList = editDraftTo.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await inboxUpdateDraft(id, {
+        mailboxId: editDraftMailboxId.value,
+        toAddrs: JSON.stringify(toList),
+        ccAddrs: editDraftCc.value.trim() ? editDraftCc.value.trim() : undefined,
+        subject: editDraftSubject.value,
+        bodyText: editDraftBody.value,
+      });
+      editingDraftId.value = null;
+      notice.value = "Draft updated (version incremented; any previous approval invalidated).";
+      await loadToday(true);
+    } catch (e: any) {
+      notice.value = typeof e === "string" ? e : (e?.message ?? "Failed to save draft edits.");
+    } finally {
+      savingDraft.value = false;
     }
   });
 
@@ -1396,12 +1453,17 @@ export default component$(() => {
                     ) : (
                       drafts.value.map((d) => {
                         const isBusy = busyId.value === d.id;
+                        const isEditing = editingDraftId.value === d.id;
+                        const shortSha = (d.approved_sha256 || d.request_sha256 || "").slice(0, 8);
                         return (
                           <div key={d.id} class="nb-item">
                             <div class="nb-col-main">
-                              <span class="nb-meta">
+                              <span class="nb-meta" style="flex-wrap:wrap;">
                                 <span class="nb-dot" />
                                 <span>Reply Zero · Draft</span>
+                                <span class="tab-count">v{d.content_version ?? 1}</span>
+                                {shortSha && <span class="tab-count" style="font-family:monospace;">#{shortSha}</span>}
+                                {d.approved_by && <span class="tab-count">Approved by {d.approved_by}</span>}
                               </span>
                               <div class="nb-item-title">{d.subject || d.thread_subject || "(No subject)"}</div>
                               <div class="nb-item-reason">
@@ -1416,7 +1478,16 @@ export default component$(() => {
                                 <button
                                   type="button"
                                   class="nb-approve"
-                                  disabled={isBusy}
+                                  disabled={isBusy || savingDraft.value}
+                                  onClick$={() => (isEditing ? (editingDraftId.value = null) : startEditDraft(d))}
+                                >
+                                  <LuPencil style="width:0.75rem;height:0.75rem;" />
+                                  {isEditing ? "Cancel" : "Edit"}
+                                </button>
+                                <button
+                                  type="button"
+                                  class="nb-approve"
+                                  disabled={isBusy || isEditing}
                                   onClick$={() => handleApproveDraft(d.id)}
                                 >
                                   <LuCheck style="width:0.75rem;height:0.75rem;" />
@@ -1425,7 +1496,7 @@ export default component$(() => {
                                 <button
                                   type="button"
                                   class="nb-reject"
-                                  disabled={isBusy}
+                                  disabled={isBusy || isEditing}
                                   onClick$={() => handleRejectDraft(d.id)}
                                 >
                                   <LuX style="width:0.75rem;height:0.75rem;" />
@@ -1434,8 +1505,54 @@ export default component$(() => {
                               </div>
                             </div>
 
-                            {(d.body_text || d.snippet) && (
-                              <div class="nb-preview">{d.body_text || d.snippet}</div>
+                            {isEditing ? (
+                              <div class="nb-preview" style="display:flex;flex-direction:column;gap:0.5rem;padding:0.75rem;">
+                                <input
+                                  type="text"
+                                  class="search-input"
+                                  style="padding:0 0.65rem;max-width:none;"
+                                  placeholder="To (comma-separated)"
+                                  value={editDraftTo.value}
+                                  onInput$={(e) => { editDraftTo.value = (e.target as HTMLInputElement).value; }}
+                                />
+                                <input
+                                  type="text"
+                                  class="search-input"
+                                  style="padding:0 0.65rem;max-width:none;"
+                                  placeholder="Subject"
+                                  value={editDraftSubject.value}
+                                  onInput$={(e) => { editDraftSubject.value = (e.target as HTMLInputElement).value; }}
+                                />
+                                <textarea
+                                  class="search-input"
+                                  style="height:7rem;padding:0.55rem 0.65rem;resize:vertical;max-width:none;"
+                                  value={editDraftBody.value}
+                                  onInput$={(e) => { editDraftBody.value = (e.target as HTMLTextAreaElement).value; }}
+                                />
+                                <div style="display:flex;gap:0.5rem;justify-content:flex-end;">
+                                  <button
+                                    type="button"
+                                    class="nb-approve"
+                                    disabled={savingDraft.value}
+                                    onClick$={handleSaveDraftEdit}
+                                  >
+                                    <LuCheck style="width:0.75rem;height:0.75rem;" />
+                                    {savingDraft.value ? "Saving…" : "Save Draft"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="nb-reject"
+                                    disabled={savingDraft.value}
+                                    onClick$={() => { editingDraftId.value = null; }}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              (d.body_text || d.snippet) && (
+                                <div class="nb-preview">{d.body_text || d.snippet}</div>
+                              )
                             )}
                           </div>
                         );
@@ -1455,12 +1572,24 @@ export default component$(() => {
                     ) : (
                       approvals.value.map((a) => {
                         const isBusy = busyId.value === a.id;
+                        const isSendProposal = a.task_type === "inbox_propose_send";
+                        const ver = typeof a.parsed_input?.content_version === "number" ? a.parsed_input.content_version : null;
+                        const reqSha = typeof a.parsed_input?.request_sha256 === "string" ? a.parsed_input.request_sha256.slice(0, 8) : "";
+                        const linkedMsgId =
+                          (typeof a.parsed_input?.message_id === "string" && a.parsed_input.message_id) ||
+                          a.source_id ||
+                          "";
+                        const linkedDraft = linkedMsgId
+                          ? (today.value?.agent_drafts ?? []).find((d) => d.id === linkedMsgId)
+                          : undefined;
                         return (
                           <div key={a.id} class="nb-item">
                             <div class="nb-col-main">
-                              <span class="nb-meta">
+                              <span class="nb-meta" style="flex-wrap:wrap;">
                                 <span class="nb-dot" />
                                 <span>{a.task_type || "Inbox"} · Approval</span>
+                                {ver !== null && <span class="tab-count">v{ver}</span>}
+                                {reqSha && <span class="tab-count" style="font-family:monospace;">#{reqSha}</span>}
                               </span>
                               <div class="nb-item-title">{a.title}</div>
                             </div>
@@ -1468,6 +1597,20 @@ export default component$(() => {
                             <div class="nb-col-side">
                               <span class="nb-meta">{formatRelTime(a.created_at)}</span>
                               <div class="nb-actions">
+                                {linkedDraft && (
+                                  <button
+                                    type="button"
+                                    class="nb-approve"
+                                    disabled={isBusy}
+                                    onClick$={() => {
+                                      activeSection.value = "drafts";
+                                      void startEditDraft(linkedDraft);
+                                    }}
+                                  >
+                                    <LuPencil style="width:0.75rem;height:0.75rem;" />
+                                    Edit Draft
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   class="nb-approve"
@@ -1475,7 +1618,7 @@ export default component$(() => {
                                   onClick$={() => handleResolveApproval(a.id, true)}
                                 >
                                   <LuCheck style="width:0.75rem;height:0.75rem;" />
-                                  Approve
+                                  {isSendProposal ? "Approve & Send" : "Approve"}
                                 </button>
                                 <button
                                   type="button"

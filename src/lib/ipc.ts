@@ -728,6 +728,14 @@ export const inboxSaveDraft = (data: {
   userId?: string; staffId?: string;
 }) => invoke<InboxMessage>('inbox_save_draft', { data });
 
+export const inboxUpdateDraft = (
+  draftId: string,
+  data: {
+    mailboxId: string; toAddrs: string; ccAddrs?: string; subject?: string;
+    bodyText?: string; bodyHtml?: string; inReplyTo?: string; threadId?: string;
+  }
+) => invoke<InboxMessage>('inbox_update_draft', { draftId, data });
+
 export const inboxUpdateMessageStatus = (messageId: string, sendStatus: string) =>
   invoke<InboxMessage>('inbox_update_message_status', { messageId, sendStatus });
 

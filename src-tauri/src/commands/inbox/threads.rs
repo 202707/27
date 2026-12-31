@@ -266,6 +266,7 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
         latest_screen_status: Option<String>,
         latest_send_status: Option<String>,
         has_sent: bool,
+        has_draft: bool,
         fallback_name: Option<String>,
         fallback_email: Option<String>,
         inbound_name: Option<String>,
@@ -310,6 +311,9 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
             }
             if direction == "out" && send_status.as_deref() == Some("sent") {
                 agg.has_sent = true;
+            }
+            if direction == "out" && send_status.as_deref() == Some("draft") {
+                agg.has_draft = true;
             }
 
             let parsed_from_email = extract_email_addr(&from_addr);
@@ -363,6 +367,13 @@ async fn enrich_threads(conn: &TursoConn, profile_id: &str, threads: &mut [Inbox
                 let mut labels: Vec<String> = serde_json::from_str(&th.labels_json).unwrap_or_default();
                 if !labels.iter().any(|l| l.eq_ignore_ascii_case("SENT")) {
                     labels.push("SENT".to_string());
+                    th.labels_json = serde_json::to_string(&labels).unwrap_or_else(|_| th.labels_json.clone());
+                }
+            }
+            if agg.has_draft {
+                let mut labels: Vec<String> = serde_json::from_str(&th.labels_json).unwrap_or_default();
+                if !labels.iter().any(|l| l.eq_ignore_ascii_case("DRAFT")) {
+                    labels.push("DRAFT".to_string());
                     th.labels_json = serde_json::to_string(&labels).unwrap_or_else(|_| th.labels_json.clone());
                 }
             }

@@ -45,11 +45,16 @@ pub struct InboxAgentDraftItem {
     pub mailbox_id: String,
     pub from_addr: String,
     pub to_addrs: String,
+    pub cc_addrs: Option<String>,
     pub subject: Option<String>,
     pub snippet: Option<String>,
     pub body_text: Option<String>,
     pub body_html: Option<String>,
     pub send_status: Option<String>,
+    pub content_version: i64,
+    pub approved_by: Option<String>,
+    pub request_sha256: Option<String>,
+    pub approved_sha256: Option<String>,
     pub created_at: i64,
     pub thread_subject: Option<String>,
     pub agent_summary: Option<String>,
@@ -915,8 +920,9 @@ pub async fn inbox_get_today(
 
     let mut draft_rows = conn
         .query(
-            "SELECT m.id, m.thread_id, m.mailbox_id, m.from_addr, m.to_addrs, m.subject, \
-                    m.snippet, m.body_text, m.body_html, m.send_status, m.created_at, \
+            "SELECT m.id, m.thread_id, m.mailbox_id, m.from_addr, m.to_addrs, m.cc_addrs, m.subject, \
+                    m.snippet, m.body_text, m.body_html, m.send_status, COALESCE(m.content_version, 1), \
+                    m.approved_by, m.request_sha256, m.approved_sha256, m.created_at, \
                     t.subject, t.agent_summary \
              FROM inbox_messages m \
              LEFT JOIN inbox_threads t ON t.id = m.thread_id \
@@ -941,14 +947,19 @@ pub async fn inbox_get_today(
             mailbox_id: r.get(2).unwrap_or_default(),
             from_addr: r.get(3).unwrap_or_default(),
             to_addrs: r.get(4).unwrap_or_else(|_| "[]".into()),
-            subject: r.get(5).unwrap_or(None),
-            snippet: r.get(6).unwrap_or(None),
-            body_text: r.get(7).unwrap_or(None),
-            body_html: r.get(8).unwrap_or(None),
-            send_status: r.get(9).unwrap_or(None),
-            created_at: r.get(10).unwrap_or(0),
-            thread_subject: r.get(11).unwrap_or(None),
-            agent_summary: r.get(12).unwrap_or(None),
+            cc_addrs: r.get(5).unwrap_or(None),
+            subject: r.get(6).unwrap_or(None),
+            snippet: r.get(7).unwrap_or(None),
+            body_text: r.get(8).unwrap_or(None),
+            body_html: r.get(9).unwrap_or(None),
+            send_status: r.get(10).unwrap_or(None),
+            content_version: r.get(11).unwrap_or(1),
+            approved_by: r.get(12).unwrap_or(None),
+            request_sha256: r.get(13).unwrap_or(None),
+            approved_sha256: r.get(14).unwrap_or(None),
+            created_at: r.get(15).unwrap_or(0),
+            thread_subject: r.get(16).unwrap_or(None),
+            agent_summary: r.get(17).unwrap_or(None),
         });
     }
 

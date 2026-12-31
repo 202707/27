@@ -2650,11 +2650,16 @@ export interface InboxAgentDraftItem {
   mailbox_id: string;
   from_addr: string;
   to_addrs: string;
+  cc_addrs?: string | null;
   subject: string | null;
   snippet: string | null;
   body_text: string | null;
   body_html: string | null;
   send_status: string | null;
+  content_version?: number;
+  approved_by?: string | null;
+  request_sha256?: string | null;
+  approved_sha256?: string | null;
   created_at: number;
   thread_subject: string | null;
   agent_summary: string | null;
