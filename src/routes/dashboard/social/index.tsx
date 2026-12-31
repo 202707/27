@@ -5,7 +5,6 @@ import { SocialContext } from "./layout";
 import {
   socialApprovePostDraft,
   socialApproveReplyDraft,
-  socialRejectPostDraft,
   socialRejectReplyDraft,
   socialResolveApproval,
   socialRunTriageNow,
@@ -261,17 +260,6 @@ export default component$(() => {
       } else {
         statusBanner.value = `Action failed: ${msg}`;
       }
-    } finally {
-      busyId.value = null;
-    }
-  });
-
-  const handleRejectPost = $(async (postId: string) => {
-    busyId.value = postId;
-    try {
-      await socialRejectPostDraft(postId);
-      statusBanner.value = "Draft rejected & archived.";
-      await loadToday();
     } finally {
       busyId.value = null;
     }
