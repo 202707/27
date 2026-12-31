@@ -5,14 +5,12 @@ import { SocialContext } from "./layout";
 import {
   socialApprovePostDraft,
   socialApproveReplyDraft,
-  socialGetToday,
   socialRejectPostDraft,
   socialRejectReplyDraft,
   socialResolveApproval,
   socialRunTriageNow,
   socialSetAgentConfig,
 } from "~/lib/ipc";
-import type { SocialTodayPayload } from "~/lib/types";
 import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
 import { svg as instagramSvg } from "thesvg/instagram";
 import { svg as facebookSvg } from "thesvg/facebook";
@@ -198,7 +196,6 @@ export default component$(() => {
   useStylesScoped$(STYLES);
   const store = useContext(SocialContext);
 
-  const today = useSignal<SocialTodayPayload | null>(null);
   const runningTriage = useSignal(false);
   const busyId = useSignal<string | null>(null);
   const postEdits = useSignal<Record<string, string>>({});
@@ -207,8 +204,7 @@ export default component$(() => {
   const statusBanner = useSignal("");
 
   const loadToday = $(async () => {
-    const res = await socialGetToday();
-    today.value = res;
+    await store.refreshToday();
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -233,8 +229,8 @@ export default component$(() => {
   });
 
   const handleToggleJobs = $(async () => {
-    if (!today.value) return;
-    const next = !today.value.config.jobs_enabled;
+    if (!store.today) return;
+    const next = !store.today.config.jobs_enabled;
     await socialSetAgentConfig({ jobsEnabled: next });
     await loadToday();
   });
@@ -320,7 +316,7 @@ export default component$(() => {
 
   const connected = store.accounts.filter((a) => a.isConnected);
   const total = store.accounts.length;
-  const reviewCount = today.value?.total_pending_review ?? 0;
+  const reviewCount = store.today?.total_pending_review ?? 0;
 
   return (
     <>
@@ -367,11 +363,11 @@ export default component$(() => {
               <div class="stat-card-label">AI Review Queue</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card-value">{today.value?.unread_conversations ?? 0}</div>
+              <div class="stat-card-value">{store.today?.unread_conversations ?? 0}</div>
               <div class="stat-card-label">Unread Threads</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card-value">{today.value?.scheduled_upcoming ?? 0}</div>
+              <div class="stat-card-value">{store.today?.scheduled_upcoming ?? 0}</div>
               <div class="stat-card-label">Scheduled / Queued</div>
             </div>
             <div class="stat-card">
@@ -387,10 +383,17 @@ export default component$(() => {
             <div class="review-header">
               <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
                 <span style="font-size:0.95rem; font-weight:700; color:var(--text-primary);">AI Review Queue</span>
-                <span class="chip chip-accent">{reviewCount} pending</span>
-                {today.value?.config && (
-                  <span class="chip">
-                    LLM today: {today.value.config.daily_llm_used}/{today.value.config.daily_llm_cap}
+                <Link
+                  href="/dashboard/social/posts/?approval=pending"
+                  class="btn-inline"
+                  style="text-decoration:none; color:var(--accent); border-color:rgba(59,130,246,0.35); background:rgba(59,130,246,0.08);"
+                  title="View posts awaiting approval"
+                >
+                  {reviewCount} pending
+                </Link>
+                {store.today?.config && (
+                  <span class="btn-inline" style="cursor:default; color:var(--text-secondary);">
+                    LLM today: {store.today.config.daily_llm_used}/{store.today.config.daily_llm_cap}
                   </span>
                 )}
               </div>
@@ -399,9 +402,9 @@ export default component$(() => {
                 <button class="btn-inline" onClick$={handleRunTriage} disabled={runningTriage.value}>
                   {runningTriage.value ? "Running Triage…" : "Run AI Triage"}
                 </button>
-                {today.value?.config && (
+                {store.today?.config && (
                   <button class="btn-inline" onClick$={handleToggleJobs}>
-                    Jobs: {today.value.config.jobs_enabled ? "On" : "Paused"}
+                    Jobs: {store.today.config.jobs_enabled ? "On" : "Paused"}
                   </button>
                 )}
               </div>
@@ -419,7 +422,7 @@ export default component$(() => {
               </div>
             ) : (
               <>
-                {today.value?.pending_posts.map((p) => {
+                {store.today?.pending_posts.map((p) => {
                   const hasZernio = p.providers.some((pr) => pr.service === "zernio");
                   return (
                     <div class="review-item" key={p.id}>
@@ -493,7 +496,7 @@ export default component$(() => {
                   );
                 })}
 
-                {today.value?.pending_replies.map((r) => (
+                {store.today?.pending_replies.map((r) => (
                   <div class="review-item" key={r.message_id}>
                     <div class="review-badges">
                       <span class="chip" style="text-transform:capitalize;">{r.platform} {r.message_type}</span>
@@ -531,7 +534,7 @@ export default component$(() => {
                   </div>
                 ))}
 
-                {today.value?.pending_tasks.map((t) => (
+                {store.today?.pending_tasks.map((t) => (
                   <div class="review-item" key={t.id}>
                     <div class="review-badges">
                       <span class="chip chip-accent">{t.task_type || "proposal"}</span>

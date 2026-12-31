@@ -1,5 +1,5 @@
 import { component$, useSignal, $, useStylesScoped$, useContext, useVisibleTask$ } from "@builder.io/qwik";
-import { type DocumentHead } from "@builder.io/qwik-city";
+import { type DocumentHead, useLocation } from "@builder.io/qwik-city";
 import { LuMaximize, LuSquare, LuGrip, LuRefreshCw, LuLayoutGrid, LuColumns, LuList, LuFileEdit } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { SocialContext } from "../layout";
@@ -83,6 +83,7 @@ export default component$(() => {
   useStylesScoped$(STYLES);
   
   const socialStore = useContext(SocialContext);
+  const loc = useLocation();
   const accounts = socialStore.accounts.filter((a) => a.isConnected);
   const connectedPlatforms = Array.from(new Set(accounts.map((a: any) => a.platform))) as string[];
 
@@ -90,7 +91,7 @@ export default component$(() => {
   const loadingPosts = useSignal(true);
   const syncing = useSignal(false);
   
-  const statusFilter   = useSignal("");
+  const statusFilter   = useSignal(loc.url.searchParams.get("approval") === "pending" ? "pending_approval" : "");
   const platformFilter = useSignal("");
   const viewMode       = useSignal<"table"|"grid1"|"grid2"|"grid3"|"grid4">("grid3");
   const isComposeOpen  = useSignal(true);
@@ -145,7 +146,11 @@ export default component$(() => {
   });
 
   const filteredPosts = posts.value.filter((p: any) => {
-    if (statusFilter.value && p.status !== statusFilter.value) return false;
+    if (statusFilter.value === "pending_approval") {
+      if (p.approvalStatus !== "pending") return false;
+    } else if (statusFilter.value && p.status !== statusFilter.value) {
+      return false;
+    }
     if (platformFilter.value && p.platform !== platformFilter.value) return false;
     return true;
   });
@@ -187,6 +192,7 @@ export default component$(() => {
               <div style="position: relative; height: 36px;">
                 <select class="filter-select" value={statusFilter.value} onChange$={(e) => statusFilter.value = (e.target as HTMLSelectElement).value}>
                   <option value="">All Statuses</option>
+                  <option value="pending_approval">Pending Approval</option>
                   <option value="draft">Draft</option>
                   <option value="scheduled">Scheduled</option>
                   <option value="published">Published</option>

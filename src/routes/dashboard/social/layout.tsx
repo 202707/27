@@ -1,13 +1,17 @@
 import { component$, Slot, useContextProvider, createContextId, useStore, useVisibleTask$, $, QRL } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { beginSwrSync, getSwrData, setSwrData, subscribeSwrInvalidate } from "~/lib/app-swr-cache";
+import { socialGetToday } from "~/lib/ipc";
+import type { SocialTodayPayload } from "~/lib/types";
 
 export interface SocialState {
   accounts: any[];
   connections: any[];
+  today: SocialTodayPayload | null;
   loading: boolean;
   error: string;
   refresh: QRL<() => Promise<void>>;
+  refreshToday: QRL<() => Promise<void>>;
 
   // Inbox state
   inboxConversations: any[];
@@ -24,6 +28,7 @@ const SOCIAL_SWR_KEY = "social:layout";
 interface SocialSwrSnapshot {
   accounts: any[];
   connections: any[];
+  today?: SocialTodayPayload | null;
 }
 
 export default component$(() => {
@@ -31,9 +36,11 @@ export default component$(() => {
   const state = useStore<SocialState>({
     accounts: cached?.accounts || [],
     connections: cached?.connections || [],
+    today: cached?.today ?? null,
     loading: !cached,
     error: "",
     refresh: $(async () => {}),
+    refreshToday: $(async () => {}),
     inboxConversations: [],
     inboxMessages: {},
     inboxLoading: false,
@@ -48,18 +55,21 @@ export default component$(() => {
     if (showLoading && !hasWarm) state.loading = true;
     const endSync = !showLoading || hasWarm ? beginSwrSync(SOCIAL_SWR_KEY) : null;
     try {
-      const [accs, conns] = await Promise.all([
+      const [accs, conns, todayRes] = await Promise.all([
         invoke("list_social_accounts").catch(e => { console.error("acc err", e); return []; }),
-        invoke("list_connections").catch(e => { console.error("conn err", e); return []; })
+        invoke("list_connections").catch(e => { console.error("conn err", e); return []; }),
+        socialGetToday().catch(() => state.today),
       ]);
       state.accounts = accs as any[];
       state.connections = (conns as any[]).filter((c: any) => {
         const svc = c.service?.toLowerCase() || "";
         return svc.includes("zernio") || svc.includes("composio") || PLATFORMS.includes(svc);
       });
+      state.today = todayRes ?? null;
       setSwrData<SocialSwrSnapshot>(SOCIAL_SWR_KEY, {
         accounts: state.accounts,
         connections: state.connections,
+        today: state.today,
       });
     } catch (err: any) {
       console.error("Social data fetch error:", err);
@@ -71,6 +81,19 @@ export default component$(() => {
   });
 
   state.refresh = $(async () => { await fetchData(false); });
+  state.refreshToday = $(async () => {
+    try {
+      const res = await socialGetToday();
+      state.today = res;
+      setSwrData<SocialSwrSnapshot>(SOCIAL_SWR_KEY, {
+        accounts: state.accounts,
+        connections: state.connections,
+        today: state.today,
+      });
+    } catch {
+      /* keep cached today */
+    }
+  });
 
   useContextProvider(SocialContext, state);
 

@@ -19,6 +19,10 @@ import {
   LuDownload,
   LuCopy,
   LuHistory,
+  LuChevronDown,
+  LuFilter,
+  LuClock,
+  LuCheckCircle2,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import {
@@ -444,6 +448,70 @@ const STYLES = `
     background: var(--surface-3);
     border-color: var(--border-hover, var(--border));
   }
+  .pb-filter-btn {
+    position: relative;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    height: 2rem;
+    padding: 0 0.55rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+    background: var(--surface-2);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    gap: 0.3rem;
+    min-width: 0;
+    width: auto;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  .pb-filter-btn:hover {
+    background: var(--surface-3);
+    border-color: var(--border-hover, var(--border));
+  }
+  .pb-filter-btn.active {
+    border-color: var(--accent, #3b82f6);
+  }
+  .pb-filter-btn :global(svg) {
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+  .pb-filter-btn-label {
+    display: inline-block;
+    font-size: 0.75rem;
+    color: var(--text-primary);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .pb-filter-chevron {
+    margin-left: 0.1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    line-height: 1;
+  }
+  .pb-filter-overlay-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
   .an-badge {
     display: inline-flex;
     align-items: center;
@@ -544,29 +612,90 @@ function getEntityHref(entityTable: string): { href: string; label: string } | n
   }
 }
 
+const notificationsSessionCache: {
+  profileId: string | null;
+  items: AgentNotificationItem[];
+  unreadCount: number;
+  pendingApprovals: number;
+  historyRows: ApprovalHistoryRow[];
+  retentionDays: number;
+  hasItems: boolean;
+  hasHistory: boolean;
+} = {
+  profileId: null,
+  items: [],
+  unreadCount: 0,
+  pendingApprovals: 0,
+  historyRows: [],
+  retentionDays: 365,
+  hasItems: false,
+  hasHistory: false,
+};
+
+const HISTORY_TYPE_LABELS: Record<string, string> = {
+  all: "Type",
+  email_send: "Email send",
+  email_scheduled_send: "Scheduled email",
+  social_post: "Social post",
+  social_reply: "Social reply",
+  social_broadcast: "Social broadcast",
+  page_publish: "Page publish",
+  content_publish: "Content publish",
+  artifact_publish: "Artifact publish",
+  content_delete: "Content delete",
+  collection_delete: "Collection delete",
+  crm_approval: "CRM proposal",
+  crm_activity: "CRM activity",
+  bot_tool: "Bot tool",
+  automation_approval: "Automation gate",
+};
+
+const HISTORY_DECISION_LABELS: Record<string, string> = {
+  all: "Decision",
+  requested: "Requested",
+  approved: "Approved",
+  rejected: "Rejected",
+  invalidated: "Invalidated",
+  blocked_mismatch: "Blocked",
+  executed: "Executed",
+};
+
+const RETENTION_LABELS: Record<string, string> = {
+  "180": "180d",
+  "365": "365d",
+  "730": "2y",
+  "1095": "3y",
+  "0": "Forever",
+};
+
 export default component$(() => {
   useStylesScoped$(STYLES);
   const ctx = useAppContext();
 
+  const initPid = ctx.activeProfileId.value || null;
+  const cacheHit = Boolean(initPid && notificationsSessionCache.profileId === initPid);
+
   const activeFilter = useSignal<"all" | "approvals" | "unread" | "completed" | "failed" | "history">("all");
   const searchQuery = useSignal("");
-  const loading = useSignal(true);
+  const loading = useSignal(!(cacheHit && notificationsSessionCache.hasItems));
   const busyId = useSignal<string | null>(null);
   const rejectingAll = useSignal(false);
   const errMsg = useSignal("");
-  const unreadCount = useSignal(0);
-  const pendingApprovals = useSignal(0);
-  const items = useSignal<AgentNotificationItem[]>([]);
-  const historyRows = useSignal<ApprovalHistoryRow[]>([]);
+  const unreadCount = useSignal(cacheHit ? notificationsSessionCache.unreadCount : 0);
+  const pendingApprovals = useSignal(cacheHit ? notificationsSessionCache.pendingApprovals : 0);
+  const items = useSignal<AgentNotificationItem[]>(cacheHit ? notificationsSessionCache.items : []);
+  const historyRows = useSignal<ApprovalHistoryRow[]>(cacheHit ? notificationsSessionCache.historyRows : []);
   const historyType = useSignal("all");
   const historyDecision = useSignal("all");
-  const retentionDays = useSignal(365);
+  const retentionDays = useSignal(cacheHit ? notificationsSessionCache.retentionDays : 365);
   const expandedHistoryId = useSignal<string | null>(null);
   const copiedHashId = useSignal<string | null>(null);
   const exporting = useSignal(false);
 
   const loadHistory = $(async () => {
-    loading.value = true;
+    const pid = ctx.activeProfileId.value || null;
+    const isWarm = Boolean(pid && notificationsSessionCache.profileId === pid && notificationsSessionCache.hasHistory);
+    if (!isWarm) loading.value = true;
     errMsg.value = "";
     try {
       const [rows, ret] = await Promise.all([
@@ -578,8 +707,19 @@ export default component$(() => {
         }),
         getApprovalRetentionDays(),
       ]);
-      historyRows.value = Array.isArray(rows) ? rows : [];
+      const nextRows = Array.isArray(rows) ? rows : [];
+      historyRows.value = nextRows;
       if (typeof ret === "number") retentionDays.value = ret;
+      if (pid) {
+        if (notificationsSessionCache.profileId !== pid) {
+          notificationsSessionCache.profileId = pid;
+          notificationsSessionCache.items = [];
+          notificationsSessionCache.hasItems = false;
+        }
+        notificationsSessionCache.historyRows = nextRows;
+        notificationsSessionCache.retentionDays = retentionDays.value;
+        notificationsSessionCache.hasHistory = true;
+      }
     } catch (e: any) {
       errMsg.value = e?.message || String(e);
     } finally {
@@ -593,14 +733,28 @@ export default component$(() => {
       await loadHistory();
       return;
     }
-    loading.value = true;
+    const pid = ctx.activeProfileId.value || null;
+    const isWarm = Boolean(pid && notificationsSessionCache.profileId === pid && notificationsSessionCache.hasItems);
+    if (!isWarm) loading.value = true;
     errMsg.value = "";
     try {
       const res = await listAgentNotifications(f, 100);
       if (res) {
+        const nextItems = Array.isArray(res.items) ? res.items : [];
         unreadCount.value = res.unreadCount ?? 0;
         pendingApprovals.value = res.pendingApprovalsCount ?? 0;
-        items.value = Array.isArray(res.items) ? res.items : [];
+        items.value = nextItems;
+        if (pid) {
+          if (notificationsSessionCache.profileId !== pid) {
+            notificationsSessionCache.profileId = pid;
+            notificationsSessionCache.historyRows = [];
+            notificationsSessionCache.hasHistory = false;
+          }
+          notificationsSessionCache.items = nextItems;
+          notificationsSessionCache.unreadCount = unreadCount.value;
+          notificationsSessionCache.pendingApprovals = pendingApprovals.value;
+          notificationsSessionCache.hasItems = true;
+        }
       }
     } catch (e: any) {
       errMsg.value = e?.message || String(e);
@@ -873,83 +1027,103 @@ export default component$(() => {
       {activeFilter.value === "history" ? (
         <>
           <div class="an-hist-controls">
-            <select
-              class="an-select"
-              value={historyType.value}
-              onChange$={async (_e, el) => {
-                historyType.value = el.value;
-                await loadHistory();
-              }}
-              aria-label="Filter by approval type"
-            >
-              <option value="all">All types</option>
-              <option value="email_send">Email send</option>
-              <option value="email_scheduled_send">Scheduled email</option>
-              <option value="social_post">Social post</option>
-              <option value="social_reply">Social reply</option>
-              <option value="social_broadcast">Social broadcast</option>
-              <option value="page_publish">Page publish</option>
-              <option value="content_publish">Content publish</option>
-              <option value="artifact_publish">Artifact publish</option>
-              <option value="content_delete">Content delete</option>
-              <option value="collection_delete">Collection delete</option>
-              <option value="crm_approval">CRM proposal</option>
-              <option value="crm_activity">CRM activity</option>
-              <option value="bot_tool">Bot tool</option>
-              <option value="automation_approval">Automation gate</option>
-            </select>
+            <div class={`pb-filter-btn ${historyType.value !== "all" ? "active" : ""}`}>
+              <LuFilter style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span class="pb-filter-btn-label">{HISTORY_TYPE_LABELS[historyType.value] || "Type"}</span>
+              <span class="pb-filter-chevron">
+                <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+              </span>
+              <select
+                class="pb-filter-overlay-select"
+                value={historyType.value}
+                onChange$={async (_e, el) => {
+                  historyType.value = el.value;
+                  await loadHistory();
+                }}
+                aria-label="Filter by approval type"
+              >
+                <option value="all">All types</option>
+                <option value="email_send">Email send</option>
+                <option value="email_scheduled_send">Scheduled email</option>
+                <option value="social_post">Social post</option>
+                <option value="social_reply">Social reply</option>
+                <option value="social_broadcast">Social broadcast</option>
+                <option value="page_publish">Page publish</option>
+                <option value="content_publish">Content publish</option>
+                <option value="artifact_publish">Artifact publish</option>
+                <option value="content_delete">Content delete</option>
+                <option value="collection_delete">Collection delete</option>
+                <option value="crm_approval">CRM proposal</option>
+                <option value="crm_activity">CRM activity</option>
+                <option value="bot_tool">Bot tool</option>
+                <option value="automation_approval">Automation gate</option>
+              </select>
+            </div>
 
-            <select
-              class="an-select"
-              value={historyDecision.value}
-              onChange$={async (_e, el) => {
-                historyDecision.value = el.value;
-                await loadHistory();
-              }}
-              aria-label="Filter by decision"
-            >
-              <option value="all">All decisions</option>
-              <option value="requested">Requested</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="invalidated">Invalidated</option>
-              <option value="blocked_mismatch">Blocked (changed)</option>
-              <option value="executed">Executed</option>
-            </select>
+            <div class={`pb-filter-btn ${historyDecision.value !== "all" ? "active" : ""}`}>
+              <LuCheckCircle2 style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span class="pb-filter-btn-label">{HISTORY_DECISION_LABELS[historyDecision.value] || "Decision"}</span>
+              <span class="pb-filter-chevron">
+                <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+              </span>
+              <select
+                class="pb-filter-overlay-select"
+                value={historyDecision.value}
+                onChange$={async (_e, el) => {
+                  historyDecision.value = el.value;
+                  await loadHistory();
+                }}
+                aria-label="Filter by decision"
+              >
+                <option value="all">All decisions</option>
+                <option value="requested">Requested</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="invalidated">Invalidated</option>
+                <option value="blocked_mismatch">Blocked (changed)</option>
+                <option value="executed">Executed</option>
+              </select>
+            </div>
 
-            <select
-              class="an-select"
-              value={String(retentionDays.value)}
-              onChange$={async (_e, el) => {
-                await handleRetentionChange(Number(el.value));
-              }}
-              aria-label="Approval history retention"
-              title="How long to retain approval history"
-            >
-              <option value="180">Keep 180 days</option>
-              <option value="365">Keep 365 days (Default)</option>
-              <option value="730">Keep 2 years</option>
-              <option value="1095">Keep 3 years</option>
-              <option value="0">Keep forever</option>
-            </select>
+            <div class="pb-filter-btn" title="How long to retain approval history">
+              <LuClock style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span class="pb-filter-btn-label">Keep {RETENTION_LABELS[String(retentionDays.value)] || `${retentionDays.value}d`}</span>
+              <span class="pb-filter-chevron">
+                <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+              </span>
+              <select
+                class="pb-filter-overlay-select"
+                value={String(retentionDays.value)}
+                onChange$={async (_e, el) => {
+                  await handleRetentionChange(Number(el.value));
+                }}
+                aria-label="Approval history retention"
+              >
+                <option value="180">Keep 180 days</option>
+                <option value="365">Keep 365 days (Default)</option>
+                <option value="730">Keep 2 years</option>
+                <option value="1095">Keep 3 years</option>
+                <option value="0">Keep forever</option>
+              </select>
+            </div>
 
             <button
               type="button"
               disabled={exporting.value}
               onClick$={() => handleExport("csv")}
-              class="an-btn"
+              class="pb-filter-btn"
             >
-              <LuDownload style="width:0.8rem;height:0.8rem;" />
-              Export CSV
+              <LuDownload style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span class="pb-filter-btn-label">CSV</span>
             </button>
             <button
               type="button"
               disabled={exporting.value}
               onClick$={() => handleExport("json")}
-              class="an-btn"
+              class="pb-filter-btn"
             >
-              <LuDownload style="width:0.8rem;height:0.8rem;" />
-              Export JSON
+              <LuDownload style={{ width: "0.8rem", height: "0.8rem" }} />
+              <span class="pb-filter-btn-label">JSON</span>
             </button>
           </div>
 
@@ -1004,13 +1178,11 @@ export default component$(() => {
                           #{shortSha}
                         </span>
                       </div>
-                      <div class="an-card-title" style="font-size:0.83rem;">
-                        {who}
-                        {row.actor_email && row.actor_name && (
-                          <span class="an-actor-email">{` · ${row.actor_email}`}</span>
-                        )}
+                      {row.reason && <div class="an-card-title" style="font-size:0.83rem;">{row.reason}</div>}
+                      <div class="an-actor-email" style="font-size:0.74rem;">
+                        by {who}
+                        {row.actor_email && row.actor_name ? ` · ${row.actor_email}` : ""}
                       </div>
-                      {row.reason && <div class="an-reason">{row.reason}</div>}
                       {isExpanded && (() => {
                         const target = getEntityHref(row.entity_table);
                         return (
@@ -1019,14 +1191,14 @@ export default component$(() => {
                             <span style="font-family:monospace;word-break:break-all;">SHA-256: {row.content_sha256}</span>
                             <div style="display:flex;align-items:center;gap:0.35rem;">
                               {target && (
-                                <a
+                                <Link
                                   href={target.href}
-                                  class="an-btn"
+                                  class="pb-filter-btn"
                                   style="height:1.65rem;padding:0 0.5rem;font-size:0.7rem;text-decoration:none;"
                                 >
-                                  <LuExternalLink style="width:0.7rem;height:0.7rem;" />
-                                  {target.label}
-                                </a>
+                                  <LuExternalLink style={{ width: "0.7rem", height: "0.7rem" }} />
+                                  <span class="pb-filter-btn-label">{target.label}</span>
+                                </Link>
                               )}
                               <button
                                 type="button"
