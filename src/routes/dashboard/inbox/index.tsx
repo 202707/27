@@ -1108,6 +1108,7 @@ export default component$(() => {
   useVisibleTask$(async ({ track }) => {
     const mbId = track(() => selectedMailboxId.value);
     const mbCount = track(() => mailboxes.value.length);
+    const _folder = track(() => activeFolder.value);
     if (!mbId || mbCount === 0) {
       threads.value = [];
       return;
@@ -1116,10 +1117,10 @@ export default component$(() => {
     const cacheKey = mbId;
     const cached = inboxSessionCache.threads.get(cacheKey);
     const hasWarm = Boolean(cached && cached.length > 0);
-    if (hasWarm) {
+    if (hasWarm && _folder !== "drafts") {
       threads.value = cached!;
       loading.value = false;
-    } else {
+    } else if (!hasWarm) {
       loading.value = true;
     }
 

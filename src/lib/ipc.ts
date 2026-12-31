@@ -1519,18 +1519,18 @@ export const rejectAllAgentApprovals = (reason?: string) =>
   }, { status: 'rejected', rejected_count: 0 }, 15000);
 
 export const listApprovalHistory = (filter?: import('./types').ApprovalHistoryFilter) =>
-  safeInvoke<import('./types').ApprovalHistoryRow[]>('list_approval_history', {
+  invoke<import('./types').ApprovalHistoryRow[]>('list_approval_history', {
     filter: filter ?? null,
-  }, [], 8000);
+  });
 
 export const exportApprovalHistory = (
   format: 'json' | 'csv',
   filter?: import('./types').ApprovalHistoryFilter,
 ) =>
-  safeInvoke<import('./types').ApprovalHistoryExport | null>('export_approval_history', {
+  invoke<import('./types').ApprovalHistoryExport>('export_approval_history', {
     format,
     filter: filter ?? null,
-  }, null, 15000);
+  });
 
 export const getApprovalRetentionDays = () =>
   safeInvoke<number>('get_approval_retention_days', {}, 365, 5000);

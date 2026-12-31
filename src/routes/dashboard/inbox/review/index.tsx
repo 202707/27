@@ -39,6 +39,7 @@ import {
   LuPencil,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
+import { markSwrStale } from "~/lib/app-swr-cache";
 import { safeInvoke } from "~/components/insights/types";
 import {
   InboxSelectPopover,
@@ -514,6 +515,52 @@ const STYLES = `
     overflow-y: auto;
   }
 
+  .review-edit-box {
+    grid-column: 1 / -1;
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+  }
+
+  .review-edit-input {
+    width: 100%;
+    height: 2.25rem;
+    padding: 0 0.7rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    outline: none;
+    box-sizing: border-box;
+  }
+  .review-edit-input:focus { border-color: var(--accent); }
+
+  .review-edit-textarea {
+    width: 100%;
+    min-height: 16rem;
+    height: 42vh;
+    max-height: 65vh;
+    padding: 0.75rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    color: var(--text-primary);
+    font-size: 0.84rem;
+    line-height: 1.55;
+    outline: none;
+    resize: vertical;
+    box-sizing: border-box;
+    font-family: inherit;
+  }
+  .review-edit-textarea:focus { border-color: var(--accent); }
+
   .nb-actions {
     display: flex;
     align-items: center;
@@ -838,6 +885,7 @@ export default component$(() => {
       await safeInvoke("inbox_approve_draft", { messageId: id }, undefined, 5000);
       await safeInvoke<InboxMessage>("inbox_send", { draftId: id }, undefined as any, 20000);
       notice.value = "Draft approved and sent.";
+      markSwrStale(["inbox"]);
       await loadToday(true);
     } catch (e: any) {
       notice.value = e?.message ?? "Failed to approve and send draft.";
@@ -852,6 +900,7 @@ export default component$(() => {
     try {
       await safeInvoke("inbox_reject_draft", { messageId: id }, undefined, 5000);
       notice.value = "Draft rejected and placed on 14-day cooldown.";
+      markSwrStale(["inbox"]);
       await loadToday(true);
     } catch (e: any) {
       notice.value = e?.message ?? "Failed to reject draft.";
@@ -900,6 +949,7 @@ export default component$(() => {
       });
       editingDraftId.value = null;
       notice.value = "Draft updated (version incremented; any previous approval invalidated).";
+      markSwrStale(["inbox"]);
       await loadToday(true);
     } catch (e: any) {
       notice.value = typeof e === "string" ? e : (e?.message ?? "Failed to save draft edits.");
@@ -914,6 +964,7 @@ export default component$(() => {
     try {
       await inboxResolveApproval(id, approve, approve ? undefined : "Rejected in Reply Zero review");
       notice.value = approve ? "Approval executed." : "Approval rejected (14-day cooldown set).";
+      markSwrStale(["inbox"]);
       await loadToday(true);
     } catch (e: any) {
       notice.value = e?.message ?? "Failed to resolve approval.";
@@ -1506,26 +1557,23 @@ export default component$(() => {
                             </div>
 
                             {isEditing ? (
-                              <div class="nb-preview" style="display:flex;flex-direction:column;gap:0.5rem;padding:0.75rem;">
+                              <div class="review-edit-box">
                                 <input
                                   type="text"
-                                  class="search-input"
-                                  style="padding:0 0.65rem;max-width:none;"
+                                  class="review-edit-input"
                                   placeholder="To (comma-separated)"
                                   value={editDraftTo.value}
                                   onInput$={(e) => { editDraftTo.value = (e.target as HTMLInputElement).value; }}
                                 />
                                 <input
                                   type="text"
-                                  class="search-input"
-                                  style="padding:0 0.65rem;max-width:none;"
+                                  class="review-edit-input"
                                   placeholder="Subject"
                                   value={editDraftSubject.value}
                                   onInput$={(e) => { editDraftSubject.value = (e.target as HTMLInputElement).value; }}
                                 />
                                 <textarea
-                                  class="search-input"
-                                  style="height:7rem;padding:0.55rem 0.65rem;resize:vertical;max-width:none;"
+                                  class="review-edit-textarea"
                                   value={editDraftBody.value}
                                   onInput$={(e) => { editDraftBody.value = (e.target as HTMLTextAreaElement).value; }}
                                 />

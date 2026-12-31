@@ -506,7 +506,15 @@ pub async fn inbox_list_threads(
         "{} WHERE profile_id = ?
               AND (? IS NULL OR mailbox_id = ?)
               AND (? IS NULL OR state = ?)
-         ORDER BY last_message_at DESC
+         ORDER BY
+           CASE WHEN EXISTS (
+             SELECT 1 FROM inbox_messages dm
+             WHERE dm.thread_id = inbox_threads.id
+               AND dm.profile_id = inbox_threads.profile_id
+               AND dm.direction = 'out'
+               AND dm.send_status = 'draft'
+           ) THEN 0 ELSE 1 END ASC,
+           last_message_at DESC
          LIMIT {}",
         SELECT_THREAD, cap
     );

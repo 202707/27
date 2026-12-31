@@ -428,7 +428,7 @@ pub async fn inbox_update_draft(
     let mut prior_rows = conn
         .query(
             "SELECT COALESCE(content_version, 1), COALESCE(approval_required, 0), approved_sha256, approved_history_id, \
-                    mailbox_id, from_addr, to_addrs, cc_addrs, subject, body_text, body_html \
+                    mailbox_id, from_addr, to_addrs, cc_addrs, subject, body_text, body_html, COALESCE(author, '') \
              FROM inbox_messages WHERE id = ?1 AND profile_id = ?2 AND direction = 'out' AND send_status = 'draft' LIMIT 1",
             crate::turso_params![draft_id.clone(), profile_id.clone()],
         )
@@ -442,6 +442,7 @@ pub async fn inbox_update_draft(
     let prev_req_flag = prior_row.get::<i64>(1).unwrap_or(0);
     let prev_approved_sha: Option<String> = prior_row.get(2).unwrap_or(None);
     let prev_approved_hid: Option<String> = prior_row.get(3).unwrap_or(None);
+    let prev_author: String = prior_row.get(11).unwrap_or_default();
 
     let affected = conn
         .execute(
@@ -494,8 +495,8 @@ pub async fn inbox_update_draft(
     )
     .await;
 
-    // Eagerly record invalidation when an approved or approval-gated draft is edited
-    if prev_approved_sha.is_some() || prev_req_flag == 1 {
+    // Eagerly record invalidation when an approved, approval-gated, or agent-authored draft is edited
+    if prev_approved_sha.is_some() || prev_req_flag == 1 || prev_author == "agent" {
         let actor = state.get_current_approval_actor().await;
         let next_ver = prev_version + 1;
         let (snap, sha) = crate::commands::agents::approval_audit::build_email_snapshot_from_db(
