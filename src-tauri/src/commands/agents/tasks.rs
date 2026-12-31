@@ -825,6 +825,94 @@ pub async fn list_agent_notifications(
         }
     }
 
+    // Pending agent-authored outbound email drafts (`inbox_messages`) that don't already have an awaiting `agent_tasks` row
+    // so Agents > Approvals matches the topbar Bell > Inbox tab.
+    if f == "all" || f == "approvals" || f == "awaiting_approval" || f == "unread" {
+        if let Ok(mut d_rows) = conn
+            .query(
+                "SELECT m.id, m.thread_id, m.to_addrs, m.subject, m.snippet, \
+                        COALESCE(m.content_version, 1), m.approved_by, m.request_sha256, m.approved_sha256, \
+                        m.created_at, t.subject, t.agent_summary \
+                 FROM inbox_messages m \
+                 LEFT JOIN inbox_threads t ON t.id = m.thread_id \
+                 WHERE m.profile_id = ?1 AND m.direction = 'out' AND m.author = 'agent' \
+                   AND m.send_status = 'draft' \
+                   AND COALESCE(LOWER(t.category), '') NOT IN ('newsletter', 'promotions', 'social', 'cold_email', 'spam', 'notifications') \
+                   AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%CATEGORY_PROMOTIONS%' \
+                   AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%CATEGORY_SOCIAL%' \
+                   AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%SPAM%' \
+                   AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%TRASH%' \
+                   AND NOT EXISTS ( \
+                       SELECT 1 FROM agent_tasks at \
+                       WHERE at.profile_id = m.profile_id AND at.agent_id = 'inbox' \
+                         AND at.status = 'awaiting_approval' AND at.source_id = m.id \
+                   ) \
+                 ORDER BY m.created_at DESC LIMIT 50",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+        {
+            while let Ok(Some(r)) = d_rows.next().await {
+                let id: String = r.get(0).unwrap_or_default();
+                let thread_id: Option<String> = r.get(1).unwrap_or(None);
+                let to_raw: String = r.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default();
+                let subj: Option<String> = r.get::<Option<String>>(3).unwrap_or(None).filter(|s| !s.trim().is_empty());
+                let snippet: Option<String> = r.get::<Option<String>>(4).unwrap_or(None).filter(|s| !s.trim().is_empty());
+                let content_version: i64 = r.get(5).unwrap_or(1);
+                let approved_by: Option<String> = r.get(6).unwrap_or(None);
+                let req_sha: Option<String> = r.get(7).unwrap_or(None);
+                let app_sha: Option<String> = r.get(8).unwrap_or(None);
+                let created_at: i64 = r.get(9).unwrap_or(0);
+                let thread_subj: Option<String> = r.get::<Option<String>>(10).unwrap_or(None).filter(|s| !s.trim().is_empty());
+                let agent_summary: Option<String> = r.get::<Option<String>>(11).unwrap_or(None).filter(|s| !s.trim().is_empty());
+
+                let to_display = serde_json::from_str::<Vec<String>>(&to_raw)
+                    .ok()
+                    .filter(|v| !v.is_empty())
+                    .map(|v| v.join(", "))
+                    .unwrap_or_else(|| to_raw.clone());
+                let mut reason_parts = Vec::new();
+                if !to_display.trim().is_empty() {
+                    reason_parts.push(format!("To: {}", to_display));
+                }
+                if let Some(s) = snippet.or(agent_summary) {
+                    reason_parts.push(s);
+                }
+
+                items.push(AgentNotificationItem {
+                    id: id.clone(),
+                    source_kind: "inbox_draft".into(),
+                    agent_id: "inbox".into(),
+                    title: subj.or(thread_subj).unwrap_or_else(|| "(AI Draft)".into()),
+                    status: "awaiting_approval".into(),
+                    task_type: Some("inbox_draft".into()),
+                    action: Some("inbox_send_draft".into()),
+                    reason: if reason_parts.is_empty() { None } else { Some(reason_parts.join(" · ")) },
+                    output: None,
+                    sources: thread_id.clone().into_iter().map(|t| format!("inbox:{}", t)).collect(),
+                    payload: serde_json::json!({
+                        "message_id": id,
+                        "thread_id": thread_id,
+                        "to_addrs": to_raw,
+                    }),
+                    is_read: false,
+                    error: None,
+                    content_version: Some(content_version),
+                    approved_by,
+                    short_sha256: req_sha.or(app_sha).map(|s| s.chars().take(8).collect()),
+                    created_at,
+                    updated_at: created_at,
+                });
+            }
+        }
+    }
+
+    items.sort_by(|a, b| {
+        let a_wait = if a.status == "awaiting_approval" { 0 } else { 1 };
+        let b_wait = if b.status == "awaiting_approval" { 0 } else { 1 };
+        a_wait.cmp(&b_wait).then_with(|| b.created_at.cmp(&a.created_at))
+    });
+
     // Exact global counts regardless of active filter/limit
     let mut unread_count: i64 = 0;
     let mut pending_approvals_count: i64 = 0;
@@ -847,7 +935,7 @@ pub async fn list_agent_notifications(
     if let Ok(mut act_cnt) = conn
         .query(
             "SELECT COUNT(*) FROM crm_activities WHERE profile_id = ?1 AND approval_status = 'pending_approval'",
-            crate::turso_params![profile_id],
+            crate::turso_params![profile_id.clone()],
         )
         .await
     {
@@ -855,6 +943,34 @@ pub async fn list_agent_notifications(
             let legacy_cnt: i64 = r.get(0).unwrap_or(0);
             pending_approvals_count += legacy_cnt;
             unread_count += legacy_cnt;
+        }
+    }
+
+    if let Ok(mut draft_cnt) = conn
+        .query(
+            "SELECT COUNT(*) \
+             FROM inbox_messages m \
+             LEFT JOIN inbox_threads t ON t.id = m.thread_id \
+             WHERE m.profile_id = ?1 AND m.direction = 'out' AND m.author = 'agent' \
+               AND m.send_status = 'draft' \
+               AND COALESCE(LOWER(t.category), '') NOT IN ('newsletter', 'promotions', 'social', 'cold_email', 'spam', 'notifications') \
+               AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%CATEGORY_PROMOTIONS%' \
+               AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%CATEGORY_SOCIAL%' \
+               AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%SPAM%' \
+               AND UPPER(COALESCE(t.labels_json, '')) NOT LIKE '%TRASH%' \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM agent_tasks at \
+                   WHERE at.profile_id = m.profile_id AND at.agent_id = 'inbox' \
+                     AND at.status = 'awaiting_approval' AND at.source_id = m.id \
+               )",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(r)) = draft_cnt.next().await {
+            let cnt: i64 = r.get(0).unwrap_or(0);
+            pending_approvals_count += cnt;
+            unread_count += cnt;
         }
     }
 

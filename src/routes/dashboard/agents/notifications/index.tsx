@@ -11,6 +11,7 @@ import { type DocumentHead, Link } from "@builder.io/qwik-city";
 import {
   LuBell,
   LuCheck,
+  LuEye,
   LuX,
   LuCheckCheck,
   LuRefreshCw,
@@ -28,6 +29,9 @@ import { useAppContext } from "~/lib/app-context";
 import {
   exportApprovalHistory,
   getApprovalRetentionDays,
+  inboxApproveDraft,
+  inboxRejectDraft,
+  inboxSend,
   listAgentNotifications,
   listApprovalHistory,
   markAgentNotificationRead,
@@ -36,7 +40,13 @@ import {
   setApprovalRetentionDays,
 } from "~/lib/ipc";
 import { formatNotificationOutput, formatSendErrorWarning } from "~/lib/send-warning";
-import type { AgentNotificationItem, ApprovalHistoryRow } from "~/lib/types";
+import { ArticleModal } from "~/components/ArticleModal";
+import {
+  buildContentPreviewFromArgs,
+  canPreviewContentArgs,
+  getBlogCmsLinkInfo,
+} from "~/lib/blog-preview";
+import type { AgentNotificationItem, ApprovalHistoryRow, ContentRow } from "~/lib/types";
 
 const STYLES = `
   .an-page {
@@ -612,6 +622,47 @@ function getEntityHref(entityTable: string): { href: string; label: string } | n
   }
 }
 
+function getNotificationOpenLinks(item: AgentNotificationItem): Array<{ href: string; label: string }> {
+  const links: Array<{ href: string; label: string }> = [];
+  const blogLink = getBlogCmsLinkInfo(item.action, item.payload);
+
+  if (item.sourceKind === "inbox_draft" || item.agentId === "inbox") {
+    links.push({ href: "/dashboard/inbox/review/", label: "Open in Inbox" });
+  } else if (item.agentId === "social") {
+    const postId = typeof item.payload?.post_id === "string" ? item.payload.post_id.trim() : "";
+    if (item.taskType === "social_post_approval" && postId) {
+      links.push({ href: `/dashboard/social/posts/?edit=${encodeURIComponent(postId)}`, label: "Open in Social" });
+    } else if (item.taskType === "social_post_approval" || item.action?.includes("post")) {
+      links.push({ href: "/dashboard/social/posts/?approval=pending", label: "Open in Social" });
+    } else if (
+      item.taskType?.includes("reply") ||
+      item.taskType?.includes("comment") ||
+      item.taskType?.includes("message")
+    ) {
+      links.push({ href: "/dashboard/social/inbox/", label: "Open in Social" });
+    } else {
+      links.push({ href: "/dashboard/social/", label: "Open in Social" });
+    }
+  } else if (item.agentId === "crm" || item.sourceKind === "crm_activity") {
+    links.push({ href: "/dashboard/crm/today/", label: "Open CRM Today" });
+  } else if (item.agentId === "pages") {
+    links.push({ href: "/dashboard/pages/", label: "Open in Pages" });
+  } else if (item.agentId === "content") {
+    links.push({ href: blogLink?.href || "/dashboard/content/", label: blogLink?.label || "Open in Content" });
+  } else if (item.agentId === "artifacts") {
+    links.push({ href: "/dashboard/artifacts/", label: "Open in Artifacts" });
+  }
+
+  if (item.taskType === "bot_approval") {
+    links.push({ href: "/dashboard/agents/bots/", label: "Open in Bots" });
+    if (blogLink && !links.some((l) => l.href === blogLink.href)) {
+      links.push({ href: blogLink.href, label: blogLink.label });
+    }
+  }
+
+  return links;
+}
+
 const notificationsSessionCache: {
   profileId: string | null;
   items: AgentNotificationItem[];
@@ -693,6 +744,9 @@ export default component$(() => {
   const expandedHistoryId = useSignal<string | null>(null);
   const copiedHashId = useSignal<string | null>(null);
   const exporting = useSignal(false);
+  const previewModalOpen = useSignal(false);
+  const previewArticle = useSignal<ContentRow | null>(null);
+  const previewCmsMeta = useSignal<{ slug: string; title: string }>({ slug: "blog", title: "Blog" });
 
   const loadHistory = $(async () => {
     const pid = ctx.activeProfileId.value || null;
@@ -842,6 +896,11 @@ export default component$(() => {
     rejectingAll.value = true;
     errMsg.value = "";
     try {
+      const pendingList = await listAgentNotifications("approvals", 200);
+      const pendingDrafts = (pendingList?.items || []).filter((i) => i.sourceKind === "inbox_draft");
+      for (const draft of pendingDrafts) {
+        await inboxRejectDraft(draft.id, "Rejected by human (Reject all)");
+      }
       await rejectAllAgentApprovals();
       await loadData();
       if (typeof window !== "undefined") {
@@ -868,19 +927,29 @@ export default component$(() => {
   const handleResolve = $(async (_e: Event, el: HTMLButtonElement) => {
     const id = el.getAttribute("data-id") || "";
     const approve = el.getAttribute("data-approve") === "true";
+    const sourceKind = el.getAttribute("data-source-kind") || "";
     if (!id || busyId.value || rejectingAll.value) return;
 
     busyId.value = id;
     errMsg.value = "";
     try {
-      await resolveAgentApproval(id, approve);
+      if (sourceKind === "inbox_draft") {
+        if (approve) {
+          await inboxApproveDraft(id);
+          await inboxSend(id);
+        } else {
+          await inboxRejectDraft(id, "Rejected by human");
+        }
+      } else {
+        await resolveAgentApproval(id, approve);
+      }
       await loadData();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("agent-notifications-updated"));
         window.dispatchEvent(new CustomEvent("crm-today-refresh"));
       }
     } catch (e: any) {
-      errMsg.value = e?.message || String(e);
+      errMsg.value = typeof e === "string" ? e : e?.message || String(e);
     } finally {
       busyId.value = null;
     }
@@ -1337,37 +1406,15 @@ export default component$(() => {
                     return eText ? <div class="an-item-error">{eText}</div> : null;
                   })()}
 
-                  {(item.sources.length > 0 ||
-                    item.agentId === "crm" ||
-                    (item.agentId === "inbox" &&
-                      (item.taskType === "digest" ||
-                        item.title.toLowerCase().includes("digest")))) && (
-                    <div class="an-sources">
-                      {item.agentId === "crm" && (
-                        <Link
-                          href="/dashboard/crm/today/"
-                          class="an-crm-link"
-                          style={{
-                            display: "inline-flex",
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: "0.25rem",
-                            background: "var(--surface-1)",
-                            color: "var(--text-secondary)",
-                            fontSize: "0.6875rem",
-                            textDecoration: "none",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          <LuExternalLink style="width:0.65rem;height:0.65rem;flex-shrink:0;" />
-                          <span>Open CRM Today</span>
-                        </Link>
-                      )}
-                      {item.agentId === "inbox" &&
-                        (item.taskType === "digest" ||
-                          item.title.toLowerCase().includes("digest")) && (
+                  {(() => {
+                    const openLinks = getNotificationOpenLinks(item);
+                    if (openLinks.length === 0 && item.sources.length === 0) return null;
+                    return (
+                      <div class="an-sources">
+                        {openLinks.map((openLink) => (
                           <Link
-                            href="/dashboard/inbox/review/"
+                            key={`${item.id}:${openLink.href}`}
+                            href={openLink.href}
                             class="an-crm-link"
                             style={{
                               display: "inline-flex",
@@ -1382,16 +1429,17 @@ export default component$(() => {
                             }}
                           >
                             <LuExternalLink style="width:0.65rem;height:0.65rem;flex-shrink:0;" />
-                            <span>Open Inbox Review</span>
+                            <span>{openLink.label}</span>
                           </Link>
-                        )}
-                      {item.sources.map((src) => (
-                        <span key={src} class="an-source-chip">
-                          {src}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                        ))}
+                        {item.sources.map((src) => (
+                          <span key={src} class="an-source-chip">
+                            {src}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div class="an-card-side">
@@ -1401,20 +1449,43 @@ export default component$(() => {
 
                   {isApproval ? (
                     <div class="an-card-actions">
+                      {canPreviewContentArgs(item.action, item.payload) && (
+                        <button
+                          type="button"
+                          onClick$={() => {
+                            const built = buildContentPreviewFromArgs(item.action, item.payload, item.id);
+                            if (built) {
+                              previewArticle.value = built.article;
+                              previewCmsMeta.value = { slug: built.cmsSlug, title: built.cmsTitle };
+                              previewModalOpen.value = true;
+                            }
+                          }}
+                          class="btn-reject"
+                        >
+                          <LuEye style="width:0.75rem;height:0.75rem;" />
+                          View
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-id={item.id}
+                        data-source-kind={item.sourceKind}
                         data-approve="true"
                         disabled={isBusy}
                         onClick$={handleResolve}
                         class="btn-approve"
                       >
                         <LuCheck style="width:0.75rem;height:0.75rem;" />
-                        {busyId.value === item.id ? "Applying…" : "Approve"}
+                        {busyId.value === item.id
+                          ? "Applying…"
+                          : item.sourceKind === "inbox_draft" || item.taskType === "inbox_propose_send"
+                          ? "Approve & Send"
+                          : "Approve"}
                       </button>
                       <button
                         type="button"
                         data-id={item.id}
+                        data-source-kind={item.sourceKind}
                         data-approve="false"
                         disabled={isBusy}
                         onClick$={handleResolve}
@@ -1424,16 +1495,35 @@ export default component$(() => {
                         Reject
                       </button>
                     </div>
-                  ) : !item.isRead ? (
+                  ) : !item.isRead || canPreviewContentArgs(item.action, item.payload) ? (
                     <div class="an-card-actions">
-                      <button
-                        type="button"
-                        data-read-id={item.id}
-                        onClick$={handleMarkOneRead}
-                        class="btn-reject"
-                      >
-                        Mark read
-                      </button>
+                      {canPreviewContentArgs(item.action, item.payload) && (
+                        <button
+                          type="button"
+                          onClick$={() => {
+                            const built = buildContentPreviewFromArgs(item.action, item.payload, item.id);
+                            if (built) {
+                              previewArticle.value = built.article;
+                              previewCmsMeta.value = { slug: built.cmsSlug, title: built.cmsTitle };
+                              previewModalOpen.value = true;
+                            }
+                          }}
+                          class="btn-reject"
+                        >
+                          <LuEye style="width:0.75rem;height:0.75rem;" />
+                          View
+                        </button>
+                      )}
+                      {!item.isRead && (
+                        <button
+                          type="button"
+                          data-read-id={item.id}
+                          onClick$={handleMarkOneRead}
+                          class="btn-reject"
+                        >
+                          Mark read
+                        </button>
+                      )}
                     </div>
                   ) : null}
                 </div>
@@ -1456,6 +1546,13 @@ export default component$(() => {
         )}
         </>
       )}
+      <ArticleModal
+        open={previewModalOpen}
+        article={previewArticle}
+        cmsTitle={previewCmsMeta.value.title}
+        cmsSlug={previewCmsMeta.value.slug}
+        readOnly={true}
+      />
     </div>
   );
 });

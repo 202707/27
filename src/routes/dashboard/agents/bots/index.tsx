@@ -25,6 +25,7 @@ import {
   LuCheck,
   LuChevronDown,
   LuCopy,
+  LuEye,
   LuHistory,
   LuLayers,
   LuPencil,
@@ -77,6 +78,9 @@ import {
 } from "~/components/agents/AgentToolsPicker";
 import { AgentComposerPopovers } from "~/components/agents/AgentComposerPopovers";
 import { AgentTerminalPanel } from "~/components/agents/AgentTerminalPanel";
+import { ArticleModal } from "~/components/ArticleModal";
+import { buildContentPreviewFromArgs, canPreviewContentArgs } from "~/lib/blog-preview";
+import type { ContentRow } from "~/lib/types";
 import { BotAvatar } from "~/components/agents/BotAvatar";
 import {
   BotEditorSlideOver,
@@ -1301,6 +1305,9 @@ export const BotsPage = component$(() => {
   const errorBanner = useSignal<string | null>(null);
   const resolvedApprovals = useSignal<Record<string, "approved" | "rejected">>({});
   const approvalBusyId = useSignal<string | null>(null);
+  const previewModalOpen = useSignal(false);
+  const previewArticle = useSignal<ContentRow | null>(null);
+  const previewCmsMeta = useSignal<{ slug: string; title: string }>({ slug: "blog", title: "Blog" });
   const mobileShowChat = useSignal(false);
 
   const editorOpen = useSignal(false);
@@ -3937,15 +3944,57 @@ export const BotsPage = component$(() => {
                                     )}
                                   </span>
                                   {localState ? (
-                                    <span class="bots-pill">
-                                      {localState === "approved"
-                                        ? "Approved & executed"
-                                        : localState === "failed"
-                                          ? "Approval failed"
-                                          : "Rejected"}
-                                    </span>
+                                    <div style="display:flex;align-items:center;gap:0.4rem;">
+                                      {canPreviewContentArgs(tc.tool, tc.args ?? tc.result?.args) && (
+                                        <button
+                                          type="button"
+                                          class="bots-btn"
+                                          onClick$={() => {
+                                            const built = buildContentPreviewFromArgs(
+                                              tc.tool,
+                                              tc.args ?? tc.result?.args,
+                                              approvalId,
+                                            );
+                                            if (built) {
+                                              previewArticle.value = built.article;
+                                              previewCmsMeta.value = { slug: built.cmsSlug, title: built.cmsTitle };
+                                              previewModalOpen.value = true;
+                                            }
+                                          }}
+                                        >
+                                          <LuEye style="width:0.78rem;height:0.78rem;" /> View
+                                        </button>
+                                      )}
+                                      <span class="bots-pill">
+                                        {localState === "approved"
+                                          ? "Approved & executed"
+                                          : localState === "failed"
+                                            ? "Approval failed"
+                                            : "Rejected"}
+                                      </span>
+                                    </div>
                                   ) : (
                                     <div style="display:flex;gap:0.4rem;">
+                                      {canPreviewContentArgs(tc.tool, tc.args ?? tc.result?.args) && (
+                                        <button
+                                          type="button"
+                                          class="bots-btn"
+                                          onClick$={() => {
+                                            const built = buildContentPreviewFromArgs(
+                                              tc.tool,
+                                              tc.args ?? tc.result?.args,
+                                              approvalId,
+                                            );
+                                            if (built) {
+                                              previewArticle.value = built.article;
+                                              previewCmsMeta.value = { slug: built.cmsSlug, title: built.cmsTitle };
+                                              previewModalOpen.value = true;
+                                            }
+                                          }}
+                                        >
+                                          <LuEye style="width:0.78rem;height:0.78rem;" /> View
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         class="bots-btn bots-btn-primary"
@@ -4353,6 +4402,13 @@ export const BotsPage = component$(() => {
           }
           await refreshBots$();
         }}
+      />
+      <ArticleModal
+        open={previewModalOpen}
+        article={previewArticle}
+        cmsTitle={previewCmsMeta.value.title}
+        cmsSlug={previewCmsMeta.value.slug}
+        readOnly={true}
       />
       </div>
     </div>

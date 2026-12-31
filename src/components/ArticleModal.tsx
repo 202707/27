@@ -163,6 +163,7 @@ export interface ArticleModalProps {
   onClose$?: PropFunction<() => void>;
   onEdit$?: PropFunction<(id: string) => void>;
   onSaveContent$?: PropFunction<(id: string, updatedContent: string, updatedTitle?: string) => Promise<boolean | void> | boolean | void>;
+  readOnly?: boolean;
 }
 
 export const ArticleModal = component$<ArticleModalProps>(({
@@ -173,6 +174,7 @@ export const ArticleModal = component$<ArticleModalProps>(({
   profileSlug,
   onClose$,
   onSaveContent$,
+  readOnly = false,
 }) => {
   const isEditing = useSignal(false);
   const editableContent = useSignal("");
@@ -940,6 +942,7 @@ export const ArticleModal = component$<ArticleModalProps>(({
               {/* In View Mode: Edit & Close buttons */}
               {!isEditing.value && (
                 <>
+                  {!readOnly && (
                   <button
                     type="button"
                     onClick$={startEditing}
@@ -964,6 +967,7 @@ export const ArticleModal = component$<ArticleModalProps>(({
                     <LuPencil style={{ width: "13px", height: "13px" }} />
                     <span>Edit</span>
                   </button>
+                  )}
 
                   <button
                     type="button"
@@ -1488,6 +1492,7 @@ export const ArticleModal = component$<ArticleModalProps>(({
               }}
             >
               No article content has been written yet.
+              {!readOnly && (
               <div style={{ marginTop: "0.75rem" }}>
                 <button
                   type="button"
@@ -1498,6 +1503,7 @@ export const ArticleModal = component$<ArticleModalProps>(({
                   Start Writing
                 </button>
               </div>
+              )}
             </div>
           )}
 

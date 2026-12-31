@@ -9,18 +9,21 @@ import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@bu
 import { Link } from "@builder.io/qwik-city";
 import { type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { LuBell, LuCheck, LuX, LuArrowRight, LuCheckCheck, LuLoader } from "@qwikest/icons/lucide";
+import { LuBell, LuCheck, LuX, LuArrowRight, LuCheckCheck, LuLoader, LuExternalLink } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
-import { safeInvoke } from "~/components/insights/types";
 import {
+  inboxApproveDraft,
   inboxGetToday,
+  inboxRejectDraft,
   inboxReleaseHeld,
   inboxResolveApproval,
+  inboxSend,
   listAgentNotifications,
   markAgentNotificationRead,
   resolveAgentApproval,
 } from "~/lib/ipc";
-import type { AgentNotificationItem, InboxMessage, InboxTodayPayload } from "~/lib/types";
+import { getBlogCmsLinkInfo } from "~/lib/blog-preview";
+import type { AgentNotificationItem, InboxTodayPayload } from "~/lib/types";
 import { formatNotificationOutput, formatSendErrorWarning } from "~/lib/send-warning";
 
 const STYLES = `
@@ -353,6 +356,47 @@ function formatRelTime(ts: number): string {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
+function getBellOpenLinks(item: AgentNotificationItem): Array<{ href: string; label: string }> {
+  const links: Array<{ href: string; label: string }> = [];
+  const blogLink = getBlogCmsLinkInfo(item.action, item.payload);
+
+  if (item.sourceKind === "inbox_draft" || item.agentId === "inbox") {
+    links.push({ href: "/dashboard/inbox/review/", label: "Open in Inbox" });
+  } else if (item.agentId === "social") {
+    const postId = typeof item.payload?.post_id === "string" ? item.payload.post_id.trim() : "";
+    if (item.taskType === "social_post_approval" && postId) {
+      links.push({ href: `/dashboard/social/posts/?edit=${encodeURIComponent(postId)}`, label: "Open in Social" });
+    } else if (item.taskType === "social_post_approval" || item.action?.includes("post")) {
+      links.push({ href: "/dashboard/social/posts/?approval=pending", label: "Open in Social" });
+    } else if (
+      item.taskType?.includes("reply") ||
+      item.taskType?.includes("comment") ||
+      item.taskType?.includes("message")
+    ) {
+      links.push({ href: "/dashboard/social/inbox/", label: "Open in Social" });
+    } else {
+      links.push({ href: "/dashboard/social/", label: "Open in Social" });
+    }
+  } else if (item.agentId === "crm" || item.sourceKind === "crm_activity") {
+    links.push({ href: "/dashboard/crm/today/", label: "Open in CRM" });
+  } else if (item.agentId === "pages") {
+    links.push({ href: "/dashboard/pages/", label: "Open in Pages" });
+  } else if (item.agentId === "content") {
+    links.push({ href: blogLink?.href || "/dashboard/content/", label: blogLink?.label || "Open in Content" });
+  } else if (item.agentId === "artifacts") {
+    links.push({ href: "/dashboard/artifacts/", label: "Open in Artifacts" });
+  }
+
+  if (item.taskType === "bot_approval") {
+    links.push({ href: "/dashboard/agents/bots/", label: "Open in Bots" });
+    if (blogLink && !links.some((l) => l.href === blogLink.href)) {
+      links.push({ href: blogLink.href, label: blogLink.label });
+    }
+  }
+
+  return links;
+}
+
 export const NotificationBell = component$(() => {
   useStylesScoped$(STYLES);
   const ctx = useAppContext();
@@ -485,10 +529,10 @@ export const NotificationBell = component$(() => {
     actionError.value = null;
     try {
       if (approve) {
-        await safeInvoke("inbox_approve_draft", { messageId: id }, undefined, 5000);
-        await safeInvoke<InboxMessage>("inbox_send", { draftId: id }, undefined as any, 20000);
+        await inboxApproveDraft(id);
+        await inboxSend(id);
       } else {
-        await safeInvoke("inbox_reject_draft", { messageId: id }, undefined, 5000);
+        await inboxRejectDraft(id);
       }
       await loadNotifications();
       if (typeof window !== "undefined") {
@@ -536,8 +580,15 @@ export const NotificationBell = component$(() => {
   const inboxApprovals = inboxToday.value?.pending_approvals ?? [];
   const inboxHeld = inboxToday.value?.held_messages ?? [];
   const inboxTotal = inboxToday.value?.total_pending_review ?? 0;
-  const totalBadge = unreadCount.value + inboxTotal;
-  const totalPending = pendingApprovals.value + inboxTotal;
+  const inboxApprovalSourceIds = new Set(
+    inboxApprovals.map((a) => a.source_id).filter((s): s is string => Boolean(s)),
+  );
+  const standaloneInboxDraftCount = inboxDrafts.filter((d) => !inboxApprovalSourceIds.has(d.id)).length;
+  const inboxOverlapWithNotifications = inboxApprovals.length + standaloneInboxDraftCount;
+  const agentsTabItems = items.value.filter((item) => item.sourceKind !== "inbox_draft");
+  const agentsTabUnread = Math.max(0, unreadCount.value - inboxOverlapWithNotifications);
+  const totalBadge = Math.max(0, unreadCount.value + inboxHeld.length);
+  const totalPending = Math.max(0, pendingApprovals.value + inboxHeld.length);
 
   return (
     <div class="nb-wrap">
@@ -585,7 +636,7 @@ export const NotificationBell = component$(() => {
                 onClick$={() => { activeTab.value = "agents"; }}
               >
                 <span>Agents</span>
-                {unreadCount.value > 0 && <span class="nb-tab-count">{unreadCount.value}</span>}
+                {agentsTabUnread > 0 && <span class="nb-tab-count">{agentsTabUnread}</span>}
               </button>
               <button
                 type="button"
@@ -623,6 +674,16 @@ export const NotificationBell = component$(() => {
                         <div class="nb-item-title">{d.subject || d.thread_subject || "(AI Draft)"}</div>
                         <div class="nb-item-reason">To: {d.to_addrs}</div>
                         <div class="nb-actions">
+                          <Link
+                            href="/dashboard/inbox/review/"
+                            onClick$={() => {
+                              isOpen.value = false;
+                            }}
+                            style="display:inline-flex;flex-direction:row;align-items:center;gap:0.25rem;height:1.65rem;padding:0 0.55rem;border-radius:0.35rem;border:1px solid var(--border);background:var(--surface-2);color:var(--text-secondary);font-size:0.72rem;font-weight:500;text-decoration:none;white-space:nowrap;box-sizing:border-box;"
+                          >
+                            <LuExternalLink style="width:0.68rem;height:0.68rem;flex-shrink:0;" />
+                            <span>Open in Inbox</span>
+                          </Link>
                           <button
                             type="button"
                             disabled={isBusy}
@@ -659,6 +720,16 @@ export const NotificationBell = component$(() => {
                         </div>
                         <div class="nb-item-title">{a.title}</div>
                         <div class="nb-actions">
+                          <Link
+                            href="/dashboard/inbox/review/"
+                            onClick$={() => {
+                              isOpen.value = false;
+                            }}
+                            style="display:inline-flex;flex-direction:row;align-items:center;gap:0.25rem;height:1.65rem;padding:0 0.55rem;border-radius:0.35rem;border:1px solid var(--border);background:var(--surface-2);color:var(--text-secondary);font-size:0.72rem;font-weight:500;text-decoration:none;white-space:nowrap;box-sizing:border-box;"
+                          >
+                            <LuExternalLink style="width:0.68rem;height:0.68rem;flex-shrink:0;" />
+                            <span>Open in Inbox</span>
+                          </Link>
                           <button
                             type="button"
                             disabled={isBusy}
@@ -696,6 +767,16 @@ export const NotificationBell = component$(() => {
                         <div class="nb-item-title">{h.subject || "(No subject)"}</div>
                         <div class="nb-item-reason">From: {h.from_addr}</div>
                         <div class="nb-actions">
+                          <Link
+                            href="/dashboard/inbox/review/"
+                            onClick$={() => {
+                              isOpen.value = false;
+                            }}
+                            style="display:inline-flex;flex-direction:row;align-items:center;gap:0.25rem;height:1.65rem;padding:0 0.55rem;border-radius:0.35rem;border:1px solid var(--border);background:var(--surface-2);color:var(--text-secondary);font-size:0.72rem;font-weight:500;text-decoration:none;white-space:nowrap;box-sizing:border-box;"
+                          >
+                            <LuExternalLink style="width:0.68rem;height:0.68rem;flex-shrink:0;" />
+                            <span>Open in Inbox</span>
+                          </Link>
                           <button
                             type="button"
                             disabled={isBusy}
@@ -710,18 +791,19 @@ export const NotificationBell = component$(() => {
                   })}
                 </>
               )
-            ) : loading.value && items.value.length === 0 ? (
+            ) : loading.value && agentsTabItems.length === 0 ? (
               <div class="nb-empty">
                 <LuLoader style="width:0.9rem;height:0.9rem;animation:spin 1s linear infinite;" />
               </div>
-            ) : items.value.length === 0 ? (
+            ) : agentsTabItems.length === 0 ? (
               <div class="nb-empty">All caught up.</div>
             ) : (
-              items.value.slice(0, 10).map((item) => {
+              agentsTabItems.slice(0, 10).map((item) => {
                 const isApproval = item.status === "awaiting_approval";
                 const isFailed = item.status === "failed" || item.status === "rejected";
                 const isBusy = busyId.value === item.id;
                 const statusLabel = isApproval ? "Needs approval" : item.status;
+                const openLinks = getBellOpenLinks(item);
 
                 return (
                   <div
@@ -759,41 +841,56 @@ export const NotificationBell = component$(() => {
                       return formatted ? <div class="nb-item-reason">{formatted}</div> : null;
                     })()}
 
-                    {isApproval ? (
+                    {(isApproval || !item.isRead || openLinks.length > 0) ? (
                       <div class="nb-actions">
-                        <button
-                          type="button"
-                          data-id={item.id}
-                          data-approve="true"
-                          disabled={isBusy}
-                          onClick$={handleResolve}
-                          class="nb-approve"
-                        >
-                          <LuCheck style="width:0.75rem;height:0.75rem;" />
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          data-id={item.id}
-                          data-approve="false"
-                          disabled={isBusy}
-                          onClick$={handleResolve}
-                          class="nb-reject"
-                        >
-                          <LuX style="width:0.75rem;height:0.75rem;" />
-                          Reject
-                        </button>
-                      </div>
-                    ) : !item.isRead ? (
-                      <div class="nb-actions">
-                        <button
-                          type="button"
-                          data-read-id={item.id}
-                          onClick$={handleMarkOneRead}
-                          class="nb-reject"
-                        >
-                          Mark read
-                        </button>
+                        {openLinks.map((openLink) => (
+                          <Link
+                            key={`${item.id}:${openLink.href}`}
+                            href={openLink.href}
+                            onClick$={() => {
+                              isOpen.value = false;
+                            }}
+                            style="display:inline-flex;flex-direction:row;align-items:center;gap:0.25rem;height:1.65rem;padding:0 0.55rem;border-radius:0.35rem;border:1px solid var(--border);background:var(--surface-2);color:var(--text-secondary);font-size:0.72rem;font-weight:500;text-decoration:none;white-space:nowrap;box-sizing:border-box;"
+                          >
+                            <LuExternalLink style="width:0.68rem;height:0.68rem;flex-shrink:0;" />
+                            <span>{openLink.label}</span>
+                          </Link>
+                        ))}
+                        {isApproval ? (
+                          <>
+                            <button
+                              type="button"
+                              data-id={item.id}
+                              data-approve="true"
+                              disabled={isBusy}
+                              onClick$={handleResolve}
+                              class="nb-approve"
+                            >
+                              <LuCheck style="width:0.75rem;height:0.75rem;" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              data-id={item.id}
+                              data-approve="false"
+                              disabled={isBusy}
+                              onClick$={handleResolve}
+                              class="nb-reject"
+                            >
+                              <LuX style="width:0.75rem;height:0.75rem;" />
+                              Reject
+                            </button>
+                          </>
+                        ) : !item.isRead ? (
+                          <button
+                            type="button"
+                            data-read-id={item.id}
+                            onClick$={handleMarkOneRead}
+                            class="nb-reject"
+                          >
+                            Mark read
+                          </button>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
