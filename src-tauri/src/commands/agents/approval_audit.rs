@@ -3,7 +3,7 @@
 // Append-only approval history and SHA-256 content-integrity verification.
 // Phase 1 covers email send, scheduled email send, social post, social reply,
 // and social broadcast flows plus approver attribution, JSON/CSV export, and
-// configurable retention (default 180 days, decoupled from 120d agent_tasks prune).
+// configurable retention (default 365 days, decoupled from 120d agent_tasks prune).
 //
 // NOTE: This is an append-only audit log stored in the profile's UserDB; it is
 // NOT marketed as tamper-proof against someone with direct DB credentials.
@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::State;
 use uuid::Uuid;
 
-pub const APPROVAL_HISTORY_RETENTION_DEFAULT_DAYS: i64 = 180;
+pub const APPROVAL_HISTORY_RETENTION_DEFAULT_DAYS: i64 = 365;
 pub const APPROVAL_RETENTION_CONFIG_KEY: &str = "security.approval_history_retention_days";
 pub const APPROVAL_CONTENT_CHANGED_PREFIX: &str = "APPROVAL_CONTENT_CHANGED";
 pub const APPROVAL_MISSING_HASH_PREFIX: &str = "APPROVAL_REAPPROVAL_REQUIRED";
@@ -1228,7 +1228,7 @@ pub async fn verify_hash_or_record_mismatch(
     Ok(())
 }
 
-// ── Retention & Pruning (Default 180 Days, Decoupled from 120d agent_tasks) ───
+// ── Retention & Pruning (Default 365 Days, Decoupled from 120d agent_tasks) ───
 
 pub fn is_valid_retention_days(days: i64) -> bool {
     matches!(days, 0 | 180 | 365 | 730 | 1095)
@@ -1282,7 +1282,7 @@ pub async fn set_approval_retention_days_internal(
     Ok(days)
 }
 
-/// Prunes expired `approval_history` rows older than configured retention days (default 180d).
+/// Prunes expired `approval_history` rows older than configured retention days (default 365d).
 /// Never prunes when retention is `0` (keep forever) and never prunes rows linked to
 /// still-pending/scheduled/awaiting_approval items.
 pub async fn prune_expired_approval_history(
@@ -1804,10 +1804,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_retention_default_180_configurable_and_export_json_csv() {
+    async fn test_retention_default_365_configurable_and_export_json_csv() {
         let (_srv, conn) = setup_test_db().await;
         let pid = "prof_ret";
-        assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 180);
+        assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 365);
         assert!(set_approval_retention_days_internal(&conn, pid, 730).await.is_ok());
         assert_eq!(get_approval_retention_days_internal(&conn, pid).await, 730);
         assert!(set_approval_retention_days_internal(&conn, pid, 13).await.is_err());
@@ -2114,5 +2114,295 @@ mod tests {
         let cnt_args = serde_json::json!({ "content_id_or_slug": "cnt_p" });
         let (_, _, _, _, _, ksha) = build_worker_mcp_target_snapshot(&conn, pid, "content_delete", &cnt_args).await.unwrap();
         assert_eq!(ksha, "62fcf001e451981bbeef79ad98bbe82a456b0024a95dc96a05bc55edcf604c13");
+    }
+
+    #[tokio::test]
+    async fn test_olivia_v2_approve_edit_v3_blocked_email_social_page() {
+        let (_srv, conn) = setup_test_db().await;
+        for sql in crate::db::schema::pages::SCHEMA_SQL {
+            let _ = conn.execute(sql, crate::turso_params![]).await;
+        }
+        let pid = "prof_olivia";
+        let now = Utc::now().timestamp();
+        let olivia = ApprovalActor {
+            user_id: Some("usr_olivia".into()),
+            name: Some("Olivia".into()),
+            email: Some("olivia@example.test".into()),
+        };
+
+        // ── 1. EMAIL: approve v2 as Olivia -> edit to v3 -> try to send ──
+        conn.execute(
+            "INSERT INTO inbox_mailboxes (id, profile_id, kind, address, send_provider, purpose, agent_access, outbound_policy, created_at, updated_at) \
+             VALUES ('mb_ov', ?1, 'hosted', 'team@example.test', 'smtp', 'general', 'draft', 'open', ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+        conn.execute(
+            "INSERT INTO inbox_messages \
+             (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, content_version, approval_required, received_at, created_at, updated_at) \
+             VALUES ('msg_ov', ?1, 'mb_ov', 'mb_ov', 'prov_ov', 'out', 'agent', 'team@example.test', '[\"client@example.test\"]', 'Quote', 'Quote v2: $1,000', 'ready', 'draft', 2, 1, ?2, ?2, ?2)",
+            crate::turso_params![pid, now],
+        )
+        .await
+        .unwrap();
+        let (ev2, esnap2, ehash2, _, _, _, _) =
+            build_email_snapshot_from_db(&conn, pid, "msg_ov", false).await.unwrap();
+        assert_eq!(ev2, 2);
+        let ehid = record_approval_event(
+            &conn, pid, "email_send", Some("task_ov_e"), "inbox_messages", "msg_ov",
+            "approved", &olivia, ev2, &ehash2, &esnap2, None, "desktop",
+        ).await.unwrap();
+        conn.execute(
+            "UPDATE inbox_messages SET approved_sha256 = ?1, approved_history_id = ?2, approved_by = 'Olivia', approved_at = ?3 WHERE id = 'msg_ov'",
+            crate::turso_params![ehash2.clone(), ehid, now],
+        ).await.unwrap();
+
+        // Out-of-band edit to v3 (even if a caller didn't clear approved_by!)
+        conn.execute(
+            "UPDATE inbox_messages SET body_text = 'Quote v3: $99,000', content_version = 3, updated_at = ?1 WHERE id = 'msg_ov'",
+            crate::turso_params![now + 1],
+        ).await.unwrap();
+
+        let e_err = crate::commands::inbox::provider::inbox_send_by_id_internal(&conn, pid, "msg_ov", None)
+            .await
+            .unwrap_err();
+        assert!(e_err.starts_with(APPROVAL_CONTENT_CHANGED_PREFIX), "email err: {e_err}");
+
+        let mut eq = conn.query(
+            "SELECT send_status, content_version, approved_by, approved_sha256, approved_history_id FROM inbox_messages WHERE id = 'msg_ov'",
+            crate::turso_params![],
+        ).await.unwrap();
+        let er = eq.next().await.unwrap().unwrap();
+        assert_eq!(er.get::<String>(0).unwrap(), "draft");
+        assert_eq!(er.get::<i64>(1).unwrap(), 3);
+        assert!(er.get::<Option<String>>(2).unwrap().is_none(), "v3 email must NOT show approved_by");
+        assert!(er.get::<Option<String>>(3).unwrap().is_none(), "v3 email must clear approved_sha256");
+        assert!(er.get::<Option<String>>(4).unwrap().is_none(), "v3 email must clear approved_history_id");
+
+        // v2 stays approved in history; mismatch is recorded on v3
+        let e_hist = list_approval_history_internal(
+            &conn, pid,
+            &ApprovalHistoryFilter { entity_table: Some("inbox_messages".into()), entity_id: Some("msg_ov".into()), ..Default::default() },
+        ).await.unwrap();
+        assert!(e_hist.iter().any(|h| h.decision == "approved" && h.content_version == 2 && h.actor_name.as_deref() == Some("Olivia")));
+        assert!(e_hist.iter().any(|h| h.decision == "blocked_mismatch" && h.content_version == 3));
+
+        // ── 2. SOCIAL: approve v2 as Olivia -> edit to v3 -> try to publish ──
+        conn.execute(
+            "INSERT INTO social_posts \
+             (id, profile_id, account_id, platform, content, media_items, status, source, approval_status, approval_required, content_version, created_at, updated_at) \
+             VALUES ('sp_ov', ?1, 'acc_ov', 'linkedin', 'Launch v2 post', '[]', 'draft', 'agent', 'approved', 1, 2, ?2, ?2)",
+            crate::turso_params![pid, now],
+        ).await.unwrap();
+        let (ssnap2, shash2) = build_social_post_snapshot("acc_ov", "linkedin", "Launch v2 post", None, "publish", vec![]);
+        let shid = record_approval_event(
+            &conn, pid, "social_post", None, "social_posts", "sp_ov",
+            "approved", &olivia, 2, &shash2, &ssnap2, None, "desktop",
+        ).await.unwrap();
+        conn.execute(
+            "UPDATE social_posts SET approved_sha256 = ?1, approved_history_id = ?2, approved_by = 'Olivia', approved_at = ?3 WHERE id = 'sp_ov'",
+            crate::turso_params![shash2.clone(), shid, now],
+        ).await.unwrap();
+
+        // Edit social post to v3 (without clearing approval columns)
+        conn.execute(
+            "UPDATE social_posts SET content = 'Launch v3 FREE FOR ALL', content_version = 3, updated_at = ?1 WHERE id = 'sp_ov'",
+            crate::turso_params![now + 1],
+        ).await.unwrap();
+
+        let s_err = crate::commands::social::dispatch::publish_social_post_by_id(&conn, pid, "sp_ov")
+            .await
+            .unwrap_err();
+        assert!(s_err.starts_with(APPROVAL_CONTENT_CHANGED_PREFIX), "social err: {s_err}");
+
+        let mut sq = conn.query(
+            "SELECT status, approval_status, content_version, approved_by, approved_sha256, approved_history_id FROM social_posts WHERE id = 'sp_ov'",
+            crate::turso_params![],
+        ).await.unwrap();
+        let sr = sq.next().await.unwrap().unwrap();
+        assert_eq!(sr.get::<String>(0).unwrap(), "draft");
+        assert_eq!(sr.get::<String>(1).unwrap(), "pending", "v3 social post must NOT stay approval_status='approved'");
+        assert_eq!(sr.get::<i64>(2).unwrap(), 3);
+        assert!(sr.get::<Option<String>>(3).unwrap().is_none(), "v3 social post must NOT show approved_by");
+        assert!(sr.get::<Option<String>>(4).unwrap().is_none(), "v3 social post must clear approved_sha256");
+        assert!(sr.get::<Option<String>>(5).unwrap().is_none(), "v3 social post must clear approved_history_id");
+
+        let s_hist = list_approval_history_internal(
+            &conn, pid,
+            &ApprovalHistoryFilter { entity_table: Some("social_posts".into()), entity_id: Some("sp_ov".into()), ..Default::default() },
+        ).await.unwrap();
+        assert!(s_hist.iter().any(|h| h.decision == "approved" && h.content_version == 2 && h.actor_name.as_deref() == Some("Olivia")));
+        assert!(s_hist.iter().any(|h| h.decision == "blocked_mismatch" && h.content_version == 3));
+
+        // ── 3. PAGE: queue publish approval on v2 -> edit to v3 -> try to approve/publish ──
+        conn.execute(
+            "INSERT INTO pages (id, profile_id, user_id, slug, title, sections, published, archived, content_version) \
+             VALUES ('pg_ov', ?1, 'u_owner', 'olivia-page', 'Olivia Pricing v2', '[]', 0, 0, 2)",
+            crate::turso_params![pid],
+        ).await.unwrap();
+        let pg_args = serde_json::json!({ "page_id_or_slug": "pg_ov", "published": true });
+        let (_, _, _, pv2, psnap2, psha2) = build_worker_mcp_target_snapshot(&conn, pid, "page_publish", &pg_args).await.unwrap();
+        assert_eq!(pv2, 2);
+        let phid = record_approval_event(
+            &conn, pid, "page_publish", Some("task_ov_pg"), "pages", "pg_ov",
+            "requested", &olivia, pv2, &psha2, &psnap2, None, "worker_mcp",
+        ).await.unwrap();
+        let task_input = serde_json::json!({
+            "tool": "page_publish",
+            "args": pg_args,
+            "content_version": pv2,
+            "request_sha256": psha2,
+            "request_history_id": phid,
+        }).to_string();
+        conn.execute(
+            "INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type, is_read, created_at, updated_at) \
+             VALUES ('task_ov_pg', 'mcp', ?1, 'Publish Olivia Pricing', ?2, 'awaiting_approval', 'worker_mcp_approval', 0, ?3, ?3)",
+            crate::turso_params![pid, task_input.clone(), now],
+        ).await.unwrap();
+
+        // Edit page to v3
+        conn.execute(
+            "UPDATE pages SET title = 'Olivia Pricing v3 MUTATED', content_version = 3 WHERE id = 'pg_ov'",
+            crate::turso_params![],
+        ).await.unwrap();
+
+        let p_err = crate::commands::agents::tasks::resolve_worker_mcp_approval_internal_with_actor(
+            &conn, pid, "task_ov_pg", &task_input, true, None, &olivia,
+        ).await.unwrap_err();
+        assert!(p_err.starts_with(APPROVAL_CONTENT_CHANGED_PREFIX), "page err: {p_err}");
+
+        let mut pq = conn.query("SELECT published, content_version FROM pages WHERE id = 'pg_ov'", crate::turso_params![]).await.unwrap();
+        let pr = pq.next().await.unwrap().unwrap();
+        assert_eq!(pr.get::<i64>(0).unwrap(), 0, "v3 page must NOT be published");
+        assert_eq!(pr.get::<i64>(1).unwrap(), 3);
+
+        let p_hist = list_approval_history_internal(
+            &conn, pid,
+            &ApprovalHistoryFilter { entity_table: Some("pages".into()), entity_id: Some("pg_ov".into()), ..Default::default() },
+        ).await.unwrap();
+        assert!(p_hist.iter().any(|h| h.decision == "requested" && h.content_version == 2 && h.actor_name.as_deref() == Some("Olivia")));
+        assert!(p_hist.iter().any(|h| h.decision == "blocked_mismatch" && h.content_version == 3));
+    }
+
+    #[tokio::test]
+    async fn test_upgrade_0_0_32_db_to_0_0_34_intact_and_requires_reapproval() {
+        let srv = crate::commands::agents::tools::inbox::contract_tests::start_sqlite_pipeline_server();
+        let url = format!("http://127.0.0.1:{}", srv.port);
+        let user_db = crate::db::user::UserDb::connect(&url, "tok").await.unwrap();
+        let conn = user_db.conn().unwrap();
+        let pid = "prof_upg32";
+        let now = Utc::now().timestamp();
+
+        // Build minimal realistic 0.0.32 tables (WITHOUT any 0.0.33 or 0.0.34 columns or approval_history)
+        conn.execute(
+            "CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, profile_id TEXT NOT NULL, title TEXT NOT NULL, input TEXT, output TEXT, status TEXT NOT NULL, task_type TEXT, source_id TEXT, idempotency_key TEXT, is_read INTEGER NOT NULL DEFAULT 0, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER, parent_task_id TEXT, workflow_instance_id TEXT)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE inbox_mailboxes (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, kind TEXT NOT NULL CHECK (kind IN ('gmail', 'outlook', 'hosted', 'alias')), purpose TEXT NOT NULL DEFAULT 'general' CHECK (purpose IN ('general', 'agent')), agent_access TEXT NOT NULL DEFAULT 'draft' CHECK (agent_access IN ('none', 'triage', 'draft', 'send_auto')), inbound_policy TEXT NOT NULL DEFAULT 'open' CHECK (inbound_policy IN ('open', 'allowlist')), outbound_policy TEXT NOT NULL DEFAULT 'open' CHECK (outbound_policy IN ('open', 'allowlist')), address TEXT NOT NULL, display_name TEXT, connection_id TEXT, send_provider TEXT NOT NULL DEFAULT 'provider' CHECK (send_provider IN ('provider', 'ses', 'cf_email', 'smtp')), send_connection_id TEXT, forward_to_mailbox_id TEXT, sync_cursor TEXT, daily_send_cap INTEGER NOT NULL DEFAULT 50, is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (profile_id, address))",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE inbox_messages (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, thread_id TEXT, mailbox_id TEXT NOT NULL, source_mailbox_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, replied_by TEXT, provider_message_id TEXT NOT NULL, message_id_header TEXT, in_reply_to TEXT, references_header TEXT, direction TEXT NOT NULL CHECK (direction IN ('in', 'out')), author TEXT NOT NULL DEFAULT 'external' CHECK (author IN ('external', 'human', 'agent', 'rule')), from_addr TEXT NOT NULL, from_name TEXT, to_addrs TEXT NOT NULL, cc_addrs TEXT, subject TEXT, snippet TEXT, body_text TEXT, body_html TEXT, body_status TEXT NOT NULL DEFAULT 'pending', raw_r2_key TEXT, send_status TEXT, send_after INTEGER, send_error TEXT, screen_status TEXT NOT NULL DEFAULT 'unscreened', is_read INTEGER NOT NULL DEFAULT 0, has_attachments INTEGER NOT NULL DEFAULT 0, contact_id TEXT, received_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER, UNIQUE (source_mailbox_id, provider_message_id))",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE inbox_attachments (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, message_id TEXT NOT NULL, filename TEXT NOT NULL, content_type TEXT, size_bytes INTEGER NOT NULL DEFAULT 0, content_id TEXT, is_inline INTEGER NOT NULL DEFAULT 0, storage TEXT NOT NULL, r2_key TEXT, provider_attachment_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE inbox_address_rules (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, staff_id TEXT, updated_by TEXT, mailbox_id TEXT, pattern TEXT NOT NULL, direction TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL DEFAULT 'manual', source TEXT NOT NULL DEFAULT 'manual', created_at INTEGER NOT NULL, updated_at INTEGER)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE social_posts (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, account_id TEXT NOT NULL, platform TEXT NOT NULL, content TEXT NOT NULL, media_items TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'draft', source TEXT, approval_status TEXT NOT NULL DEFAULT 'pending', approved_at INTEGER, scheduled_for INTEGER, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE social_messages (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, conversation_id TEXT NOT NULL, account_id TEXT NOT NULL, platform TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'text', agent_draft TEXT, media_urls TEXT DEFAULT '[]', approval_status TEXT DEFAULT 'pending', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE social_broadcasts (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, account_id TEXT NOT NULL, platform TEXT NOT NULL, name TEXT NOT NULL, message_text TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE pages (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT NOT NULL, slug TEXT NOT NULL, title TEXT NOT NULL, excerpt TEXT, sections TEXT NOT NULL DEFAULT '[]', faq TEXT DEFAULT '[]', seo_title TEXT, seo_description TEXT, seo_og_image TEXT, published INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE content (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT NOT NULL, cms_id TEXT, collection_id TEXT, slug TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, excerpt TEXT, content TEXT, sections TEXT DEFAULT '[]', seo_title TEXT, seo_description TEXT, hero_image_url TEXT, published INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE collections (id TEXT PRIMARY KEY, profile_id TEXT, parent_id TEXT, title TEXT NOT NULL, slug TEXT NOT NULL, description TEXT, category_slug TEXT, archived INTEGER NOT NULL DEFAULT 0)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE artifacts (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT, type TEXT NOT NULL, slug TEXT, html TEXT NOT NULL, css TEXT, js TEXT, metadata TEXT DEFAULT '{}', export_url TEXT, rev INTEGER NOT NULL DEFAULT 1)",
+            crate::turso_params![],
+        ).await.unwrap();
+        conn.execute(
+            "CREATE TABLE crm_activities (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, contact_id TEXT NOT NULL, deal_id TEXT, type TEXT NOT NULL, subject TEXT, body TEXT, outcome TEXT, metadata TEXT DEFAULT '{}', approval_status TEXT DEFAULT 'auto_sent')",
+            crate::turso_params![],
+        ).await.unwrap();
+
+        // Seed pre-0.0.33 existing records (NO hashes!)
+        conn.execute("INSERT INTO inbox_mailboxes (id, profile_id, kind, address, send_provider, purpose, agent_access, outbound_policy, created_at, updated_at) VALUES ('mb32', ?1, 'hosted', 'old@example.test', 'smtp', 'general', 'draft', 'open', ?2, ?2)", crate::turso_params![pid, now]).await.unwrap();
+        conn.execute("INSERT INTO inbox_messages (id, profile_id, mailbox_id, source_mailbox_id, provider_message_id, direction, author, from_addr, to_addrs, subject, body_text, body_status, send_status, has_attachments, updated_by, received_at, created_at, updated_at) VALUES ('msg32_old', ?1, 'mb32', 'mb32', 'p32', 'out', 'agent', 'old@example.test', '[\"bob@example.test\"]', 'Old Draft', 'Legacy body', 'ready', 'draft', 0, 'human', ?2, ?2, ?2)", crate::turso_params![pid, now]).await.unwrap();
+        conn.execute("INSERT INTO social_posts VALUES ('sp32_old', ?1, 'acc32', 'twitter', 'Old approved tweet', '[]', 'draft', 'agent', 'approved', ?2, NULL, NULL, ?2, ?2)", crate::turso_params![pid, now]).await.unwrap();
+        conn.execute("INSERT INTO pages VALUES ('pg32', ?1, 'u1', 'home', 'Legacy Home', 'Ex', '[]', '[]', NULL, NULL, NULL, 0, 0)", crate::turso_params![pid]).await.unwrap();
+        conn.execute("INSERT INTO content VALUES ('ct32', ?1, 'u1', 'blog', NULL, 'old-post', 'Old Post', NULL, NULL, 'Old content', '[]', NULL, NULL, NULL, 1, 0)", crate::turso_params![pid]).await.unwrap();
+        conn.execute("INSERT INTO collections VALUES ('col32', ?1, '', 'Guides', 'guides', 'Legacy', 'guides', 0)", crate::turso_params![pid]).await.unwrap();
+        conn.execute("INSERT INTO artifacts VALUES ('art32', ?1, 'Old Deck', NULL, 'slides', 'old-deck', '<h1>Old</h1>', NULL, NULL, '{}', NULL, 2)", crate::turso_params![pid]).await.unwrap();
+        conn.execute("INSERT INTO crm_activities VALUES ('act32', ?1, 'c1', NULL, 'email', 'Legacy', 'Hi', NULL, '{}', 'pending_approval')", crate::turso_params![pid]).await.unwrap();
+        let old_mcp_input = serde_json::json!({ "tool": "page_publish", "args": { "page_id_or_slug": "pg32", "published": true } }).to_string();
+        conn.execute("INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type, is_read, created_at, updated_at) VALUES ('mcp32_old', 'mcp', ?1, 'Old publish', ?2, 'awaiting_approval', 'worker_mcp_approval', 0, ?3, ?3)", crate::turso_params![pid, old_mcp_input.clone(), now]).await.unwrap();
+
+        // Upgrade from 0.0.32 -> 0.0.34
+        let (added, _) = crate::db::provision::run_versioned_migrations(&user_db, Some("0.0.32")).await.unwrap();
+        // 0.0.33 (36 migrations: 5 table/idx + 8 inbox + 7 social_posts + 8 social_messages + 8 social_broadcasts) + 0.0.34 (9 migrations) = 45
+        assert_eq!(added, 45, "Expected all 45 migrations (0.0.33 + 0.0.34) to apply, got {added}");
+
+        // Verify ALL existing rows intact and defaulted cleanly
+        let mut qm = conn.query("SELECT body_text, content_version, approval_required FROM inbox_messages WHERE id = 'msg32_old'", crate::turso_params![]).await.unwrap();
+        let mr = qm.next().await.unwrap().unwrap();
+        assert_eq!(mr.get::<String>(0).unwrap(), "Legacy body");
+        assert_eq!(mr.get::<i64>(1).unwrap(), 1);
+        assert_eq!(mr.get::<i64>(2).unwrap(), 0);
+
+        let mut qc = conn.query("SELECT content, published, content_version FROM content WHERE id = 'ct32'", crate::turso_params![]).await.unwrap();
+        let cr = qc.next().await.unwrap().unwrap();
+        assert_eq!(cr.get::<String>(0).unwrap(), "Old content");
+        assert_eq!(cr.get::<i64>(1).unwrap(), 1);
+        assert_eq!(cr.get::<i64>(2).unwrap(), 1);
+
+        // Verify old approved social post WITHOUT hash fails closed & clears approved status
+        let sp_err = crate::commands::social::dispatch::publish_social_post_by_id(&conn, pid, "sp32_old")
+            .await
+            .unwrap_err();
+        assert!(sp_err.starts_with(APPROVAL_MISSING_HASH_PREFIX), "expected missing hash, got: {sp_err}");
+        let mut qsp = conn.query("SELECT approval_status, approved_at FROM social_posts WHERE id = 'sp32_old'", crate::turso_params![]).await.unwrap();
+        let spr = qsp.next().await.unwrap().unwrap();
+        assert_eq!(spr.get::<String>(0).unwrap(), "pending");
+        assert!(spr.get::<Option<i64>>(1).unwrap().is_none());
+
+        // Verify old agent-authored email draft WITHOUT hash fails closed
+        let em_err = crate::commands::inbox::provider::inbox_send_by_id_internal(&conn, pid, "msg32_old", None)
+            .await
+            .unwrap_err();
+        assert!(em_err.starts_with(APPROVAL_MISSING_HASH_PREFIX), "expected missing hash, got: {em_err}");
+
+        // Verify old Worker MCP task WITHOUT hash fails closed
+        let alice = ApprovalActor { user_id: Some("u1".into()), name: Some("Alice".into()), email: None };
+        let mcp_err = crate::commands::agents::tasks::resolve_worker_mcp_approval_internal_with_actor(
+            &conn, pid, "mcp32_old", &old_mcp_input, true, None, &alice,
+        ).await.unwrap_err();
+        assert!(mcp_err.starts_with(APPROVAL_MISSING_HASH_PREFIX), "expected missing hash, got: {mcp_err}");
+
+        // Verify approval_history table logged all 3 blocked events
+        let hist = list_approval_history_internal(&conn, pid, &ApprovalHistoryFilter::default()).await.unwrap();
+        assert_eq!(hist.len(), 3, "Expected 3 blocked_mismatch rows from legacy items without hashes");
     }
 }

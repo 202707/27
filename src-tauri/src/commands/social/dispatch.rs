@@ -838,7 +838,16 @@ pub async fn publish_social_post_by_id(
             Err(err_msg) => {
                 let _ = conn
                     .execute(
-                        "UPDATE social_posts SET status = 'draft', error = ?1, updated_at = unixepoch() WHERE id = ?2 AND profile_id = ?3 AND status = 'publishing'",
+                        "UPDATE social_posts
+                         SET status = 'draft',
+                             approval_status = 'pending',
+                             approved_by = NULL,
+                             approved_at = NULL,
+                             approved_sha256 = NULL,
+                             approved_history_id = NULL,
+                             error = ?1,
+                             updated_at = unixepoch()
+                         WHERE id = ?2 AND profile_id = ?3 AND status = 'publishing'",
                         crate::turso_params![err_msg.clone(), post_id.to_string(), profile_id.to_string()],
                     )
                     .await;

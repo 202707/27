@@ -3263,7 +3263,14 @@ pub(crate) async fn inbox_send_by_id_internal(
         {
             let _ = conn
                 .execute(
-                    "UPDATE inbox_messages SET send_status = 'draft', send_error = ?1, updated_at = ?2 \
+                    "UPDATE inbox_messages
+                     SET send_status = 'draft',
+                         send_error = ?1,
+                         approved_sha256 = NULL,
+                         approved_history_id = NULL,
+                         approved_by = NULL,
+                         approved_at = NULL,
+                         updated_at = ?2
                      WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
                     turso_params![err_msg.clone(), Utc::now().timestamp(), draft_id.to_string(), profile_id.to_string()],
                 )
@@ -6498,7 +6505,14 @@ pub(crate) async fn inbox_flush_scheduled_internal(
                 Err(err_msg) => {
                     let _ = conn
                         .execute(
-                            "UPDATE inbox_messages SET send_status = 'draft', send_error = ?1, updated_at = ?2 \
+                            "UPDATE inbox_messages
+                             SET send_status = 'draft',
+                                 send_error = ?1,
+                                 approved_sha256 = NULL,
+                                 approved_history_id = NULL,
+                                 approved_by = NULL,
+                                 approved_at = NULL,
+                                 updated_at = ?2
                              WHERE id = ?3 AND profile_id = ?4 AND send_status = 'sending'",
                             turso_params![err_msg.clone(), now, id.clone(), profile_id.to_string()],
                         )
