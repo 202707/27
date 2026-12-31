@@ -456,6 +456,7 @@ export default component$(() => {
   const appState      = useAppContext();
   const activeProfile = appState.profiles.value.find((p) => p.id === appState.activeProfileId.value);
   const siteBase      = useSignal<string>(getFallbackPublicSiteBase(activeProfile?.slug));
+  const siteBaseReady = useSignal(false);
   const copiedCustId  = useSignal<string | null>(null);
   const custScrolled  = useSignal(false);
   const touchStartX   = useSignal<number | null>(null);
@@ -520,6 +521,16 @@ export default component$(() => {
       return p?.slug ?? "";
     });
     siteBase.value = await resolvePublicSiteBase(slug);
+    siteBaseReady.value = true;
+  });
+
+  const ensureResolvedSiteBase = $(async () => {
+    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
+    if (!siteBaseReady.value) {
+      siteBase.value = await resolvePublicSiteBase(activeProf?.slug);
+      siteBaseReady.value = true;
+    }
+    return siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -564,8 +575,7 @@ export default component$(() => {
     const email = (remindCtx.value?.email || c.email || "").trim();
     if (!phone && !email) return;
 
-    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
-    const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+    const resolvedBase = await ensureResolvedSiteBase();
     const mergedCust = { ...c, phone, email };
     const portalUrl = buildCustomerPortalUrl(mergedCust, resolvedBase);
     const text = buildCustomerReminderMessage({
@@ -603,8 +613,7 @@ export default component$(() => {
     if (!c) return;
     const phone = (remindCtx.value?.phone || c.phone || "").trim();
     const email = (remindCtx.value?.email || c.email || "").trim();
-    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
-    const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+    const resolvedBase = await ensureResolvedSiteBase();
     const mergedCust = { ...c, phone, email };
     const text = buildCustomerReminderMessage({
       customer: mergedCust,
@@ -629,8 +638,7 @@ export default component$(() => {
     const cleanEmail = (c.email || "").trim();
     if (!cleanPhone && !cleanEmail) return;
 
-    const activeProf = appState.profiles.value.find((item) => item.id === appState.activeProfileId.value);
-    const resolvedBase = siteBase.value || getFallbackPublicSiteBase(activeProf?.slug);
+    const resolvedBase = await ensureResolvedSiteBase();
     const linkText = buildCustomerPortalUrl(c, resolvedBase);
 
     try {

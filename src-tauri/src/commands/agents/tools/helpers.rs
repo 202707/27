@@ -125,54 +125,506 @@ pub struct ItemCreationParams {
     pub agent_notes: Option<String>,
 }
 
-/// Resolves an item from shop_items or shop_item_variants by SKU, ID, exact name, or partial name.
-/// If not found anywhere in the profile catalog, creates a new shop_items record with full schema parameters.
-pub async fn resolve_or_create_item_with_params(
+#[derive(Debug, Clone)]
+pub struct MatchedItem {
+    pub id: String,
+    pub name: String,
+    pub sku: String,
+    pub price: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct CandidateMatch {
+    pub id: String,
+    pub name: String,
+    pub sku: String,
+    pub price: f64,
+    pub score: f64,
+}
+
+#[derive(Debug, Clone)]
+pub enum ItemMatchOutcome {
+    Exact(MatchedItem),
+    Ambiguous(Vec<CandidateMatch>),
+    NotFound,
+}
+
+/// Strips OCR/annotation filler parentheses like `(ignore read notes)` when normalizing or saving new names.
+pub fn sanitize_catalog_item_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '(' {
+            if let Some(rel_end) = chars[i + 1..].iter().position(|&c| c == ')') {
+                let inner: String = chars[i + 1..i + 1 + rel_end].iter().collect();
+                let low = inner.to_ascii_lowercase();
+                if low.contains("ignore") || low.contains("read note") || low.contains("note") {
+                    i += rel_end + 2;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn strip_all_parens(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut depth = 0usize;
+    for ch in raw.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn is_pack_dimension_token(tok: &str) -> bool {
+    // e.g. "1x1ml", "10x10", "1x10", "10s", "15s", "1x15"
+    if tok.contains('x') {
+        let parts: Vec<&str> = tok.split('x').collect();
+        if parts.len() == 2 && parts[0].chars().all(|c| c.is_ascii_digit()) && !parts[0].is_empty() {
+            let right_digits: String = parts[1].chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !right_digits.is_empty() {
+                return true;
+            }
+        }
+    }
+    if tok.ends_with('s') && tok.len() >= 2 && tok[..tok.len() - 1].chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    false
+}
+
+/// Normalizes a catalog item name for deterministic matching (punctuation, spacing, number+unit glue).
+pub fn normalize_item_name(raw: &str) -> String {
+    let cleaned = sanitize_catalog_item_name(raw).to_ascii_lowercase();
+    let mut spaced = String::with_capacity(cleaned.len());
+    for ch in cleaned.chars() {
+        match ch {
+            '.' | '\'' => {} // collapse abbreviations: "D.D." -> "dd", "I.D." -> "id"
+            '-' | '_' | '/' | ',' | '&' | '+' => spaced.push(' '),
+            c if c.is_alphanumeric() || c.is_whitespace() => spaced.push(c),
+            _ => spaced.push(' '),
+        }
+    }
+
+    let raw_tokens: Vec<&str> = spaced.split_whitespace().collect();
+    let mut merged: Vec<String> = Vec::with_capacity(raw_tokens.len());
+    let mut i = 0;
+    while i < raw_tokens.len() {
+        let tok = raw_tokens[i];
+        let is_num = tok.chars().all(|c| c.is_ascii_digit());
+        if is_num && i + 1 < raw_tokens.len() {
+            let next = raw_tokens[i + 1];
+            if matches!(next, "mg" | "mcg" | "gm" | "g" | "ml" | "l" | "iu" | "kg" | "pct") {
+                merged.push(format!("{}{}", tok, next));
+                i += 2;
+                continue;
+            }
+        }
+        merged.push(tok.to_string());
+        i += 1;
+    }
+    merged.join(" ")
+}
+
+/// Looser canonical key stripping parenthetical notes and pack dimensions (`1x1ml`, `10x10`, `15s`).
+pub fn loose_item_key(raw: &str) -> String {
+    let no_parens = strip_all_parens(raw);
+    let norm = normalize_item_name(&no_parens);
+    let kept: Vec<&str> = norm
+        .split_whitespace()
+        .filter(|tok| !is_pack_dimension_token(tok))
+        .collect();
+    kept.join(" ")
+}
+
+fn extract_strength_numbers(norm: &str) -> Vec<String> {
+    let mut nums = Vec::new();
+    for tok in norm.split_whitespace() {
+        if is_pack_dimension_token(tok) {
+            continue;
+        }
+        let digits: String = tok.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            let rest = &tok[digits.len()..];
+            if rest.is_empty()
+                || matches!(rest, "mg" | "mcg" | "gm" | "g" | "ml" | "l" | "iu" | "kg" | "pct")
+            {
+                let trimmed = digits.trim_start_matches('0');
+                nums.push(if trimmed.is_empty() { "0".to_string() } else { trimmed.to_string() });
+            }
+        }
+    }
+    nums.sort();
+    nums.dedup();
+    nums
+}
+
+fn canonical_dosage_form(norm: &str) -> Option<&'static str> {
+    for tok in norm.split_whitespace() {
+        match tok {
+            "tab" | "tabs" | "tablet" | "tablets" => return Some("tab"),
+            "cap" | "caps" | "capsule" | "capsules" => return Some("cap"),
+            "amp" | "amps" | "ampoule" | "vial" | "vials" | "inj" | "injection" => return Some("inj"),
+            "syr" | "syrup" | "susp" | "suspension" | "drop" | "drops" => return Some("liq"),
+            "oint" | "ointment" | "cream" | "gel" => return Some("topical"),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn dice_bigram_similarity(a: &str, b: &str) -> f64 {
+    let a_clean: String = a.chars().filter(|c| !c.is_whitespace()).collect();
+    let b_clean: String = b.chars().filter(|c| !c.is_whitespace()).collect();
+    if a_clean.is_empty() || b_clean.is_empty() {
+        return 0.0;
+    }
+    if a_clean == b_clean {
+        return 1.0;
+    }
+    let a_chars: Vec<char> = a_clean.chars().collect();
+    let b_chars: Vec<char> = b_clean.chars().collect();
+    if a_chars.len() < 2 || b_chars.len() < 2 {
+        return 0.0;
+    }
+    let a_bg: Vec<(char, char)> = a_chars.windows(2).map(|w| (w[0], w[1])).collect();
+    let mut b_bg: Vec<(char, char)> = b_chars.windows(2).map(|w| (w[0], w[1])).collect();
+    let total = a_bg.len() + b_bg.len();
+    let mut matches = 0usize;
+    for pair in &a_bg {
+        if let Some(pos) = b_bg.iter().position(|x| x == pair) {
+            matches += 1;
+            b_bg.swap_remove(pos);
+        }
+    }
+    (2.0 * matches as f64) / total as f64
+}
+
+fn score_item_pair(query_loose: &str, cand_loose: &str) -> Option<(f64, bool)> {
+    if query_loose.is_empty() || cand_loose.is_empty() {
+        return None;
+    }
+    // Strength guard: never match or propose 25mg vs 50mg / 100mg
+    let q_nums = extract_strength_numbers(query_loose);
+    let c_nums = extract_strength_numbers(cand_loose);
+    if !q_nums.is_empty() && !c_nums.is_empty() && q_nums != c_nums {
+        return None;
+    }
+    // Form guard: never match Tab vs Amp/Vial/Ointment
+    if let (Some(qf), Some(cf)) = (canonical_dosage_form(query_loose), canonical_dosage_form(cand_loose)) {
+        if qf != cf {
+            return None;
+        }
+    }
+
+    let q_tokens: Vec<&str> = query_loose.split_whitespace().collect();
+    let c_tokens: Vec<&str> = cand_loose.split_whitespace().collect();
+    if q_tokens.is_empty() || c_tokens.is_empty() {
+        return None;
+    }
+
+    let common = q_tokens.iter().filter(|t| c_tokens.contains(t)).count();
+    let union = q_tokens.len() + c_tokens.len() - common;
+    let jaccard = if union > 0 { common as f64 / union as f64 } else { 0.0 };
+    let all_q_in_c = q_tokens.iter().all(|t| c_tokens.contains(t));
+    let dice = dice_bigram_similarity(query_loose, cand_loose);
+
+    // Require at least one non-generic stem/bigram overlap so sharing only "25mg vial" across
+    // unrelated brand names doesn't cause noise; shared dosage + form + dice handles "D.D" vs "I.D" cleanly.
+    let score = if all_q_in_c && q_tokens.len() >= 2 {
+        (0.80 + 0.20 * jaccard).max(dice)
+    } else {
+        dice.max(jaccard * 0.95)
+    };
+
+    if score >= 0.55 {
+        Some((score, all_q_in_c && q_tokens.len() >= 2))
+    } else {
+        None
+    }
+}
+
+/// Resolves an item from active `shop_items` or `shop_item_variants`, returning:
+/// - `Exact` for SKU/ID/barcode/vendor_sku/exact normalized match (or single unambiguous token-superset in billing)
+/// - `Ambiguous` with top ranked active candidates when a fuzzy/close match exists
+/// - `NotFound` when no close active item exists
+pub async fn match_catalog_item(
+    conn: &TursoConn,
+    profile_id: &str,
+    query_ref: &str,
+    explicit_sku: Option<&str>,
+    barcode: Option<&str>,
+    vendor_id: Option<&str>,
+    allow_single_token_superset: bool,
+) -> Result<ItemMatchOutcome, String> {
+    let q_trim = query_ref.trim();
+    if q_trim.is_empty() {
+        return Err("Item identifier cannot be empty".into());
+    }
+
+    let mut rows = conn
+        .query(
+            "SELECT id, name, sku, COALESCE(barcode, ''), COALESCE(price, 0.0) \
+             FROM shop_items \
+             WHERE profile_id = ?1 AND COALESCE(archived, 0) = 0",
+            turso_params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    struct CatalogRow {
+        id: String,
+        name: String,
+        sku: String,
+        barcode: String,
+        price: f64,
+        norm: String,
+        loose: String,
+    }
+
+    let mut catalog = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let id: String = row.get(0).map_err(|e| e.to_string())?;
+        let name: String = row.get(1).unwrap_or_default();
+        let sku: String = row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default();
+        let bcode: String = row.get(3).unwrap_or_default();
+        let price: f64 = row.get(4).unwrap_or(0.0);
+        let norm = normalize_item_name(&name);
+        let loose = loose_item_key(&name);
+        catalog.push(CatalogRow { id, name, sku, barcode: bcode, price, norm, loose });
+    }
+
+    let explicit_sku_clean = explicit_sku.map(|s| s.trim()).filter(|s| !s.is_empty());
+    let barcode_clean = barcode.map(|s| s.trim()).filter(|s| !s.is_empty());
+
+    // 1. Exact SKU (explicit_sku or query_ref)
+    for item in &catalog {
+        if let Some(esku) = explicit_sku_clean {
+            if !item.sku.is_empty() && item.sku.eq_ignore_ascii_case(esku) {
+                return Ok(ItemMatchOutcome::Exact(MatchedItem {
+                    id: item.id.clone(),
+                    name: item.name.clone(),
+                    sku: item.sku.clone(),
+                    price: item.price,
+                }));
+            }
+        }
+        if !item.sku.is_empty() && item.sku.eq_ignore_ascii_case(q_trim) {
+            return Ok(ItemMatchOutcome::Exact(MatchedItem {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                sku: item.sku.clone(),
+                price: item.price,
+            }));
+        }
+    }
+
+    // 2. Exact ID or Barcode
+    for item in &catalog {
+        if item.id == q_trim {
+            return Ok(ItemMatchOutcome::Exact(MatchedItem {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                sku: item.sku.clone(),
+                price: item.price,
+            }));
+        }
+        if !item.barcode.is_empty()
+            && (item.barcode == q_trim || barcode_clean.map_or(false, |b| item.barcode == b))
+        {
+            return Ok(ItemMatchOutcome::Exact(MatchedItem {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                sku: item.sku.clone(),
+                price: item.price,
+            }));
+        }
+    }
+
+    // 3. Learned Vendor Alias (`shop_vendor_items.vendor_sku`)
+    if let Some(vid) = vendor_id.filter(|v| !v.trim().is_empty()) {
+        if let Ok(mut arows) = conn
+            .query(
+                "SELECT vi.item_id FROM shop_vendor_items vi \
+                 JOIN shop_items i ON i.id = vi.item_id AND i.profile_id = vi.profile_id \
+                 WHERE vi.profile_id = ?1 AND vi.vendor_id = ?2 \
+                   AND COALESCE(i.archived, 0) = 0 \
+                   AND LOWER(TRIM(COALESCE(vi.vendor_sku, ''))) = LOWER(?3) \
+                 LIMIT 1",
+                turso_params![profile_id, vid, q_trim],
+            )
+            .await
+        {
+            if let Ok(Some(row)) = arows.next().await {
+                if let Ok(linked_id) = row.get::<String>(0) {
+                    if let Some(item) = catalog.iter().find(|c| c.id == linked_id) {
+                        return Ok(ItemMatchOutcome::Exact(MatchedItem {
+                            id: item.id.clone(),
+                            name: item.name.clone(),
+                            sku: item.sku.clone(),
+                            price: item.price,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    let q_norm = normalize_item_name(q_trim);
+    let q_loose = loose_item_key(q_trim);
+
+    // 4. Exact normalized name
+    let norm_hits: Vec<&CatalogRow> = catalog.iter().filter(|c| !q_norm.is_empty() && c.norm == q_norm).collect();
+    if norm_hits.len() == 1 {
+        let item = norm_hits[0];
+        return Ok(ItemMatchOutcome::Exact(MatchedItem {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            sku: item.sku.clone(),
+            price: item.price,
+        }));
+    }
+
+    // 5. Exact loose key (punctuation, parenthetical notes, pack suffixes normalized)
+    let loose_hits: Vec<&CatalogRow> = catalog.iter().filter(|c| !q_loose.is_empty() && c.loose == q_loose).collect();
+    if loose_hits.len() == 1 {
+        let item = loose_hits[0];
+        return Ok(ItemMatchOutcome::Exact(MatchedItem {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            sku: item.sku.clone(),
+            price: item.price,
+        }));
+    } else if loose_hits.len() > 1 {
+        let cands = loose_hits
+            .into_iter()
+            .take(3)
+            .map(|c| CandidateMatch {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                sku: c.sku.clone(),
+                price: c.price,
+                score: 1.0,
+            })
+            .collect();
+        return Ok(ItemMatchOutcome::Ambiguous(cands));
+    }
+
+    // 6. Active Variants by SKU / normalized name
+    let mut vrows = conn
+        .query(
+            "SELECT v.item_id, i.name, COALESCE(v.sku, i.sku, ''), COALESCE(v.price, i.price, 0.0), v.name \
+             FROM shop_item_variants v \
+             JOIN shop_items i ON v.item_id = i.id \
+             WHERE i.profile_id = ?1 AND COALESCE(i.archived, 0) = 0",
+            turso_params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    while let Some(row) = vrows.next().await.map_err(|e| e.to_string())? {
+        let item_id: String = row.get(0).map_err(|e| e.to_string())?;
+        let item_name: String = row.get(1).unwrap_or_default();
+        let v_sku: String = row.get(2).unwrap_or_default();
+        let v_price: f64 = row.get(3).unwrap_or(0.0);
+        let v_name: String = row.get(4).unwrap_or_default();
+        if (!v_sku.is_empty() && v_sku.eq_ignore_ascii_case(q_trim))
+            || normalize_item_name(&v_name) == q_norm
+        {
+            return Ok(ItemMatchOutcome::Exact(MatchedItem {
+                id: item_id,
+                name: item_name,
+                sku: v_sku,
+                price: v_price,
+            }));
+        }
+    }
+
+    // 7. Fuzzy / strength-safe candidate detection across active catalog items
+    let mut scored: Vec<(CandidateMatch, bool)> = Vec::new();
+    for item in &catalog {
+        if let Some((score, superset)) = score_item_pair(&q_loose, &item.loose) {
+            scored.push((
+                CandidateMatch {
+                    id: item.id.clone(),
+                    name: item.name.clone(),
+                    sku: item.sku.clone(),
+                    price: item.price,
+                    score,
+                },
+                superset,
+            ));
+        }
+    }
+    scored.sort_by(|a, b| b.0.score.partial_cmp(&a.0.score).unwrap_or(std::cmp::Ordering::Equal));
+
+    if allow_single_token_superset && scored.len() == 1 && scored[0].1 {
+        let m = &scored[0].0;
+        return Ok(ItemMatchOutcome::Exact(MatchedItem {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            sku: m.sku.clone(),
+            price: m.price,
+        }));
+    }
+
+    if !scored.is_empty() {
+        let top: Vec<CandidateMatch> = scored.into_iter().take(3).map(|(c, _)| c).collect();
+        return Ok(ItemMatchOutcome::Ambiguous(top));
+    }
+
+    Ok(ItemMatchOutcome::NotFound)
+}
+
+/// Persists a vendor bill label (`vendor_sku`) -> `shop_items.id` mapping in `shop_vendor_items`
+/// so future invoices from that vendor auto-resolve to the same canonical item.
+pub async fn record_vendor_item_alias(
+    conn: &TursoConn,
+    profile_id: &str,
+    vendor_id: &str,
+    item_id: &str,
+    vendor_label: &str,
+    purchase_price: f64,
+) {
+    let clean_label = vendor_label.trim();
+    if clean_label.is_empty() || vendor_id.is_empty() || item_id.is_empty() {
+        return;
+    }
+    let vi_id = format!("vi_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+    let _ = conn
+        .execute(
+            "INSERT INTO shop_vendor_items (id, profile_id, vendor_id, item_id, vendor_sku, purchase_price, is_preferred) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0) \
+             ON CONFLICT(vendor_id, item_id) DO UPDATE SET \
+               vendor_sku = CASE WHEN COALESCE(shop_vendor_items.vendor_sku, '') = '' THEN excluded.vendor_sku ELSE shop_vendor_items.vendor_sku END, \
+               purchase_price = CASE WHEN excluded.purchase_price > 0 THEN excluded.purchase_price ELSE shop_vendor_items.purchase_price END",
+            turso_params![vi_id, profile_id, vendor_id, item_id, clean_label, purchase_price],
+        )
+        .await;
+}
+
+/// Creates a brand-new active `shop_items` record with clean sanitized name and full schema parameters.
+pub async fn create_catalog_item_with_params(
     conn: &TursoConn,
     profile_id: &str,
     item_ref: &str,
     params: ItemCreationParams,
 ) -> Result<(String, String, String), String> {
-    let query_ref = item_ref.trim();
+    let clean_name = sanitize_catalog_item_name(item_ref);
+    let query_ref = if clean_name.is_empty() { item_ref.trim() } else { clean_name.as_str() };
     if query_ref.is_empty() {
         return Err("Item identifier cannot be empty".into());
     }
 
-    // 1. Check shop_items
-    let mut rows = conn
-        .query(
-            "SELECT id, name, sku FROM shop_items WHERE profile_id = ?1 AND (sku = ?2 OR id = ?2 OR LOWER(name) = LOWER(?2) OR name LIKE ?3) ORDER BY CASE WHEN sku = ?2 THEN 0 WHEN id = ?2 THEN 1 WHEN LOWER(name) = LOWER(?2) THEN 2 ELSE 3 END LIMIT 1",
-            turso_params![profile_id, query_ref, format!("%{}%", query_ref)],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-        let item_id = row.get::<String>(0).map_err(|e| e.to_string())?;
-        let item_name = row.get::<String>(1).unwrap_or_else(|_| query_ref.to_string());
-        let sku_str = row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default();
-        return Ok((item_id, item_name, sku_str));
-    }
-
-    // 2. Check shop_item_variants
-    let mut vrows = conn
-        .query(
-            "SELECT v.item_id, i.name, v.sku FROM shop_item_variants v \
-             JOIN shop_items i ON v.item_id = i.id \
-             WHERE i.profile_id = ?1 AND (v.sku = ?2 OR LOWER(v.name) = LOWER(?2) OR v.name LIKE ?3) LIMIT 1",
-            turso_params![profile_id, query_ref, format!("%{}%", query_ref)],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if let Some(row) = vrows.next().await.map_err(|e| e.to_string())? {
-        let item_id = row.get::<String>(0).map_err(|e| e.to_string())?;
-        let item_name = row.get::<String>(1).unwrap_or_else(|_| query_ref.to_string());
-        let sku_str = row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default();
-        return Ok((item_id, item_name, sku_str));
-    }
-
-    // 3. Auto-create item in shop_items with full schema
     let new_id = format!("item_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let new_name = query_ref.to_string();
 
@@ -305,6 +757,29 @@ pub async fn resolve_or_create_item_with_params(
     .map_err(|e| e.to_string())?;
 
     Ok((new_id, new_name, clean_sku))
+}
+
+/// Resolves an active item deterministically or creates a new `shop_items` record if no exact match exists.
+pub async fn resolve_or_create_item_with_params(
+    conn: &TursoConn,
+    profile_id: &str,
+    item_ref: &str,
+    params: ItemCreationParams,
+) -> Result<(String, String, String), String> {
+    if let ItemMatchOutcome::Exact(matched) = match_catalog_item(
+        conn,
+        profile_id,
+        item_ref,
+        params.explicit_sku.as_deref(),
+        params.barcode.as_deref(),
+        None,
+        false,
+    )
+    .await?
+    {
+        return Ok((matched.id, matched.name, matched.sku));
+    }
+    create_catalog_item_with_params(conn, profile_id, item_ref, params).await
 }
 
 /// Resolves an item from shop_items or shop_item_variants by SKU, ID, exact name, or partial name.
@@ -567,6 +1042,33 @@ mod tests {
         assert!(is_pure_sku_code("SKU12345"));
         assert!(!is_pure_sku_code("Apple Mac Mini"));
         assert!(!is_pure_sku_code("URISPAS TAB"));
+    }
+
+    #[test]
+    fn test_catalog_normalization_and_strength_safety() {
+        assert_eq!(
+            sanitize_catalog_item_name("D.D 50MG VIAL (ignore read notes)"),
+            "D.D 50MG VIAL"
+        );
+        assert_eq!(
+            loose_item_key("D.D 50MG VIAL (ignore read notes)"),
+            loose_item_key("D.D. 50 MG VIAL")
+        );
+        assert_eq!(
+            loose_item_key("I.D. 25MG VIAL 1X1ML"),
+            loose_item_key("I.D 25MG VIAL")
+        );
+
+        // Must never match or suggest 25mg vs 50mg
+        assert!(score_item_pair(&loose_item_key("D.D 25MG VIAL"), &loose_item_key("D.D 50MG VIAL")).is_none());
+        assert!(score_item_pair(&loose_item_key("Deecadurabolin 25mg"), &loose_item_key("Deecadurabolin 100mg")).is_none());
+
+        // Must never match Tab vs Amp/Injection
+        assert!(score_item_pair(&loose_item_key("Dynapar Tab"), &loose_item_key("DYNAPAR AQ AMP")).is_none());
+
+        // Should surface OCR variant I.D vs D.D at same strength as candidate
+        let cand = score_item_pair(&loose_item_key("I.D. 25MG VIAL 1X1ML"), &loose_item_key("D.D 25MG VIAL"));
+        assert!(cand.is_some(), "same strength OCR variant should surface as candidate");
     }
 
     #[test]

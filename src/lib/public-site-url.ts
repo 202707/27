@@ -2,13 +2,21 @@
 //
 // WHAT:  Resolves the live public site base URL for the active profile in Tauri.
 //        Never returns localhost/tauri origins — uses deployed custom_domain first,
-//        then {profileSlug}.businesskit.io, deploy_url, or https://businesskit.io.
+//        then {profileSlug}.businesskit.in (when settings.country is IN/India) or
+//        {profileSlug}.businesskit.io, deploy_url, or fallback.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listFormsIPC } from "~/lib/ipc";
 
 function cleanHandle(profileSlug?: string | null): string {
   return (profileSlug || "").trim().replace(/^@+/, "");
+}
+
+export function getBusinessKitDomainSuffix(
+  country?: string | null,
+): "businesskit.in" | "businesskit.io" {
+  const c = (country || "").trim().toLowerCase();
+  return c === "in" || c === "india" ? "businesskit.in" : "businesskit.io";
 }
 
 export function resolveActiveFormId(rawId: string): string {
@@ -21,30 +29,46 @@ export function resolveActiveFormId(rawId: string): string {
   );
 }
 
-export function getFallbackPublicSiteBase(profileSlug?: string | null): string {
+export function getFallbackPublicSiteBase(
+  profileSlug?: string | null,
+  country?: string | null,
+): string {
   const handle = cleanHandle(profileSlug);
-  return handle ? `https://${handle}.businesskit.io` : "https://businesskit.io";
+  const suffix = getBusinessKitDomainSuffix(country);
+  return handle ? `https://${handle}.${suffix}` : `https://${suffix}`;
 }
 
-export async function resolvePublicSiteBase(profileSlug?: string | null): Promise<string> {
+export async function resolvePublicSiteBase(
+  profileSlug?: string | null,
+  countryOverride?: string | null,
+): Promise<string> {
   const handle = cleanHandle(profileSlug);
   try {
-    const dep: any = await invoke("get_deployment_status").catch(() => null);
+    const [dep, setts] = await Promise.all([
+      invoke<any>("get_deployment_status").catch(() => null),
+      countryOverride !== undefined
+        ? Promise.resolve(null)
+        : invoke<any>("get_settings").catch(() => null),
+    ]);
+    const country = countryOverride !== undefined ? countryOverride : setts?.country;
+    const suffix = getBusinessKitDomainSuffix(country);
+
     if (dep && dep.status && dep.status !== "not_deployed") {
       const cleanDom = dep.custom_domain
         ? String(dep.custom_domain).trim().replace(/^https?:\/\//, "").replace(/\/+$/, "")
         : "";
       if (cleanDom) return `https://${cleanDom}`;
-      if (handle) return `https://${handle}.businesskit.io`;
+      if (handle) return `https://${handle}.${suffix}`;
       if (dep.deploy_url) {
         const cleanDeploy = String(dep.deploy_url).trim().replace(/\/+$/, "");
         if (cleanDeploy) return cleanDeploy;
       }
     }
+    return getFallbackPublicSiteBase(handle, country);
   } catch {
     /* ignore */
   }
-  return getFallbackPublicSiteBase(handle);
+  return getFallbackPublicSiteBase(handle, countryOverride);
 }
 
 export async function resolveFormPublicUrl(

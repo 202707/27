@@ -2,9 +2,10 @@
 // Shop Domain Tools: Inventory (Purchases, Restocks, Levels) and Billing (Invoices).
 
 use super::helpers::{
-    get_or_create_default_warehouse, get_stock_balance, parse_date_to_timestamp,
+    create_catalog_item_with_params, get_or_create_default_warehouse, get_stock_balance,
+    match_catalog_item, parse_date_to_timestamp, record_vendor_item_alias,
     resolve_or_create_item_with_params, resolve_or_create_vendor, run_idempotent_write,
-    ItemCreationParams,
+    ItemCreationParams, ItemMatchOutcome, MatchedItem,
 };
 use super::ToolCtx;
 use crate::db::turso::{TursoConn, TursoParam};
@@ -158,6 +159,91 @@ async fn inventory_receive_purchase_invoice_impl(args: Value, ctx: &ToolCtx<'_>)
         .and_then(Value::as_f64)
         .or_else(|| args.get("markup_pct").and_then(Value::as_f64))
         .or_else(|| args.get("markup").and_then(Value::as_f64));
+
+    let root_confirm_create_new = args
+        .get("confirm_create_new")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    // Pre-flight duplicate & candidate check across ALL lines BEFORE writing stock/ledger rows.
+    enum PreResolvedItem {
+        Reuse(MatchedItem),
+        CreateNew,
+    }
+    let mut pre_resolved: Vec<PreResolvedItem> = Vec::with_capacity(raw_lines.len());
+    let mut confirmation_prompts: Vec<String> = Vec::new();
+
+    for (idx, line_val) in raw_lines.iter().enumerate() {
+        let item_ref = line_val
+            .get("item")
+            .and_then(Value::as_str)
+            .or_else(|| line_val.get("sku").and_then(Value::as_str))
+            .or_else(|| line_val.get("name").and_then(Value::as_str))
+            .or_else(|| line_val.get("item_name").and_then(Value::as_str))
+            .ok_or_else(|| format!("Line {}: missing item identifier/name/sku", idx + 1))?;
+
+        let explicit_sku = line_val
+            .get("sku")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let barcode_val = line_val
+            .get("barcode")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let line_confirm_new = line_val
+            .get("confirm_create_new")
+            .and_then(Value::as_bool)
+            .unwrap_or(root_confirm_create_new);
+
+        match match_catalog_item(
+            conn,
+            profile_id,
+            item_ref,
+            explicit_sku.as_deref(),
+            barcode_val.as_deref(),
+            Some(&vendor_id),
+            false,
+        )
+        .await?
+        {
+            ItemMatchOutcome::Exact(m) => {
+                pre_resolved.push(PreResolvedItem::Reuse(m));
+            }
+            ItemMatchOutcome::Ambiguous(candidates) => {
+                if line_confirm_new {
+                    pre_resolved.push(PreResolvedItem::CreateNew);
+                } else {
+                    let cand_desc: Vec<String> = candidates
+                        .iter()
+                        .map(|c| format!("'{}' (SKU: {}, price: ₹{:.2})", c.name, c.sku, c.price))
+                        .collect();
+                    confirmation_prompts.push(format!(
+                        "Line {} ('{}') matches existing catalog item(s): {}",
+                        idx + 1,
+                        item_ref.trim(),
+                        cand_desc.join(", ")
+                    ));
+                    pre_resolved.push(PreResolvedItem::CreateNew);
+                }
+            }
+            ItemMatchOutcome::NotFound => {
+                pre_resolved.push(PreResolvedItem::CreateNew);
+            }
+        }
+    }
+
+    if !confirmation_prompts.is_empty() {
+        return Err(format!(
+            "NEEDS_PRODUCT_CONFIRMATION: Possible duplicate product(s) found before saving this purchase invoice:\n{}\n\
+             Ask the user whether each item should link to one of the existing SKU/names above (re-run using that exact SKU or item name) \
+             OR if it is genuinely a new product (re-run with confirm_create_new: true).",
+            confirmation_prompts.join("\n")
+        ));
+    }
 
     // 4. Process line items and ledger
     struct ReceivedItem {
@@ -437,8 +523,23 @@ async fn inventory_receive_purchase_invoice_impl(args: Value, ctx: &ToolCtx<'_>)
             agent_notes: line_agent_notes.clone(),
         };
 
-        let (item_id, item_name, sku_str) =
-            resolve_or_create_item_with_params(conn, profile_id, item_ref, item_params).await?;
+        let (item_id, item_name, sku_str) = match &pre_resolved[idx] {
+            PreResolvedItem::Reuse(m) => (m.id.clone(), m.name.clone(), m.sku.clone()),
+            PreResolvedItem::CreateNew => {
+                create_catalog_item_with_params(conn, profile_id, item_ref, item_params).await?
+            }
+        };
+
+        // Remember vendor bill label -> canonical item_id mapping for future restocks
+        record_vendor_item_alias(
+            conn,
+            profile_id,
+            &vendor_id,
+            &item_id,
+            item_ref,
+            if landing_cost > 0.0 { landing_cost } else { unit_cost },
+        )
+        .await;
 
         // Compute current balance
         let current_bal = get_stock_balance(conn, profile_id, &item_id, &warehouse_id).await?;
@@ -946,33 +1047,39 @@ pub async fn inventory_get_levels(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
     let profile_id = &ctx.profile_id;
 
     let mut sql = String::from(
-        "SELECT i.id, i.sku, i.name, COALESCE(SUM(l.qty_in - l.qty_out), 0.0) as qty_on_hand \
+        "SELECT i.id, i.sku, i.name, COALESCE(i.price, 0.0), COALESCE(i.default_mrp, 0.0), \
+                COALESCE(i.pack_size, ''), COALESCE(i.barcode, ''), \
+                COALESCE(SUM(l.qty_in - l.qty_out), 0.0) as qty_on_hand \
          FROM shop_items i \
          LEFT JOIN shop_stock_ledger l ON i.id = l.item_id AND l.profile_id = i.profile_id \
-         WHERE i.profile_id = ?1 ",
+         WHERE i.profile_id = ?1 AND COALESCE(i.archived, 0) = 0 ",
     );
 
     let mut params: Vec<TursoParam> = vec![TursoParam::Text(profile_id.to_string())];
     let mut param_idx = 2;
 
-    if let Some(sku) = sku_filter {
-        sql.push_str(&format!(
-            "AND (i.sku LIKE ?{} OR i.id = ?{} OR i.name LIKE ?{}) ",
-            param_idx, param_idx, param_idx
-        ));
-        params.push(TursoParam::Text(format!("%{}%", sku)));
-        param_idx += 1;
+    if let Some(sku) = sku_filter.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let words: Vec<&str> = sku.split_whitespace().take(4).collect();
+        for w in words {
+            sql.push_str(&format!(
+                "AND (LOWER(COALESCE(i.sku,'')) LIKE LOWER(?{}) OR i.id = ?{} OR LOWER(i.name) LIKE LOWER(?{}) OR LOWER(COALESCE(i.barcode,'')) LIKE LOWER(?{})) ",
+                param_idx, param_idx + 1, param_idx, param_idx
+            ));
+            params.push(TursoParam::Text(format!("%{}%", w)));
+            params.push(TursoParam::Text(sku.to_string()));
+            param_idx += 2;
+        }
     }
 
-    if let Some(cat) = cat_filter {
+    if let Some(cat) = cat_filter.map(|s| s.trim()).filter(|s| !s.is_empty()) {
         sql.push_str(&format!(
-            "AND i.category_id IN (SELECT id FROM shop_categories WHERE profile_id = ?1 AND (name LIKE ?{} OR slug LIKE ?{})) ",
+            "AND i.category_id IN (SELECT id FROM shop_categories WHERE profile_id = ?1 AND (LOWER(name) LIKE LOWER(?{}) OR LOWER(slug) LIKE LOWER(?{}))) ",
             param_idx, param_idx
         ));
         params.push(TursoParam::Text(format!("%{}%", cat)));
     }
 
-    sql.push_str("GROUP BY i.id, i.sku, i.name ORDER BY i.name ASC LIMIT 50");
+    sql.push_str("GROUP BY i.id, i.sku, i.name, i.price, i.default_mrp, i.pack_size, i.barcode ORDER BY i.name ASC LIMIT 50");
 
     let mut rows = conn.query(&sql, params).await.map_err(|e| e.to_string())?;
 
@@ -981,12 +1088,20 @@ pub async fn inventory_get_levels(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
         let id: String = row.get(0).map_err(|e| e.to_string())?;
         let sku: Option<String> = row.get(1).unwrap_or(None);
         let name: String = row.get(2).unwrap_or_else(|_| "Unnamed Item".to_string());
-        let qty: f64 = row.get(3).unwrap_or(0.0);
+        let price: f64 = row.get(3).unwrap_or(0.0);
+        let mrp: f64 = row.get(4).unwrap_or(0.0);
+        let pack_size: String = row.get(5).unwrap_or_default();
+        let barcode: String = row.get(6).unwrap_or_default();
+        let qty: f64 = row.get(7).unwrap_or(0.0);
 
         items.push(json!({
             "id": id,
             "sku": sku,
             "name": name,
+            "price": price,
+            "mrp": mrp,
+            "pack_size": pack_size,
+            "barcode": barcode,
             "quantity_on_hand": qty
         }));
     }
@@ -1358,6 +1473,120 @@ async fn shop_create_new_bill_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Val
         tax_amount: f64,
     }
 
+    let root_confirm_create_new = args
+        .get("confirm_create_new")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    // Pre-flight resolution over ALL bill lines before deducting stock or writing document lines.
+    enum PreResolvedBillItem {
+        Existing(MatchedItem),
+        CreateNew,
+    }
+    let mut pre_resolved_bill: Vec<PreResolvedBillItem> = Vec::with_capacity(raw_lines.len());
+    let mut confirm_msgs: Vec<String> = Vec::new();
+
+    for (idx, line_val) in raw_lines.iter().enumerate() {
+        let item_ref = line_val
+            .get("item")
+            .and_then(Value::as_str)
+            .or_else(|| line_val.get("name").and_then(Value::as_str))
+            .or_else(|| line_val.get("item_name").and_then(Value::as_str))
+            .or_else(|| line_val.get("sku").and_then(Value::as_str))
+            .ok_or_else(|| format!("Line {}: missing item name/sku", idx + 1))?;
+
+        let custom_price = line_val
+            .get("price").and_then(Value::as_f64)
+            .or_else(|| line_val.get("price").and_then(Value::as_i64).map(|p| p as f64))
+            .or_else(|| line_val.get("unit_price").and_then(Value::as_f64))
+            .or_else(|| line_val.get("unit_price").and_then(Value::as_i64).map(|p| p as f64))
+            .or_else(|| line_val.get("rate").and_then(Value::as_f64))
+            .or_else(|| line_val.get("rate").and_then(Value::as_i64).map(|r| r as f64));
+
+        let explicit_sku = line_val
+            .get("sku").and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let line_confirm_new = line_val
+            .get("confirm_create_new")
+            .and_then(Value::as_bool)
+            .unwrap_or(root_confirm_create_new);
+
+        match match_catalog_item(
+            conn,
+            profile_id,
+            item_ref,
+            explicit_sku.as_deref(),
+            None,
+            None,
+            true,
+        )
+        .await?
+        {
+            ItemMatchOutcome::Exact(m) => {
+                let eff_price = custom_price.filter(|&p| p > 0.0).unwrap_or(m.price);
+                if eff_price <= 0.0 {
+                    return Err(format!(
+                        "NEEDS_PRICE: Product '{}' exists in your catalog but has no selling price set. \
+                         Ask the user: \"'{}' has no price in your catalog. \
+                         What price should I use for this bill? \
+                         I'll set it and complete the bill for you.\"",
+                        m.name, item_ref
+                    ));
+                }
+                pre_resolved_bill.push(PreResolvedBillItem::Existing(m));
+            }
+            ItemMatchOutcome::Ambiguous(candidates) => {
+                if line_confirm_new {
+                    if custom_price.filter(|&p| p > 0.0).is_some() {
+                        pre_resolved_bill.push(PreResolvedBillItem::CreateNew);
+                    } else {
+                        return Err(format!(
+                            "NEEDS_PRODUCT_CREATION: Product '{}' was not found in your catalog. \
+                             Ask the user: \"'{}' is not in your catalog yet. Should I add it? \
+                             If yes, just tell me the selling price and I'll create the product and complete the bill for you.\"",
+                            item_ref, item_ref
+                        ));
+                    }
+                } else {
+                    let cand_desc: Vec<String> = candidates
+                        .iter()
+                        .map(|c| format!("'{}' (SKU: {}, price: ₹{:.2})", c.name, c.sku, c.price))
+                        .collect();
+                    confirm_msgs.push(format!(
+                        "Line {} ('{}') closely matches existing catalog product(s): {}",
+                        idx + 1,
+                        item_ref.trim(),
+                        cand_desc.join(", ")
+                    ));
+                    pre_resolved_bill.push(PreResolvedBillItem::CreateNew);
+                }
+            }
+            ItemMatchOutcome::NotFound => {
+                if custom_price.filter(|&p| p > 0.0).is_some() {
+                    pre_resolved_bill.push(PreResolvedBillItem::CreateNew);
+                } else {
+                    return Err(format!(
+                        "NEEDS_PRODUCT_CREATION: Product '{}' was not found in your catalog. \
+                         Ask the user: \"'{}' is not in your catalog yet. Should I add it? \
+                         If yes, just tell me the selling price and I'll create the product and complete the bill for you.\"",
+                        item_ref, item_ref
+                    ));
+                }
+            }
+        }
+    }
+
+    if !confirm_msgs.is_empty() {
+        return Err(format!(
+            "NEEDS_PRODUCT_CONFIRMATION: Possible duplicate product(s) on this sale bill:\n{}\n\
+             Ask the user which existing product to bill (re-run using its exact SKU or name) \
+             OR confirm adding a new product (re-run with confirm_create_new: true and its price).",
+            confirm_msgs.join("\n")
+        ));
+    }
+
     let mut bill_lines: Vec<BillLine> = Vec::new();
     let mut subtotal = 0.0_f64;
 
@@ -1421,29 +1650,12 @@ async fn shop_create_new_bill_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Val
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
-        // ── Resolve item: check catalog first, then decide whether to create ────
-        // Try to find item by sku/id/name without creating
-        let mut existing_rows = conn
-            .query(
-                "SELECT id, name, sku, price FROM shop_items \
-                 WHERE profile_id = ?1 AND (sku = ?2 OR id = ?2 OR LOWER(name) = LOWER(?2) OR name LIKE ?3) \
-                 ORDER BY CASE WHEN sku = ?2 THEN 0 WHEN id = ?2 THEN 1 WHEN LOWER(name) = LOWER(?2) THEN 2 ELSE 3 END \
-                 LIMIT 1",
-                turso_params![profile_id, item_ref, format!("%{}%", item_ref)],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let (item_id, item_name, sku_str, catalog_price) =
-            if let Some(row) = existing_rows.next().await.map_err(|e| e.to_string())? {
-                // ✅ Product exists in catalog
-                let id: String = row.get(0).map_err(|e| e.to_string())?;
-                let name: String = row.get(1).unwrap_or_else(|_| item_ref.to_string());
-                let sku: Option<String> = row.get(2).unwrap_or(None);
-                let price: f64 = row.get(3).unwrap_or(0.0);
-                (id, name, sku.unwrap_or_default(), price)
-            } else if custom_price.filter(|&p| p > 0.0).is_some() {
-                // ⚠️ Product NOT in catalog but user gave a custom price → auto-create
+        // ── Resolve item from pre-flight result ────────────────────────────────
+        let (item_id, item_name, sku_str, catalog_price) = match &pre_resolved_bill[idx] {
+            PreResolvedBillItem::Existing(m) => {
+                (m.id.clone(), m.name.clone(), m.sku.clone(), m.price)
+            }
+            PreResolvedBillItem::CreateNew => {
                 let item_params = ItemCreationParams {
                     user_id: Some(ctx.agent_user_id.clone()),
                     explicit_sku: explicit_sku.clone(),
@@ -1452,21 +1664,11 @@ async fn shop_create_new_bill_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Val
                     ..Default::default()
                 };
                 let (iid, iname, isku) =
-                    resolve_or_create_item_with_params(conn, profile_id, item_ref, item_params).await?;
+                    create_catalog_item_with_params(conn, profile_id, item_ref, item_params).await?;
                 let cp = custom_price.unwrap_or(0.0);
                 (iid, iname, isku, cp)
-            } else {
-                // ❌ Product NOT found AND no price given →
-                // Return a message the agent will use to ask the user:
-                //   "Product X not found. Should I add it? Tell me the price."
-                // User just says "yes, ₹150" → agent retries with price filled in.
-                return Err(format!(
-                    "NEEDS_PRODUCT_CREATION: Product '{}' was not found in your catalog. \
-                     Ask the user: \"'{}' is not in your catalog yet. Should I add it? \
-                     If yes, just tell me the selling price and I'll create the product and complete the bill for you.\"",
-                    item_ref, item_ref
-                ));
-            };
+            }
+        };
 
         // ── Effective base price: custom override OR catalog price ────────────
         let base_price = custom_price.filter(|&p| p > 0.0).unwrap_or(catalog_price);
@@ -1721,29 +1923,34 @@ pub async fn product_update_pricing(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
     let conn = ctx.user_db;
     let profile_id = &ctx.profile_id;
 
-    // 1. Resolve item
-    let mut rows = conn
-        .query(
-            "SELECT id, name, sku, cost_price, price, default_mrp FROM shop_items \
-             WHERE profile_id = ?1 AND (sku = ?2 OR id = ?2 OR LOWER(name) = LOWER(?2) OR name LIKE ?3) \
-             ORDER BY CASE WHEN sku = ?2 THEN 0 WHEN id = ?2 THEN 1 WHEN LOWER(name) = LOWER(?2) THEN 2 ELSE 3 END LIMIT 1",
-            turso_params![profile_id, sku_or_item, format!("%{}%", sku_or_item)],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let (item_id, item_name, sku_str, curr_cost, curr_price, curr_mrp) = if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-        (
-            row.get::<String>(0).map_err(|e| e.to_string())?,
-            row.get::<String>(1).unwrap_or_else(|_| sku_or_item.to_string()),
-            row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default(),
-            row.get::<f64>(3).unwrap_or(0.0),
-            row.get::<f64>(4).unwrap_or(0.0),
-            row.get::<f64>(5).unwrap_or(0.0),
-        )
-    } else {
-        return Err(format!("Item '{}' not found in product catalog", sku_or_item));
-    };
+    // 1. Resolve active item
+    let (item_id, item_name, sku_str, curr_cost, curr_price, curr_mrp) =
+        if let ItemMatchOutcome::Exact(m) =
+            match_catalog_item(conn, profile_id, sku_or_item, None, None, None, true).await?
+        {
+            let mut rows = conn
+                .query(
+                    "SELECT COALESCE(cost_price, 0.0), COALESCE(price, 0.0), COALESCE(default_mrp, 0.0) \
+                     FROM shop_items WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                    turso_params![m.id.clone(), profile_id],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+                (
+                    m.id,
+                    m.name,
+                    m.sku,
+                    row.get::<f64>(0).unwrap_or(0.0),
+                    row.get::<f64>(1).unwrap_or(0.0),
+                    row.get::<f64>(2).unwrap_or(0.0),
+                )
+            } else {
+                return Err(format!("Item '{}' not found in product catalog", sku_or_item));
+            }
+        } else {
+            return Err(format!("Item '{}' not found in product catalog", sku_or_item));
+        };
 
     let new_cost_price = args
         .get("cost_price")
@@ -1949,5 +2156,92 @@ mod tests {
         .await
         .unwrap();
         assert!(res3["customer_id"].is_null());
+    }
+
+    #[tokio::test]
+    async fn test_receive_purchase_invoice_prevents_duplicates_and_learns_vendor_alias() {
+        let srv = start_sqlite_pipeline_server();
+        let url = format!("http://127.0.0.1:{}", srv.port);
+        let user_db = UserDb::connect(&url, "test").await.unwrap();
+        let conn = user_db.conn().unwrap();
+        schema::provision_all(&conn).await.unwrap();
+
+        let ctx = ToolCtx {
+            user_db: &conn,
+            profile_id: "p_dup_test".to_string(),
+            agent_user_id: "agent".to_string(),
+            agent_name: "Shop Agent".to_string(),
+            media_attachment_id: None,
+            media_attachment_url: None,
+        };
+
+        // Seed canonical product "D.D 25MG VIAL" and "Deecadurabolin 25mg" (and "D.D 50MG VIAL")
+        conn.execute(
+            "INSERT INTO shop_items (id, profile_id, name, slug, sku, price, cost_price, is_active, archived) \
+             VALUES ('item_dd25', 'p_dup_test', 'D.D 25MG VIAL', 'item-dd-25mg', 'DD25SKU001', 252.66, 200.0, 1, 0), \
+                    ('item_dd50', 'p_dup_test', 'D.D 50MG VIAL', 'item-dd-50mg', 'DD50SKU001', 508.13, 400.0, 1, 0)",
+            turso_params![],
+        )
+        .await
+        .unwrap();
+
+        // 1. Exact normalized match ("D.D 50MG VIAL (ignore read notes)" + "D.D. 25 MG VIAL 1X1ML") must reuse existing SKUs cleanly
+        let r1 = inventory_receive_purchase_invoice(
+            json!({
+                "vendor_name": "Med Supply Co",
+                "invoice_number": "INV-101",
+                "line_items": [
+                    { "item": "D.D. 25 MG VIAL 1X1ML", "quantity": 5, "unit_cost": 205.0 },
+                    { "item": "D.D 50MG VIAL (ignore read notes)", "quantity": 3, "unit_cost": 410.0 }
+                ]
+            }),
+            &ctx,
+        )
+        .await
+        .expect("normalized matches should reuse without error");
+
+        let received = r1["items_received"].as_array().unwrap();
+        assert_eq!(received[0]["sku"], json!("DD25SKU001"));
+        assert_eq!(received[1]["sku"], json!("DD50SKU001"));
+
+        // 2. OCR near-match ("I.D. 25MG VIAL 1X1ML") must trigger NEEDS_PRODUCT_CONFIRMATION and NOT create a duplicate
+        let err = inventory_receive_purchase_invoice(
+            json!({
+                "vendor_name": "Med Supply Co",
+                "invoice_number": "INV-102",
+                "line_items": [
+                    { "item": "I.D. 25MG VIAL 1X1ML", "quantity": 4, "unit_cost": 205.0 }
+                ]
+            }),
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.starts_with("NEEDS_PRODUCT_CONFIRMATION:"), "got: {}", err);
+        assert!(err.contains("DD25SKU001"));
+        assert!(!err.contains("DD50SKU001"), "25mg must never suggest 50mg candidate");
+
+        // Confirm count of shop_items is still 2 (no orphan/duplicate created)
+        let mut cnt_rows = conn
+            .query("SELECT COUNT(*) FROM shop_items WHERE profile_id = 'p_dup_test'", turso_params![])
+            .await
+            .unwrap();
+        assert_eq!(cnt_rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 2);
+
+        // 3. Re-running with confirm_create_new: true succeeds when user confirms it is distinct
+        let r2 = inventory_receive_purchase_invoice(
+            json!({
+                "vendor_name": "Med Supply Co",
+                "invoice_number": "INV-102",
+                "confirm_create_new": true,
+                "line_items": [
+                    { "item": "I.D. 25MG VIAL 1X1ML", "quantity": 4, "unit_cost": 205.0 }
+                ]
+            }),
+            &ctx,
+        )
+        .await
+        .expect("confirm_create_new should allow creation");
+        assert_eq!(r2["items_received"].as_array().unwrap().len(), 1);
     }
 }

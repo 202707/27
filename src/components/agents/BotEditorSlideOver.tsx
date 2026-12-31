@@ -344,6 +344,51 @@ export interface BotEditorSlideOverProps {
   onMemoryCleared$?: PropFunction<(updated: BotRow) => void>;
 }
 
+/** Shared Publish-to-Cloud toggle card rendered identically in Settings and Routine tabs. */
+function renderPublishToCloudCard(opts: {
+  isPublished: boolean;
+  isActive: boolean;
+  isCliProvider: boolean;
+  triggerType: "manual" | "cron";
+  onToggle$: PropFunction<() => void>;
+}) {
+  const canPublish = opts.isActive && !opts.isCliProvider;
+  return (
+    <div
+      class="bes-switch-card"
+      style={!canPublish ? "opacity:0.7;" : undefined}
+    >
+      <div>
+        <div class="bes-switch-title">Publish to Cloud Workflows</div>
+        <div class="bes-switch-sub">
+          {opts.isCliProvider
+            ? "CLI bots run locally in your app and cannot run on Cloudflare Workers."
+            : opts.triggerType === "cron"
+              ? "Run scheduled routines 24/7 on your deployed Cloudflare Worker & allow Cloud team delegation."
+              : "Publish to your deployed Cloudflare Worker so Cloud bots & Workflows can delegate to this bot."}
+        </div>
+      </div>
+      <button
+        type="button"
+        class="bes-switch"
+        role="switch"
+        aria-checked={opts.isPublished && canPublish}
+        disabled={!canPublish}
+        title={
+          opts.isCliProvider
+            ? "CLI bots cannot run on Cloudflare Workers"
+            : !opts.isActive
+              ? "Activate bot first to publish"
+              : "Publish bot to Cloudflare Workers"
+        }
+        onClick$={opts.onToggle$}
+      >
+        <span class="bes-switch-thumb" />
+      </button>
+    </div>
+  );
+}
+
 function toLocalSlug(s: string): string {
   return s
     .trim()
@@ -503,8 +548,9 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
   const hostedProviders = AGENT_PROVIDER_OPTIONS.filter((p) => !p.id.startsWith("cli_"));
   const modelsForProvider =
     AGENT_MODEL_OPTIONS[state.provider] || AGENT_MODEL_OPTIONS.openrouter || [];
+  const providerLower = state.provider.trim().toLowerCase();
   const isCliProvider =
-    state.provider.startsWith("cli:") || state.provider.startsWith("cli_");
+    providerLower.startsWith("cli:") || providerLower.startsWith("cli_");
 
   const handleSubmit$ = $(async () => {
     errorMsg.value = null;
@@ -563,14 +609,37 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
       scheduleCron: cronClean || null,
       scheduleTz: state.scheduleTz.trim() || null,
       userPrompt: state.userPrompt.trim() || null,
-      isPublished:
-        state.isActive && !isCliProvider && state.triggerType === "cron"
-          ? state.isPublished
-          : false,
+      isPublished: state.isActive && !isCliProvider ? state.isPublished : false,
       clearRoutinePause: state.reEnableRoutine || undefined,
       routineMaxCostPerRun: maxRunCost,
       routineDailySpendCap: dailySpendCap,
     });
+  });
+
+  const handleTogglePublishToCloud$ = $(async () => {
+    if (isCliProvider || !state.isActive) {
+      state.isPublished = false;
+      return;
+    }
+    if (state.isPublished) {
+      state.isPublished = false;
+      return;
+    }
+    errorMsg.value = null;
+    state.isPublished = true;
+    try {
+      const cap = await checkWorkerBotPublishReady();
+      if (!cap?.ok || !cap?.bot_routines) {
+        state.isPublished = false;
+        errorMsg.value = "Redeploy your Worker to enable cloud bots.";
+      }
+    } catch (err: any) {
+      state.isPublished = false;
+      errorMsg.value =
+        typeof err === "string"
+          ? err
+          : err?.message || "Redeploy your Worker to enable cloud bots.";
+    }
   });
 
   const handleForgetAll$ = $(async () => {
@@ -916,73 +985,13 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
               </button>
             </div>
 
-            <div
-              class="bes-switch-card"
-              style={
-                isCliProvider || !state.isActive || state.triggerType !== "cron"
-                  ? "opacity:0.7;"
-                  : undefined
-              }
-            >
-              <div>
-                <div class="bes-switch-title">Publish to Cloud Workflows</div>
-                <div class="bes-switch-sub">
-                  {isCliProvider
-                    ? "CLI bots run locally in your app and cannot run on Cloudflare Workers."
-                    : state.triggerType !== "cron"
-                      ? "Enable a Scheduled Routine (Cron) in the Routine tab first to publish to Cloud Workflows."
-                      : "Run scheduled routines 24/7 on your deployed Cloudflare Worker & allow Cloud team delegation."}
-                </div>
-              </div>
-              <button
-                type="button"
-                class="bes-switch"
-                role="switch"
-                aria-checked={
-                  state.isPublished &&
-                  state.isActive &&
-                  !isCliProvider &&
-                  state.triggerType === "cron"
-                }
-                disabled={isCliProvider || !state.isActive || state.triggerType !== "cron"}
-                title={
-                  isCliProvider
-                    ? "CLI bots cannot run on Cloudflare Workers"
-                    : !state.isActive
-                      ? "Activate bot first to publish"
-                      : state.triggerType !== "cron"
-                        ? "Enable a Scheduled Routine (Cron) first to publish"
-                        : "Publish bot to Cloudflare Workers"
-                }
-                onClick$={async () => {
-                  if (isCliProvider || !state.isActive || state.triggerType !== "cron") {
-                    state.isPublished = false;
-                    return;
-                  }
-                  if (state.isPublished) {
-                    state.isPublished = false;
-                    return;
-                  }
-                  errorMsg.value = null;
-                  state.isPublished = true;
-                  try {
-                    const cap = await checkWorkerBotPublishReady();
-                    if (!cap?.ok || !cap?.bot_routines) {
-                      state.isPublished = false;
-                      errorMsg.value = "Redeploy your Worker to enable cloud bots.";
-                    }
-                  } catch (err: any) {
-                    state.isPublished = false;
-                    errorMsg.value =
-                      typeof err === "string"
-                        ? err
-                        : err?.message || "Redeploy your Worker to enable cloud bots.";
-                  }
-                }}
-              >
-                <span class="bes-switch-thumb" />
-              </button>
-            </div>
+            {renderPublishToCloudCard({
+              isPublished: state.isPublished,
+              isActive: state.isActive,
+              isCliProvider,
+              triggerType: state.triggerType,
+              onToggle$: handleTogglePublishToCloud$,
+            })}
           </>
         ) : activeTab.value === "routine" ? (
           <div class="bes-group" style="gap:0.85rem;">
@@ -1061,9 +1070,6 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
                   value={state.triggerType}
                   onChange$={(_, el) => {
                     state.triggerType = el.value === "cron" ? "cron" : "manual";
-                    if (state.triggerType !== "cron") {
-                      state.isPublished = false;
-                    }
                   }}
                 >
                   <option value="manual">Manual only (chat on demand)</option>
@@ -1174,36 +1180,22 @@ export const BotEditorSlideOver = component$<BotEditorSlideOverProps>((props) =>
                   </div>
                 </div>
 
-                <div class="bes-switch-card" style="opacity:0.7;">
-                  <div>
-                    <div class="bes-switch-title" style="display:flex;align-items:center;gap:0.4rem;">
-                      <span>Publish to Cloud Workflows</span>
-                      <span style="font-size:0.66rem;font-weight:600;padding:0.1rem 0.4rem;border-radius:999px;border:1px solid var(--border);background:var(--surface-3);color:var(--text-secondary);">
-                        Coming soon
-                      </span>
-                    </div>
-                    <div class="bes-switch-sub">
-                      24/7 Cloudflare Workers execution for bot routines is coming soon. Routines currently run locally while BusinessKit is open.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    class="bes-switch"
-                    role="switch"
-                    aria-checked={false}
-                    disabled
-                    title="Cloud bot routines coming soon"
-                  >
-                    <span class="bes-switch-thumb" />
-                  </button>
-                </div>
+                {renderPublishToCloudCard({
+                  isPublished: state.isPublished,
+                  isActive: state.isActive,
+                  isCliProvider,
+                  triggerType: state.triggerType,
+                  onToggle$: handleTogglePublishToCloud$,
+                })}
 
                 <span class="bes-hint">
                   {isCliProvider
                     ? "CLI bots run locally in background only while the desktop app is open."
                     : !state.isActive
                       ? "Bot is inactive — turn on Active in Bot Settings before activating its schedule."
-                      : "Local App-Background mode: runs automatically every minute when due while BusinessKit is open, using this bot's full instructions, memory, and session history."}
+                      : state.isPublished
+                        ? "Cloud Workflows mode: scheduled cron runs execute 24/7 on your deployed Cloudflare Worker using this bot's instructions, memory, and session summaries."
+                        : "Local App-Background mode: runs automatically every minute when due while BusinessKit is open, using this bot's full instructions, memory, and session history."}
                 </span>
               </>
             ) : (

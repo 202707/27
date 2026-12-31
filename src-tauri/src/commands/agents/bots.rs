@@ -1,9 +1,10 @@
 // src-tauri/src/commands/agents/bots.rs
 //
-// App-only Bots (`agents` rows with `is_bot = 1, is_published = 0`).
-// Bots run interactively inside the desktop app via `agent_chat_sessions` (`agent_id` FK),
-// carry condensed markdown memory (`<= 4,000` chars), never appear in Cloud Automations or
-// Cloudflare Workers, and pause send-class actions into `agent_tasks` (`awaiting_approval`).
+// Specialized Bots (`agents` rows with `is_bot = 1`) & Bot Groups (`bot_groups`).
+// Interactive chats and local routines run inside the desktop app via `agent_chat_sessions`,
+// while cron-scheduled bots with `is_published = 1` also run on the unified Cloudflare Worker
+// (`bot-runner.ts` + `/automation/capabilities`). Memory (`<= 4,000` chars), session summaries,
+// delegation safeguards, and send/publish approval gates (`agent_tasks`) apply across both surfaces.
 
 use crate::commands::agents::automations::normalize_approval_mode;
 use crate::commands::agents::chat::ChatSession;
@@ -3817,10 +3818,15 @@ async fn resolve_bot_routine_fields(
     };
 
     let want_publish = publish_requested.unwrap_or(false);
+    if want_publish && mode == "cli" {
+        return Err("CLI bots run locally only and cannot be published to Cloud Workflows.".into());
+    }
     if trigger_type != "cron" {
-        if want_publish {
-            return Err("Enable a Scheduled Routine (Cron) before publishing a bot to Cloud Workflows.".into());
-        }
+        let is_published = if is_active && want_publish && mode != "cli" {
+            1
+        } else {
+            0
+        };
         return Ok(BotRoutineFields {
             mode,
             trigger_type,
@@ -3828,7 +3834,7 @@ async fn resolve_bot_routine_fields(
             schedule_tz: eff_tz,
             user_prompt,
             next_run_at: None,
-            is_published: 0,
+            is_published,
         });
     }
 
@@ -5232,7 +5238,7 @@ mod tests {
 
         let state = Arc::new(crate::AppState::new_empty());
 
-        // 1. Guardrails: CLI bot cannot be published; manual bot cannot be published; invalid cron fails
+        // 1. Guardrails: CLI bot cannot be published; invalid cron fails; manual hosted bot CAN be published for Cloud delegation
         assert!(
             resolve_bot_routine_fields(
                 &state, &conn, &pid, "cli:claude", Some("cron"), Some("*/15 * * * *"), None, Some("Check logs"), Some(true), true
@@ -5240,9 +5246,14 @@ mod tests {
         );
         assert!(
             resolve_bot_routine_fields(
-                &state, &conn, &pid, "openrouter", Some("manual"), None, None, None, Some(true), true
+                &state, &conn, &pid, "cli:claude", Some("manual"), None, None, None, Some(true), true
             ).await.is_err()
         );
+        let manual_published = resolve_bot_routine_fields(
+            &state, &conn, &pid, "openrouter", Some("manual"), None, None, None, Some(true), true
+        ).await.expect("Active hosted manual bot can be published for Cloud delegation");
+        assert_eq!(manual_published.is_published, 1);
+        assert_eq!(manual_published.next_run_at, None);
         assert!(
             resolve_bot_routine_fields(
                 &state, &conn, &pid, "openrouter", Some("cron"), Some("bad-cron"), None, None, Some(false), true

@@ -76,6 +76,7 @@ pub fn registry() -> Vec<ToolSpec> {
                     "invoice_date": { "type": "string", "description": "Invoice date (e.g. '2026-09-11' or ISO date), optional." },
                     "location": { "type": "string", "description": "Warehouse / store name, optional (defaults to Main Warehouse)." },
                     "media_id": { "type": "string", "description": "Associated media/attachment ID from uploaded invoice document, optional (automatically linked if user uploaded an invoice file)." },
+                    "confirm_create_new": { "type": "boolean", "description": "Set true ONLY after user confirms creating a brand-new product when NEEDS_PRODUCT_CONFIRMATION lists similar existing items." },
                     "default_markup_pct": { "type": "number", "description": "Default markup % applied to cost_price to compute selling price for shop_items.price (e.g. 20 for cost + 20%), optional." },
                     "grand_total": { "type": "number", "description": "Total final invoice payable amount (after discounts and taxes, e.g. 5091.84), optional." },
                     "subtotal": { "type": "number", "description": "Pre-tax/discount subtotal, optional." },
@@ -108,7 +109,8 @@ pub fn registry() -> Vec<ToolSpec> {
                                 "pack_size": { "type": "string", "description": "Packaging size (e.g. '10x10', '10 TAB'), optional." },
                                 "conversion_factor": { "type": "number", "description": "Units per pack (e.g. 10 tablets per strip), optional." },
                                 "hsn_sac_code": { "type": "string", "description": "HSN/SAC code, optional." },
-                                "barcode": { "type": "string", "description": "Barcode / EAN / UPC, optional." }
+                                "barcode": { "type": "string", "description": "Barcode / EAN / UPC, optional." },
+                                "confirm_create_new": { "type": "boolean", "description": "Override duplicate guard for this specific line item only after user confirms." }
                             },
                             "required": ["item", "quantity"]
                         },
@@ -220,6 +222,7 @@ pub fn registry() -> Vec<ToolSpec> {
                     "bill_discount_pct": { "type": "number", "description": "Optional bill-level discount % applied to the total after all line totals (e.g. 5 for 5%)." },
                     "bill_discount_amt": { "type": "number", "description": "Optional flat bill-level discount amount in ₹ (used only if bill_discount_pct is 0)." },
                     "media_id": { "type": "string", "description": "Media/attachment ID if user uploaded a bill image (auto-linked if present)." },
+                    "confirm_create_new": { "type": "boolean", "description": "Set true ONLY after user confirms adding a new product when NEEDS_PRODUCT_CONFIRMATION lists similar catalog items." },
                     "notes": { "type": "string", "description": "Optional bill notes or remarks." },
                     "line_items": {
                         "type": "array",
@@ -2498,13 +2501,13 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
     let all = registry();
 
     let target_names: Option<&[&str]> = match cmd {
-        "/add-inventory-from-invoice" | "/receive-stock" => Some(&["inventory_receive_purchase_invoice"]),
+        "/add-inventory-from-invoice" | "/receive-stock" => Some(&["inventory_get_levels", "inventory_receive_purchase_invoice"]),
         "/update-price" | "/set-price" => Some(&["product_update_pricing"]),
         "/check-stock" | "/inventory" => Some(&["inventory_get_levels"]),
         "/adjust-stock" | "/stock-adjustment" => Some(&["inventory_add_stock"]),
         "/create-invoice" | "/bill" => Some(&["invoice_create"]),
         "/send-invoice" => Some(&["invoice_send"]),
-        "/create-new-bill" | "/new-bill" | "/sale" => Some(&["shop_create_new_bill"]),
+        "/create-new-bill" | "/new-bill" | "/sale" => Some(&["inventory_get_levels", "shop_create_new_bill"]),
         "/add-contact" | "/create-lead" => Some(&["contact_create"]),
         "/update-contact" => Some(&["contact_update"]),
         "/crm" => Some(&["crm_search_contacts", "crm_list_deals", "crm_list_tasks", "crm_list_stale"]),
@@ -3078,8 +3081,8 @@ mod tests {
     #[test]
     fn test_fast_path_slash_command_resolves_single_tool() {
         let fast = tools_for_slash_command("/add-inventory-from-invoice Apple 5 pcs").unwrap();
-        assert_eq!(fast.len(), 1);
-        assert_eq!(fast[0].name, "inventory_receive_purchase_invoice");
+        let inv_names: Vec<&str> = fast.iter().map(|t| t.name).collect();
+        assert_eq!(inv_names, vec!["inventory_receive_purchase_invoice", "inventory_get_levels"]);
 
         let fast_stock = tools_for_slash_command("/check-stock").unwrap();
         assert_eq!(fast_stock.len(), 1);
@@ -3100,12 +3103,12 @@ mod tests {
         assert_eq!(fast_pub_page.len(), 2);
 
         let fast_bill = tools_for_slash_command("/create-new-bill 5 Tellzy 40 Tab 1258.83 -15%").unwrap();
-        assert_eq!(fast_bill.len(), 1);
-        assert_eq!(fast_bill[0].name, "shop_create_new_bill");
+        let bill_names: Vec<&str> = fast_bill.iter().map(|t| t.name).collect();
+        assert_eq!(bill_names, vec!["inventory_get_levels", "shop_create_new_bill"]);
 
         let fast_sale = tools_for_slash_command("/new-bill").unwrap();
-        assert_eq!(fast_sale.len(), 1);
-        assert_eq!(fast_sale[0].name, "shop_create_new_bill");
+        let sale_names: Vec<&str> = fast_sale.iter().map(|t| t.name).collect();
+        assert_eq!(sale_names, vec!["inventory_get_levels", "shop_create_new_bill"]);
 
         let fast_blog = tools_for_slash_command("/write-blog Launch announcement").unwrap();
         assert_eq!(fast_blog.len(), 1);

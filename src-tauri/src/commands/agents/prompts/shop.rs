@@ -35,13 +35,19 @@ pub fn shop_command_directive(trimmed: &str) -> Option<&'static str> {
     if trimmed.starts_with("/add-inventory-from-invoice") {
         Some(
             "=== ACTIVE COMMAND DIRECTIVE: /add-inventory-from-invoice ===\n\
-             The user provided a purchase invoice. Parse all items, quantities, rates, taxes, and discounts, and execute `inventory_receive_purchase_invoice`.\n\
+             The user provided a purchase invoice. Parse all items, quantities, rates, taxes, and discounts.\n\
+             BEFORE calling `inventory_receive_purchase_invoice`:\n\
+             1. Call `inventory_get_levels` for item names/keywords (especially abbreviations, OCR text, or brand+dosage items) to find existing active catalog products and reuse their exact SKU or name instead of creating duplicates.\n\
+             2. Strip parenthetical notes like `(ignore read notes)` from product names, and keep dosage strengths (`25mg` vs `50mg`) and forms (`Tab` vs `Amp`/`Vial`) strictly distinct.\n\
+             3. If `inventory_receive_purchase_invoice` returns `NEEDS_PRODUCT_CONFIRMATION`, ask the user whether to link to the listed existing product(s) or confirm creating a new product (`confirm_create_new: true`).\n\
              ==============================================================\n\n",
         )
     } else if trimmed.starts_with("/create-new-bill") {
         Some(
             "=== ACTIVE COMMAND DIRECTIVE: /create-new-bill ===\n\
-             Execute `shop_create_new_bill` for the specified sales items.\n\
+             BEFORE calling `shop_create_new_bill`, use `inventory_get_levels` to match any abbreviated or ambiguous product names against existing catalog items by exact SKU or name so duplicate products are not created.\n\
+             Keep dosage strengths (`25mg` vs `50mg`) and forms distinct. If `shop_create_new_bill` returns `NEEDS_PRODUCT_CONFIRMATION`, ask the user to pick an existing product or confirm adding a new one.\n\
+             Execute `shop_create_new_bill` for the verified sales items.\n\
              ==================================================\n\n",
         )
     } else {
