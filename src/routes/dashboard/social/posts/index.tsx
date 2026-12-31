@@ -100,8 +100,16 @@ export default component$(() => {
   const fetchPosts = $(async () => {
     loadingPosts.value = true;
     try {
-      const res = await invoke("list_social_posts", { limit: 50 });
-      posts.value = res as any[];
+      const res = (await invoke("list_social_posts", { limit: 50 })) as any[];
+      posts.value = res;
+      const editId = loc.url.searchParams.get("edit");
+      if (editId && !editingPost.value) {
+        const match = res.find((p: any) => String(p.id) === String(editId));
+        if (match) {
+          editingPost.value = match;
+          isComposeOpen.value = true;
+        }
+      }
     } catch (e) {
       console.error("Failed to list posts", e);
     } finally {

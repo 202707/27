@@ -385,20 +385,24 @@ export default component$(() => {
                 <span style="font-size:0.95rem; font-weight:700; color:var(--text-primary);">AI Review Queue</span>
                 <Link
                   href="/dashboard/social/posts/?approval=pending"
-                  class="btn-inline"
-                  style="text-decoration:none; color:var(--accent); border-color:rgba(59,130,246,0.35); background:rgba(59,130,246,0.08);"
+                  style="display:inline-flex; align-items:center; justify-content:center; height:1.75rem; padding:0 0.6rem; border-radius:0.5rem; font-size:0.72rem; font-weight:500; text-decoration:none; color:var(--text-primary); border:1px solid var(--border); background:var(--surface-2); white-space:nowrap; box-sizing:border-box;"
                   title="View posts awaiting approval"
                 >
                   {reviewCount} pending
                 </Link>
                 {store.today?.config && (
-                  <span class="btn-inline" style="cursor:default; color:var(--text-secondary);">
+                  <span style="display:inline-flex; align-items:center; justify-content:center; height:1.75rem; padding:0 0.6rem; border-radius:0.5rem; font-size:0.72rem; font-weight:500; color:var(--text-secondary); border:1px solid var(--border); background:var(--surface-2); white-space:nowrap; box-sizing:border-box;">
                     LLM today: {store.today.config.daily_llm_used}/{store.today.config.daily_llm_cap}
                   </span>
                 )}
               </div>
               <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-                <Link href="/dashboard/social/posts/" class="btn-inline" style="text-decoration:none;">Draft with AI</Link>
+                <Link
+                  href="/dashboard/social/posts/"
+                  style="display:inline-flex; align-items:center; justify-content:center; height:1.75rem; padding:0 0.6rem; border-radius:0.5rem; font-size:0.72rem; font-weight:500; text-decoration:none; color:var(--text-primary); border:1px solid var(--border); background:var(--surface-2); white-space:nowrap; box-sizing:border-box;"
+                >
+                  Draft with AI
+                </Link>
                 <button class="btn-inline" onClick$={handleRunTriage} disabled={runningTriage.value}>
                   {runningTriage.value ? "Running Triage…" : "Run AI Triage"}
                 </button>
@@ -423,74 +427,58 @@ export default component$(() => {
             ) : (
               <>
                 {store.today?.pending_posts.map((p) => {
-                  const hasZernio = p.providers.some((pr) => pr.service === "zernio");
+                  let thumbUrl = "";
+                  try {
+                    const parsedMedia = JSON.parse((p as any).media_items || "[]");
+                    if (Array.isArray(parsedMedia) && parsedMedia.length > 0) {
+                      thumbUrl = String(parsedMedia[0]?.url || parsedMedia[0] || "");
+                    }
+                  } catch {
+                    /* ignore */
+                  }
                   return (
-                    <div class="review-item" key={p.id}>
-                      <div class="review-badges">
-                        <span class="chip" style="text-transform:capitalize;">{p.platform}</span>
-                        {p.account_username && <span class="chip">@{p.account_username}</span>}
-                        <span class="chip">Source: {p.source}</span>
-                        {p.providers.map((pr) => (
-                          <span key={pr.connection_id} class="chip">
-                            {pr.service}{pr.is_primary ? " (1st)" : " (2nd)"}
-                          </span>
-                        ))}
-                        <span class="chip">{p.weighted_char_count}/{p.max_chars} chars</span>
-                        {p.composio_only_schedule_warning && (
-                          <span class="chip chip-warn">Publishes only while BusinessKit is open</span>
-                        )}
-                        {p.past_schedule_time && (
-                          <span class="chip chip-warn">Scheduled time passed: Publish Now or pick new time</span>
-                        )}
-                      </div>
-
-                      <textarea
-                        class="edit-box"
-                        value={postEdits.value[p.id] ?? p.content}
-                        onInput$={(e) => {
-                          postEdits.value = { ...postEdits.value, [p.id]: (e.target as HTMLTextAreaElement).value };
-                        }}
+                    <div
+                      key={p.id}
+                      style="display:flex; align-items:center; gap:0.65rem; padding:0.55rem 0.75rem; border-radius:0.5rem; border:1px solid var(--border); background:var(--surface-1); min-width:0;"
+                    >
+                      <div
+                        style="width:1.35rem; height:1.35rem; flex-shrink:0; display:flex; align-items:center; justify-content:center; color:var(--text-secondary);"
+                        title={p.platform}
+                        dangerouslySetInnerHTML={PLATFORM_ICONS[p.platform] || PLATFORM_ICONS.default}
                       />
-
-                      <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-                        <input
-                          type="datetime-local"
-                          value={postScheduleInputs.value[p.id] ?? ""}
-                          onChange$={(e) => {
-                            postScheduleInputs.value = { ...postScheduleInputs.value, [p.id]: (e.target as HTMLInputElement).value };
-                          }}
-                          style="height:1.9rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.375rem; color:var(--text-primary); font-size:0.75rem; padding:0 0.5rem;"
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt=""
+                          width={34}
+                          height={34}
+                          style="width:34px; height:34px; border-radius:0.35rem; object-fit:cover; flex-shrink:0; border:1px solid var(--border);"
                         />
+                      ) : null}
+                      <div style="flex:1; min-width:0; font-size:0.8rem; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                        {p.content}
+                      </div>
+                      <div style="display:flex; align-items:center; gap:0.35rem; flex-shrink:0;">
+                        <Link
+                          href="/dashboard/social/posts/?approval=pending"
+                          style="display:inline-flex; align-items:center; justify-content:center; height:1.75rem; padding:0 0.55rem; border-radius:0.5rem; font-size:0.72rem; font-weight:500; text-decoration:none; color:var(--text-primary); border:1px solid var(--border); background:var(--surface-2); white-space:nowrap; box-sizing:border-box;"
+                        >
+                          View in Posts
+                        </Link>
                         <button
+                          type="button"
                           class="btn-inline btn-inline-primary"
                           disabled={busyId.value === p.id}
                           onClick$={() => handleApprovePost(p.id, "publish", p.scheduled_for)}
                         >
-                          Approve & Publish Now
+                          Approve & Publish
                         </button>
-                        <button
-                          class="btn-inline"
-                          disabled={busyId.value === p.id}
-                          onClick$={() => handleApprovePost(p.id, "schedule", p.scheduled_for)}
+                        <Link
+                          href={`/dashboard/social/posts/?edit=${encodeURIComponent(p.id)}`}
+                          style="display:inline-flex; align-items:center; justify-content:center; height:1.75rem; padding:0 0.55rem; border-radius:0.5rem; font-size:0.72rem; font-weight:500; text-decoration:none; color:var(--text-primary); border:1px solid var(--border); background:var(--surface-2); white-space:nowrap; box-sizing:border-box;"
                         >
-                          Approve & Schedule
-                        </button>
-                        {hasZernio && (
-                          <button
-                            class="btn-inline"
-                            disabled={busyId.value === p.id}
-                            onClick$={() => handleApprovePost(p.id, "queue", p.scheduled_for)}
-                          >
-                            Add to Queue
-                          </button>
-                        )}
-                        <button
-                          class="btn-inline"
-                          disabled={busyId.value === p.id}
-                          onClick$={() => handleRejectPost(p.id)}
-                        >
-                          Reject
-                        </button>
+                          Edit
+                        </Link>
                       </div>
                     </div>
                   );

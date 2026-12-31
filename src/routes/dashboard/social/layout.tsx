@@ -56,8 +56,8 @@ export default component$(() => {
     const endSync = !showLoading || hasWarm ? beginSwrSync(SOCIAL_SWR_KEY) : null;
     try {
       const [accs, conns, todayRes] = await Promise.all([
-        invoke("list_social_accounts").catch(e => { console.error("acc err", e); return []; }),
-        invoke("list_connections").catch(e => { console.error("conn err", e); return []; }),
+        invoke("list_social_accounts").catch(e => { console.error("acc err", e); return state.accounts; }),
+        invoke("list_connections").catch(e => { console.error("conn err", e); return state.connections; }),
         socialGetToday().catch(() => state.today),
       ]);
       state.accounts = accs as any[];
@@ -65,7 +65,9 @@ export default component$(() => {
         const svc = c.service?.toLowerCase() || "";
         return svc.includes("zernio") || svc.includes("composio") || PLATFORMS.includes(svc);
       });
-      state.today = todayRes ?? null;
+      if (todayRes) {
+        state.today = todayRes;
+      }
       setSwrData<SocialSwrSnapshot>(SOCIAL_SWR_KEY, {
         accounts: state.accounts,
         connections: state.connections,
@@ -84,12 +86,14 @@ export default component$(() => {
   state.refreshToday = $(async () => {
     try {
       const res = await socialGetToday();
-      state.today = res;
-      setSwrData<SocialSwrSnapshot>(SOCIAL_SWR_KEY, {
-        accounts: state.accounts,
-        connections: state.connections,
-        today: state.today,
-      });
+      if (res) {
+        state.today = res;
+        setSwrData<SocialSwrSnapshot>(SOCIAL_SWR_KEY, {
+          accounts: state.accounts,
+          connections: state.connections,
+          today: state.today,
+        });
+      }
     } catch {
       /* keep cached today */
     }

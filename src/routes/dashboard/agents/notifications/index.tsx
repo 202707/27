@@ -685,6 +685,8 @@ export default component$(() => {
   const pendingApprovals = useSignal(cacheHit ? notificationsSessionCache.pendingApprovals : 0);
   const items = useSignal<AgentNotificationItem[]>(cacheHit ? notificationsSessionCache.items : []);
   const historyRows = useSignal<ApprovalHistoryRow[]>(cacheHit ? notificationsSessionCache.historyRows : []);
+  const visibleLimit = useSignal(30);
+  const historyVisibleLimit = useSignal(30);
   const historyType = useSignal("all");
   const historyDecision = useSignal("all");
   const retentionDays = useSignal(cacheHit ? notificationsSessionCache.retentionDays : 365);
@@ -822,6 +824,8 @@ export default component$(() => {
       | "completed"
       | "failed";
     activeFilter.value = f;
+    visibleLimit.value = 30;
+    historyVisibleLimit.value = 30;
     await loadData(f);
   });
 
@@ -1026,7 +1030,7 @@ export default component$(() => {
 
       {activeFilter.value === "history" ? (
         <>
-          <div class="an-hist-controls">
+          <div class="an-hist-controls" style="justify-content:flex-end; width:100%;">
             <div class={`pb-filter-btn ${historyType.value !== "all" ? "active" : ""}`}>
               <LuFilter style={{ width: "0.8rem", height: "0.8rem" }} />
               <span class="pb-filter-btn-label">{HISTORY_TYPE_LABELS[historyType.value] || "Type"}</span>
@@ -1134,28 +1138,30 @@ export default component$(() => {
               <LuHistory style="width:1.75rem;height:1.75rem;opacity:0.65;" />
               <div>No approval history records yet.</div>
             </div>
-          ) : (
+          ) : (() => {
+            const matchedHistory = historyRows.value.filter((row) => {
+              if (!q) return true;
+              const hay = [
+                row.approval_type,
+                row.decision,
+                row.actor_name || "",
+                row.actor_email || "",
+                row.actor_user_id || "",
+                row.entity_table,
+                row.entity_id,
+                row.content_sha256,
+                row.reason || "",
+                `v${row.content_version}`,
+              ]
+                .join(" ")
+                .toLowerCase();
+              return hay.includes(q);
+            });
+            const shownHistory = matchedHistory.slice(0, historyVisibleLimit.value);
+            return (
+            <>
             <div class="an-list">
-              {historyRows.value
-                .filter((row) => {
-                  if (!q) return true;
-                  const hay = [
-                    row.approval_type,
-                    row.decision,
-                    row.actor_name || "",
-                    row.actor_email || "",
-                    row.actor_user_id || "",
-                    row.entity_table,
-                    row.entity_id,
-                    row.content_sha256,
-                    row.reason || "",
-                    `v${row.content_version}`,
-                  ]
-                    .join(" ")
-                    .toLowerCase();
-                  return hay.includes(q);
-                })
-                .map((row) => {
+              {shownHistory.map((row) => {
                 const who = row.actor_name || row.actor_email || row.actor_user_id || "system";
                 const shortSha = row.content_sha256 ? row.content_sha256.slice(0, 8) : "—";
                 const isExpanded = expandedHistoryId.value === row.id;
@@ -1193,17 +1199,16 @@ export default component$(() => {
                               {target && (
                                 <Link
                                   href={target.href}
-                                  class="pb-filter-btn"
-                                  style="height:1.65rem;padding:0 0.5rem;font-size:0.7rem;text-decoration:none;"
+                                  style="display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:0.3rem;height:1.75rem;padding:0 0.55rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);color:var(--text-primary);font-size:0.72rem;font-weight:500;text-decoration:none;white-space:nowrap;box-sizing:border-box;"
                                 >
-                                  <LuExternalLink style={{ width: "0.7rem", height: "0.7rem" }} />
-                                  <span class="pb-filter-btn-label">{target.label}</span>
+                                  <LuExternalLink style="width:0.72rem;height:0.72rem;color:var(--text-secondary);flex-shrink:0;" />
+                                  <span>{target.label}</span>
                                 </Link>
                               )}
                               <button
                                 type="button"
                                 class="an-btn"
-                                style="height:1.65rem;padding:0 0.5rem;font-size:0.7rem;"
+                                style="height:1.75rem;padding:0 0.55rem;font-size:0.72rem;"
                                 onClick$={() => {
                                   navigator.clipboard?.writeText(row.content_sha256);
                                   copiedHashId.value = row.id;
@@ -1212,7 +1217,7 @@ export default component$(() => {
                                   }, 1500);
                                 }}
                               >
-                                <LuCopy style="width:0.7rem;height:0.7rem;" />
+                                <LuCopy style="width:0.72rem;height:0.72rem;" />
                                 {copiedHashId.value === row.id ? "Copied" : "Copy hash"}
                               </button>
                             </div>
@@ -1243,7 +1248,22 @@ export default component$(() => {
                 );
               })}
             </div>
-          )}
+            {matchedHistory.length > historyVisibleLimit.value && (
+              <div style="display:flex;justify-content:center;padding:0.75rem 0;">
+                <button
+                  type="button"
+                  class="an-btn"
+                  onClick$={() => {
+                    historyVisibleLimit.value += 30;
+                  }}
+                >
+                  Load more ({matchedHistory.length - historyVisibleLimit.value} remaining)
+                </button>
+              </div>
+            )}
+            </>
+            );
+          })()}
         </>
       ) : loading.value && items.value.length === 0 ? (
         <div class="an-empty">Loading notifications…</div>
@@ -1267,8 +1287,9 @@ export default component$(() => {
           </button>
         </div>
       ) : (
+        <>
         <div class="an-list">
-          {filteredItems.map((item) => {
+          {filteredItems.slice(0, visibleLimit.value).map((item) => {
             const isApproval = item.status === "awaiting_approval";
             const isFailed = item.status === "failed" || item.status === "rejected";
             const isUnreadOrPending = !item.isRead || isApproval;
@@ -1420,6 +1441,20 @@ export default component$(() => {
             );
           })}
         </div>
+        {filteredItems.length > visibleLimit.value && (
+          <div style="display:flex;justify-content:center;padding:0.75rem 0;">
+            <button
+              type="button"
+              class="an-btn"
+              onClick$={() => {
+                visibleLimit.value += 30;
+              }}
+            >
+              Load more ({filteredItems.length - visibleLimit.value} remaining)
+            </button>
+          </div>
+        )}
+        </>
       )}
     </div>
   );

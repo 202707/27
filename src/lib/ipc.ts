@@ -1146,7 +1146,7 @@ export const inboxGetWarmupStatus = (mailboxId: string) =>
 // ── Social Agent IPC wrappers ─────────────────────────────────────────────────
 
 export const socialGetToday = () =>
-  safeInvoke<import('./types').SocialTodayPayload | null>('social_get_today', {}, null, 5000);
+  invoke<import('./types').SocialTodayPayload>('social_get_today', {});
 
 export const socialGetAgentConfig = () =>
   safeInvoke<import('./types').SocialAgentConfig | null>('social_get_agent_config', {}, null, 5000);
@@ -1495,10 +1495,10 @@ export const crmSetConfig = (data: {
   }, null);
 
 export const listAgentNotifications = (filter?: string, limit?: number) =>
-  safeInvoke<import('./types').AgentNotificationsSummary>('list_agent_notifications', {
+  invoke<import('./types').AgentNotificationsSummary>('list_agent_notifications', {
     filter: filter ?? null,
     limit: limit ?? null,
-  }, { unreadCount: 0, pendingApprovalsCount: 0, items: [] }, 2500);
+  });
 
 export const markAgentNotificationRead = (opts: { notificationId?: string; markAll?: boolean }) =>
   safeInvoke<void>('mark_agent_notification_read', {
