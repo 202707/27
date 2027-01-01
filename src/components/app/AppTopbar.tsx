@@ -35,6 +35,7 @@ import { SettingTabs } from "~/components/SettingTabs";
 import { CrmTabs } from "~/components/crm/CrmTabs";
 import { PagesEditActions } from "~/components/app/PagesEditActions";
 import { ProductTabs } from "~/components/shop/ProductTabs";
+import { POTabs } from "~/components/shop/POTabs";
 import { RestaurantTabs } from "~/components/shop/restaurant/RestaurantTabs";
 import { StaysTabs } from "~/components/shop/stays/StaysTabs";
 import { AccountTabs } from "~/components/account/AccountTabs";
@@ -85,7 +86,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.33", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.36", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -221,7 +222,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.33");
+  const currentAppVersion = useSignal("0.0.36");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -1323,6 +1324,11 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, sh
             <StaysTabs />
           ) : loc.url.pathname.startsWith("/dashboard/shop/restaurant") ? (
             <RestaurantTabs />
+          ) : loc.url.pathname.startsWith("/dashboard/shop/purchasing") ||
+              loc.url.pathname.startsWith("/dashboard/shop/intake") ||
+              loc.url.pathname.startsWith("/dashboard/shop/import") ||
+              loc.url.pathname.startsWith("/dashboard/shop/settings/po-desk") ? (
+            <POTabs />
           ) : isTax ? (
             <TaxTabs />
           ) : isAccounts ? (

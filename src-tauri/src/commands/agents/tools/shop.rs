@@ -88,6 +88,72 @@ async fn inventory_receive_purchase_invoice_impl(args: Value, ctx: &ToolCtx<'_>)
         .and_then(Value::as_str)
         .map(|s| s.to_string())
         .or_else(|| ctx.media_attachment_id.clone());
+    // PO Desk Phase 4: when PO Desk is enabled, queue invoice into shop_intake for human review
+    // instead of silently auto-creating items/vendors or mutating stock directly.
+    if crate::commands::shop::doc_core::get_po_desk_flags_inner(ctx.user_db, &ctx.profile_id)
+        .await
+        .enabled
+    {
+        let mut lines = Vec::with_capacity(raw_lines.len());
+        let mut subtotal = 0.0_f64;
+        let mut tax_total = 0.0_f64;
+        for (idx, lv) in raw_lines.iter().enumerate() {
+            let desc = lv.get("name").or_else(|| lv.get("item")).or_else(|| lv.get("item_name"))
+                .and_then(Value::as_str).unwrap_or("Item").to_string();
+            let qty = lv.get("quantity").or_else(|| lv.get("qty")).and_then(Value::as_f64).unwrap_or(1.0);
+            let rate = lv.get("rate").or_else(|| lv.get("unit_price")).and_then(Value::as_f64).unwrap_or(0.0);
+            let disc = lv.get("discount").or_else(|| lv.get("discount_pct")).and_then(Value::as_f64).unwrap_or(0.0);
+            let tax = lv.get("tax").or_else(|| lv.get("tax_rate_pct")).and_then(Value::as_f64).unwrap_or(0.0);
+            let txb = qty * rate * (1.0 - disc / 100.0);
+            let tx = txb * tax / 100.0;
+            subtotal += txb;
+            tax_total += tx;
+            lines.push(crate::commands::shop::intake::extract::ExtractedLine {
+                line_no: idx + 1,
+                kind: "item".to_string(),
+                description: desc,
+                party_sku: lv.get("sku").and_then(Value::as_str).map(|s| s.to_string()),
+                qty,
+                uom: None,
+                unit_price: rate,
+                discount_pct: disc,
+                tax_rate_pct: tax,
+                line_total: txb + tx,
+                page: 1,
+                bbox: None,
+                confidence: 0.85,
+            });
+        }
+        let doc = crate::commands::shop::intake::extract::ExtractedDoc {
+            kind: "vendor_invoice".to_string(),
+            party: crate::commands::shop::intake::extract::ExtractedParty {
+                name: vendor_name.to_string(),
+                ..Default::default()
+            },
+            doc_number: invoice_number.map(|s| s.to_string()),
+            doc_date: invoice_date_str.map(|s| s.to_string()),
+            due_date: None,
+            customer_po_number: None,
+            currency: "INR".to_string(),
+            lines,
+            subtotal,
+            tax_amount: tax_total,
+            grand_total: subtotal + tax_total,
+            warnings: vec![],
+        };
+        let (_, res) = crate::commands::shop::intake::create_intake_from_extracted(
+            ctx.user_db,
+            &ctx.profile_id,
+            "vendor_invoice",
+            "agent",
+            media_id.as_deref(),
+            Some(&ctx.agent_user_id),
+            &doc,
+        )
+        .await?;
+        return Ok(res);
+    }
+
     let payment_status = args
         .get("payment_status")
         .and_then(Value::as_str)
@@ -134,23 +200,17 @@ async fn inventory_receive_purchase_invoice_impl(args: Value, ctx: &ToolCtx<'_>)
         (wh_id, "Main Warehouse".to_string())
     };
 
-    // 3. Sequential doc number for Goods Receipt
-    let seq: i64 = {
-        let mut seq_rows = conn
-            .query(
-                "SELECT COUNT(*) FROM shop_documents WHERE profile_id = ?1 AND doc_type = 'goods_receipt'",
-                turso_params![profile_id],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        let n = if let Some(row) = seq_rows.next().await.map_err(|e| e.to_string())? {
-            row.get::<i64>(0).unwrap_or(0)
-        } else {
-            0
-        };
-        n + 1
-    };
-    let doc_number = format!("GR-{:04}", seq);
+    // 3. Duplicate vendor invoice check + atomic GR sequence number
+    crate::commands::shop::doc_core::check_duplicate_vendor_invoice(
+        conn,
+        profile_id,
+        Some(&vendor_id),
+        invoice_number,
+        None,
+    )
+    .await?;
+    let doc_number =
+        crate::commands::shop::doc_core::next_doc_number(conn, profile_id, "goods_receipt").await?;
     let doc_id = format!("doc_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let vendor_bill_date = parse_date_to_timestamp(invoice_date_str);
 
@@ -833,6 +893,33 @@ async fn inventory_receive_purchase_invoice_impl(args: Value, ctx: &ToolCtx<'_>)
             .await;
     }
 
+    // Auto-post purchase journal entry + log audit event
+    if crate::commands::shop::doc_core::is_purchase_accounting_enabled(conn, profile_id).await {
+        let _ = crate::commands::fin::journal::post_document_to_journal(
+            conn,
+            profile_id,
+            &doc_id,
+        )
+        .await;
+    }
+    let _ = crate::commands::shop::doc_core::log_doc_event(
+        conn,
+        profile_id,
+        &doc_id,
+        "received",
+        "agent",
+        Some(&ctx.agent_user_id),
+        None,
+        Some(&json!({
+            "doc_number": doc_number,
+            "ref_number": invoice_number.unwrap_or(""),
+            "grand_total": grand_total,
+            "lines": received_items.len(),
+        }).to_string()),
+        Some("inventory_receive_purchase_invoice"),
+    )
+    .await;
+
     let summary_items: Vec<Value> = received_items
         .iter()
         .map(|item| {
@@ -1083,7 +1170,8 @@ pub async fn inventory_get_levels(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
 
     let mut rows = conn.query(&sql, params).await.map_err(|e| e.to_string())?;
 
-    let mut items = Vec::new();
+    let mut raw_items = Vec::new();
+    let mut item_ids: Vec<String> = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let id: String = row.get(0).map_err(|e| e.to_string())?;
         let sku: Option<String> = row.get(1).unwrap_or(None);
@@ -1093,18 +1181,75 @@ pub async fn inventory_get_levels(args: Value, ctx: &ToolCtx<'_>) -> Result<Valu
         let pack_size: String = row.get(5).unwrap_or_default();
         let barcode: String = row.get(6).unwrap_or_default();
         let qty: f64 = row.get(7).unwrap_or(0.0);
-
-        items.push(json!({
-            "id": id,
-            "sku": sku,
-            "name": name,
-            "price": price,
-            "mrp": mrp,
-            "pack_size": pack_size,
-            "barcode": barcode,
-            "quantity_on_hand": qty
-        }));
+        item_ids.push(id.clone());
+        raw_items.push((id, sku, name, price, mrp, pack_size, barcode, qty));
     }
+
+    // Batch fetch reserved (open SO minus billed) and incoming (open PO minus received)
+    let mut reserved_map: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    let mut incoming_map: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    if !item_ids.is_empty() {
+        let ph = vec!["?"; item_ids.len()].join(", ");
+        let mut p_res = vec![TursoParam::Text(profile_id.to_string())];
+        for id in &item_ids { p_res.push(TursoParam::Text(id.clone())); }
+        let sql_res = format!(
+            "SELECT l.item_id, COALESCE(SUM(MAX(0, l.qty - COALESCE(l.qty_billed, 0))), 0.0) \
+             FROM shop_document_lines l \
+             JOIN shop_documents d ON d.id = l.document_id AND d.profile_id = l.profile_id \
+             WHERE d.profile_id = ? AND d.doc_type IN ('sales_order', 'order') \
+               AND d.status IN ('confirmed', 'partial', 'pending_approval', 'open') \
+               AND l.item_id IN ({}) GROUP BY l.item_id",
+            ph
+        );
+        if let Ok(mut rrows) = conn.query(&sql_res, p_res).await {
+            while let Ok(Some(r)) = rrows.next().await {
+                if let (Ok(iid), Ok(q)) = (r.get::<String>(0), r.get::<f64>(1)) {
+                    reserved_map.insert(iid, q);
+                }
+            }
+        }
+
+        let mut p_inc = vec![TursoParam::Text(profile_id.to_string())];
+        for id in &item_ids { p_inc.push(TursoParam::Text(id.clone())); }
+        let sql_inc = format!(
+            "SELECT l.item_id, COALESCE(SUM(MAX(0, l.qty - COALESCE(l.qty_fulfilled, 0))), 0.0) \
+             FROM shop_document_lines l \
+             JOIN shop_documents d ON d.id = l.document_id AND d.profile_id = l.profile_id \
+             WHERE d.profile_id = ? AND d.doc_type = 'purchase_order' \
+               AND d.status IN ('open', 'partial') \
+               AND l.item_id IN ({}) GROUP BY l.item_id",
+            ph
+        );
+        if let Ok(mut irows) = conn.query(&sql_inc, p_inc).await {
+            while let Ok(Some(r)) = irows.next().await {
+                if let (Ok(iid), Ok(q)) = (r.get::<String>(0), r.get::<f64>(1)) {
+                    incoming_map.insert(iid, q);
+                }
+            }
+        }
+    }
+
+    let items: Vec<Value> = raw_items
+        .into_iter()
+        .map(|(id, sku, name, price, mrp, pack_size, barcode, qty)| {
+            let reserved = reserved_map.get(&id).copied().unwrap_or(0.0);
+            let incoming = incoming_map.get(&id).copied().unwrap_or(0.0);
+            let available = qty - reserved;
+            json!({
+                "id": id,
+                "sku": sku,
+                "name": name,
+                "price": price,
+                "mrp": mrp,
+                "pack_size": pack_size,
+                "barcode": barcode,
+                "quantity_on_hand": qty,
+                "reserved": reserved,
+                "incoming": incoming,
+                "available": available
+            })
+        })
+        .collect();
 
     Ok(json!({ "items": items, "count": items.len() }))
 }
@@ -1162,23 +1307,9 @@ async fn invoice_create_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, St
         (new_id, customer_ref.to_string())
     };
 
-    // 2. Sequential document number (INV-0001)
-    let pattern = "INV-%";
-    let mut seq_rows = conn
-        .query(
-            "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number, 5) AS INTEGER)), 0) \
-             FROM shop_documents WHERE profile_id = ?1 AND doc_type = 'invoice' AND doc_number LIKE ?2",
-            turso_params![profile_id, pattern],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let seq: i64 = if let Some(row) = seq_rows.next().await.map_err(|e| e.to_string())? {
-        row.get::<i64>(0).unwrap_or(0) + 1
-    } else {
-        1
-    };
-    let doc_number = format!("INV-{:04}", seq);
+    // 2. Atomic sequential document number (INV-0001)
+    let doc_number =
+        crate::commands::shop::doc_core::next_doc_number(conn, profile_id, "invoice").await?;
     let invoice_id = format!("doc_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
 
     // 3. Compute totals and prepare lines
@@ -1436,23 +1567,9 @@ async fn shop_create_new_bill_impl(args: Value, ctx: &ToolCtx<'_>) -> Result<Val
     // ── Resolve default warehouse ─────────────────────────────────────────────
     let warehouse_id = get_or_create_default_warehouse(conn, profile_id).await?;
 
-    // ── Sequential INV-NNNN doc number (same series as billing page) ──────────
-    let seq: i64 = {
-        let mut seq_rows = conn
-            .query(
-                "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number, 5) AS INTEGER)), 0) \
-                 FROM shop_documents WHERE profile_id = ?1 AND doc_type = 'invoice' AND doc_number LIKE 'INV-%'",
-                turso_params![profile_id],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        if let Some(row) = seq_rows.next().await.map_err(|e| e.to_string())? {
-            row.get::<i64>(0).unwrap_or(0) + 1
-        } else {
-            1
-        }
-    };
-    let doc_number = format!("INV-{:04}", seq);
+    // ── Atomic sequential INV-NNNN doc number (same series as billing page) ──
+    let doc_number =
+        crate::commands::shop::doc_core::next_doc_number(conn, profile_id, "invoice").await?;
     let doc_id = format!("doc_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let bill_date_ts = parse_date_to_timestamp(bill_date_str);
 
@@ -2062,6 +2179,241 @@ pub async fn product_update_pricing(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
         "margin_pct": margin_pct,
         "message": format!("Updated pricing for '{}' (SKU: {}): Cost ₹{}, Selling Price ₹{} (Margin: {}%)", item_name, sku_str, final_cost, final_price, margin_pct)
     }))
+}
+
+// ── PO Desk Agent Tools (Phase 6 — draft & read only; never approve or post) ──
+
+pub async fn po_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let status = args.get("status").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "all").map(|s| s.to_string());
+    let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(50).clamp(1, 200);
+    let mut rows = ctx.user_db
+        .query(
+            "SELECT d.id, d.doc_number, d.vendor_id, v.name, d.status, d.grand_total, d.doc_date, d.requested_date \
+             FROM shop_documents d \
+             LEFT JOIN shop_vendors v ON v.id = d.vendor_id AND v.profile_id = d.profile_id \
+             WHERE d.profile_id = ?1 AND d.doc_type = 'purchase_order' \
+               AND (?2 IS NULL OR d.status = ?2) \
+             ORDER BY d.created_at DESC LIMIT ?3",
+            turso_params![ctx.profile_id.clone(), status, limit],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut orders = Vec::new();
+    while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        orders.push(json!({
+            "id": r.get::<String>(0).unwrap_or_default(),
+            "doc_number": r.get::<String>(1).unwrap_or_default(),
+            "vendor_id": r.get::<String>(2).ok(),
+            "vendor_name": r.get::<String>(3).ok(),
+            "status": r.get::<String>(4).unwrap_or_default(),
+            "grand_total": r.get::<f64>(5).unwrap_or(0.0),
+            "doc_date": r.get::<i64>(6).unwrap_or(0),
+            "requested_date": r.get::<i64>(7).ok(),
+        }));
+    }
+    Ok(json!({ "count": orders.len(), "purchase_orders": orders }))
+}
+
+pub async fn po_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let po_ref = args.get("po_id").or_else(|| args.get("doc_number")).and_then(Value::as_str)
+        .ok_or("Missing required field: po_id")?;
+    let mut hrows = ctx.user_db
+        .query(
+            "SELECT d.id, d.doc_number, d.vendor_id, v.name, d.status, d.grand_total, d.notes, d.doc_date \
+             FROM shop_documents d \
+             LEFT JOIN shop_vendors v ON v.id = d.vendor_id AND v.profile_id = d.profile_id \
+             WHERE d.profile_id = ?1 AND d.doc_type = 'purchase_order' AND (d.id = ?2 OR d.doc_number = ?2) LIMIT 1",
+            turso_params![ctx.profile_id.clone(), po_ref.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let header = if let Some(r) = hrows.next().await.map_err(|e| e.to_string())? {
+        json!({
+            "id": r.get::<String>(0).unwrap_or_default(),
+            "doc_number": r.get::<String>(1).unwrap_or_default(),
+            "vendor_id": r.get::<String>(2).ok(),
+            "vendor_name": r.get::<String>(3).ok(),
+            "status": r.get::<String>(4).unwrap_or_default(),
+            "grand_total": r.get::<f64>(5).unwrap_or(0.0),
+            "notes": r.get::<String>(6).ok(),
+            "doc_date": r.get::<i64>(7).unwrap_or(0),
+        })
+    } else {
+        return Err(format!("Purchase order '{}' not found", po_ref));
+    };
+    let po_id = header["id"].as_str().unwrap_or("").to_string();
+    let mut lrows = ctx.user_db
+        .query(
+            "SELECT l.id, l.item_id, i.name, l.qty, COALESCE(l.qty_fulfilled, 0), COALESCE(l.qty_billed, 0), l.unit_price, l.line_total \
+             FROM shop_document_lines l \
+             LEFT JOIN shop_items i ON i.id = l.item_id AND i.profile_id = l.profile_id \
+             WHERE l.profile_id = ?1 AND l.document_id = ?2 ORDER BY l.sort_order ASC",
+            turso_params![ctx.profile_id.clone(), po_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut lines = Vec::new();
+    while let Some(r) = lrows.next().await.map_err(|e| e.to_string())? {
+        lines.push(json!({
+            "id": r.get::<String>(0).unwrap_or_default(),
+            "item_id": r.get::<String>(1).unwrap_or_default(),
+            "item_name": r.get::<String>(2).ok(),
+            "qty": r.get::<f64>(3).unwrap_or(0.0),
+            "qty_fulfilled": r.get::<f64>(4).unwrap_or(0.0),
+            "qty_billed": r.get::<f64>(5).unwrap_or(0.0),
+            "unit_price": r.get::<f64>(6).unwrap_or(0.0),
+            "line_total": r.get::<f64>(7).unwrap_or(0.0),
+        }));
+    }
+    Ok(json!({ "header": header, "lines": lines }))
+}
+
+pub async fn po_create_draft(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let vendor_id = args.get("vendor_id").and_then(Value::as_str).ok_or("Missing required field: vendor_id")?;
+    let raw_lines = args.get("lines").and_then(Value::as_array).filter(|a| !a.is_empty()).ok_or("Missing required field: lines")?;
+    let notes = args.get("notes").and_then(Value::as_str).map(|s| s.to_string());
+    let doc_number = crate::commands::shop::doc_core::next_doc_number(ctx.user_db, &ctx.profile_id, "purchase_order").await?;
+    let doc_id = format!("po_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+    let now = chrono::Utc::now().timestamp();
+    let mut grand_total = 0.0_f64;
+    for l in raw_lines {
+        let q = l.get("qty").and_then(Value::as_f64).unwrap_or(1.0);
+        let p = l.get("unit_price").and_then(Value::as_f64).unwrap_or(0.0);
+        let tx = l.get("tax_rate_pct").and_then(Value::as_f64).unwrap_or(0.0);
+        grand_total += q * p * (1.0 + tx / 100.0);
+    }
+    ctx.user_db.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, user_id, updated_by, doc_type, doc_number, doc_date, vendor_id, channel, status, \
+          subtotal, taxable_amt, grand_total, amount_paid, amount_due, notes, source, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?3, 'purchase_order', ?4, ?5, ?6, 'dashboard', 'draft', ?7, ?7, ?7, 0, ?7, ?8, 'agent', ?5, ?5)",
+        turso_params![doc_id.clone(), ctx.profile_id.clone(), ctx.agent_user_id.clone(), doc_number.clone(), now, vendor_id.to_string(), grand_total, notes],
+    ).await.map_err(|e| e.to_string())?;
+    for (idx, l) in raw_lines.iter().enumerate() {
+        let item_id = l.get("item_id").and_then(Value::as_str).ok_or("Each line needs item_id")?;
+        let qty = l.get("qty").and_then(Value::as_f64).unwrap_or(1.0);
+        let price = l.get("unit_price").and_then(Value::as_f64).unwrap_or(0.0);
+        let tax_pct = l.get("tax_rate_pct").and_then(Value::as_f64).unwrap_or(0.0);
+        let txb = qty * price;
+        let tax_amt = txb * tax_pct / 100.0;
+        let line_id = format!("docl_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+        ctx.user_db.execute(
+            "INSERT INTO shop_document_lines (id, profile_id, document_id, item_id, qty, unit_price, unit_cost, taxable_amt, tax_rate_pct, tax_amount, line_total, sort_order) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10, ?11)",
+            turso_params![line_id, ctx.profile_id.clone(), doc_id.clone(), item_id.to_string(), qty, price, txb, tax_pct, tax_amt, txb + tax_amt, idx as i64],
+        ).await.map_err(|e| e.to_string())?;
+    }
+    let _ = crate::commands::shop::doc_core::log_doc_event(ctx.user_db, &ctx.profile_id, &doc_id, "created", "agent", Some(&ctx.agent_user_id), None, None, Some("Draft PO created by agent")).await;
+    Ok(json!({ "id": doc_id, "doc_number": doc_number, "status": "draft", "grand_total": grand_total }))
+}
+
+pub async fn sales_order_create_draft(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let customer_id = args.get("customer_id").and_then(Value::as_str).ok_or("Missing required field: customer_id")?;
+    let raw_lines = args.get("lines").and_then(Value::as_array).filter(|a| !a.is_empty()).ok_or("Missing required field: lines")?;
+    let customer_po = args.get("customer_po_number").and_then(Value::as_str).map(|s| s.to_string());
+    let notes = args.get("notes").and_then(Value::as_str).map(|s| s.to_string());
+    let doc_number = crate::commands::shop::doc_core::next_doc_number(ctx.user_db, &ctx.profile_id, "sales_order").await?;
+    let doc_id = format!("so_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+    let now = chrono::Utc::now().timestamp();
+    let mut grand_total = 0.0_f64;
+    for l in raw_lines {
+        let q = l.get("qty").and_then(Value::as_f64).unwrap_or(1.0);
+        let p = l.get("unit_price").and_then(Value::as_f64).unwrap_or(0.0);
+        let tx = l.get("tax_rate_pct").and_then(Value::as_f64).unwrap_or(0.0);
+        grand_total += q * p * (1.0 + tx / 100.0);
+    }
+    ctx.user_db.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, user_id, updated_by, doc_type, doc_number, doc_date, customer_id, customer_po_number, \
+          channel, service_mode, status, subtotal, taxable_amt, grand_total, amount_paid, amount_due, notes, source, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?3, 'sales_order', ?4, ?5, ?6, ?7, 'wholesale', 'delivery', 'draft', ?8, ?8, ?8, 0, ?8, ?9, 'agent', ?5, ?5)",
+        turso_params![doc_id.clone(), ctx.profile_id.clone(), ctx.agent_user_id.clone(), doc_number.clone(), now, customer_id.to_string(), customer_po, grand_total, notes],
+    ).await.map_err(|e| e.to_string())?;
+    for (idx, l) in raw_lines.iter().enumerate() {
+        let item_id = l.get("item_id").and_then(Value::as_str).ok_or("Each line needs item_id")?;
+        let qty = l.get("qty").and_then(Value::as_f64).unwrap_or(1.0);
+        let price = l.get("unit_price").and_then(Value::as_f64).unwrap_or(0.0);
+        let tax_pct = l.get("tax_rate_pct").and_then(Value::as_f64).unwrap_or(0.0);
+        let txb = qty * price;
+        let tax_amt = txb * tax_pct / 100.0;
+        let line_id = format!("docl_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+        ctx.user_db.execute(
+            "INSERT INTO shop_document_lines (id, profile_id, document_id, item_id, qty, unit_price, taxable_amt, tax_rate_pct, tax_amount, line_total, sort_order) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            turso_params![line_id, ctx.profile_id.clone(), doc_id.clone(), item_id.to_string(), qty, price, txb, tax_pct, tax_amt, txb + tax_amt, idx as i64],
+        ).await.map_err(|e| e.to_string())?;
+    }
+    let _ = crate::commands::shop::doc_core::log_doc_event(ctx.user_db, &ctx.profile_id, &doc_id, "created", "agent", Some(&ctx.agent_user_id), None, None, Some("Draft SO created by agent")).await;
+    Ok(json!({ "id": doc_id, "doc_number": doc_number, "status": "draft", "grand_total": grand_total }))
+}
+
+pub async fn intake_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let status = args.get("status").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "all").map(|s| s.to_string());
+    let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(50).clamp(1, 200);
+    let mut rows = ctx.user_db
+        .query(
+            "SELECT id, kind, source, status, policy_decision, party_id, document_id, error, created_at \
+             FROM shop_intake WHERE profile_id = ?1 AND (?2 IS NULL OR status = ?2) \
+             ORDER BY created_at DESC LIMIT ?3",
+            turso_params![ctx.profile_id.clone(), status, limit],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        out.push(json!({
+            "id": r.get::<String>(0).unwrap_or_default(),
+            "kind": r.get::<String>(1).unwrap_or_default(),
+            "source": r.get::<String>(2).unwrap_or_default(),
+            "status": r.get::<String>(3).unwrap_or_default(),
+            "policy_decision": r.get::<String>(4).ok(),
+            "party_id": r.get::<String>(5).ok(),
+            "document_id": r.get::<String>(6).ok(),
+            "error": r.get::<String>(7).ok(),
+            "created_at": r.get::<i64>(8).unwrap_or(0),
+        }));
+    }
+    Ok(json!({ "count": out.len(), "items": out }))
+}
+
+pub async fn intake_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let id = args.get("intake_id").and_then(Value::as_str).ok_or("Missing required field: intake_id")?;
+    let mut rows = ctx.user_db
+        .query(
+            "SELECT id, kind, source, status, extracted_json, prepared_json, warnings_json, party_id, document_id, policy_decision, error \
+             FROM shop_intake WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
+            turso_params![ctx.profile_id.clone(), id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(r) = rows.next().await.map_err(|e| e.to_string())? {
+        Ok(json!({
+            "id": r.get::<String>(0).unwrap_or_default(),
+            "kind": r.get::<String>(1).unwrap_or_default(),
+            "source": r.get::<String>(2).unwrap_or_default(),
+            "status": r.get::<String>(3).unwrap_or_default(),
+            "extracted_json": r.get::<String>(4).ok(),
+            "prepared_json": r.get::<String>(5).ok(),
+            "warnings_json": r.get::<String>(6).unwrap_or_else(|_| "[]".to_string()),
+            "party_id": r.get::<String>(7).ok(),
+            "document_id": r.get::<String>(8).ok(),
+            "policy_decision": r.get::<String>(9).ok(),
+            "error": r.get::<String>(10).ok(),
+        }))
+    } else {
+        Err(format!("Intake '{}' not found", id))
+    }
+}
+
+pub async fn doc_match_check(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let bill_id = args.get("bill_id").and_then(Value::as_str).ok_or("Missing required field: bill_id")?;
+    let report = crate::commands::shop::purchasing::match_vendor_bill_inner(
+        ctx.user_db,
+        &ctx.profile_id,
+        bill_id,
+    )
+    .await?;
+    serde_json::to_value(report).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

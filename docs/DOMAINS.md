@@ -37,11 +37,12 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 ## Business Operations, Hospitality & Logistics (`src-tauri/src/db/schema/shop-ops.rs`)
 
-**Tables (37):**
+**Tables (44):**
 
 - **Stock (5)**: `shop_warehouses`, `shop_stock_ledger` (unit landed cost tracking), `shop_stock_adjustments`, `shop_reorder_rules`, `shop_stock_transfers`
-- **People & Loyalty (7)**: `shop_customers` (credit balance, drug license no.), `shop_customer_credit_ledger`, `shop_loyalty_ledger`, `shop_configs`, `shop_vendors`, `shop_vendor_items`, `shop_staff`
-- **Documents & Billing (3)**: `shop_documents` (invoices, sales orders, goods receipts, KOTs, stay check-in/out, folios), `shop_document_lines` (unit landed cost, pack sizes, conversion factors, free/scheme quantities), `shop_document_payments`
+- **People & Loyalty (8)**: `shop_customers` (credit balance, drug license no., `source_ref`), `shop_customer_credit_ledger`, `shop_loyalty_ledger`, `shop_configs`, `shop_vendors` (`source_ref`), `shop_vendor_items` (`source_ref`), `shop_customer_items` (customer part numbers & agreed prices, `source_ref`), `shop_staff`
+- **Documents & Billing (6)**: `shop_documents` (invoices, sales orders, purchase orders, goods receipts, vendor bills, KOTs, stay check-in/out, folios; linking/approval/void/`source`/`source_ref`/`intake_id` columns), `shop_document_lines` (unit landed cost, pack sizes, conversion factors, free/scheme qty, `source_line_id`, `qty_fulfilled`, `qty_billed`, `party_sku`), `shop_document_payments`, `shop_doc_sequences` (atomic per-profile `doc_type` numbering), `shop_doc_events` (append-only document audit trail), `shop_bill_expense_lines` (non-stock GL expense lines on vendor bills)
+- **PO Desk & Migration (3)**: `shop_vendor_gl_rules` (learned vendor description -> GL account rules), `shop_intake` (AI document intake queue: `extracting`, `extracted`, `review`, `approved`, `rejected`, `failed`), `shop_import_batches` (dry-run/commit CSV & Excel bulk import batches: `dry_run`, `committed`, `failed`)
 - **Storefront & Orders (7)**: `shop_collections`, `shop_orders`, `shop_order_lines`, `shop_order_fulfillments`, `shop_cart_sessions`, `shop_discount_codes`, `shop_shipping_rates`
 - **Hospitality & Stays (4)**: `shop_reservations`, `shop_locations` (rooms/tables/counters), `shop_booking_guests`, `shop_folios`
 - **Distribution & Routes (2)**: `shop_sales_routes`, `shop_route_visits`
@@ -56,8 +57,8 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 **Tables (7):**
 
-- `fin_accounts` — Chart of Accounts (asset, liability, equity, income, expense tree)
-- `fin_journal_entries` — Financial events auto-posted from `shop_documents` or `crm_invoices`
+- `fin_accounts` — Chart of Accounts (asset, liability, equity, income, expense tree; includes GR/IR Clearing `2050` and Purchase Price Variance `5050` for PO-linked purchase accounting)
+- `fin_journal_entries` — Financial events auto-posted from `shop_documents` (`invoice`, `goods_receipt`, `vendor_bill`, never `purchase_order`) or `crm_invoices`; supports `source = 'import'` for opening-balance entries and reversing entries on void
 - `fin_journal_lines` — Balanced debit and credit lines per journal entry
 - `fin_bank_accounts` — Business bank account master
 - `fin_bank_transactions` — Imported bank statement rows for reconciliation

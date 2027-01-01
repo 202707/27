@@ -1870,3 +1870,280 @@ export const importSubscribers = (
     })),
   });
 
+// ── PO Desk Foundation & Purchase Chain (Phase 1 & 2) ────────────────────────
+
+export const shopGetPoDeskFlags = () =>
+  safeInvoke<import('./types').PoDeskFlags>(
+    'shop_get_po_desk_flags',
+    {},
+    { enabled: false, purchase_accounting_enabled: false },
+    1500,
+  );
+
+export const shopSetPoDeskFlags = (flags: import('./types').PoDeskFlags) =>
+  invoke<import('./types').PoDeskFlags>('shop_set_po_desk_flags', { flags });
+
+export const shopGetDocPolicy = () =>
+  safeInvoke<import('./types').DocPolicy | null>('shop_get_doc_policy', {}, null, 1500);
+
+export const shopSetDocPolicy = (policy: Partial<import('./types').DocPolicy>) =>
+  invoke<import('./types').DocPolicy>('shop_set_doc_policy', { policy });
+
+export const shopVoidDocument = (docId: string, reason: string) =>
+  invoke<{ document_id: string; doc_number: string; status: string; reversal_entries: number; stock_reversals: number }>(
+    'shop_void_document',
+    { docId, reason },
+  );
+
+export const shopBackfillPurchaseJournals = (batchSize?: number) =>
+  invoke<import('./types').BackfillResult>('shop_backfill_purchase_journals', { batchSize });
+
+export const shopListDocEvents = (docId: string) =>
+  safeInvoke<import('./types').DocEvent[]>('shop_list_doc_events', { docId }, [], 1500);
+
+export const shopListPurchaseOrders = (statusFilter?: string, limit = 50, offset = 0) =>
+  safeInvoke<import('./types').PurchaseDocHeader[]>(
+    'shop_list_purchase_orders',
+    { statusFilter: statusFilter ?? null, limit, offset },
+    [],
+    1500,
+  );
+
+export const shopGetPurchaseOrder = (poId: string) =>
+  safeInvoke<import('./types').PurchaseDocDetail | null>('shop_get_purchase_order', { poId }, null, 1500);
+
+export const shopCreatePurchaseOrder = (data: {
+  vendor_id: string;
+  warehouse_id?: string | null;
+  requested_date?: number | null;
+  ship_to?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+  source?: string | null;
+  lines: Array<{
+    item_id: string;
+    source_line_id?: string | null;
+    party_sku?: string | null;
+    description?: string | null;
+    qty: number;
+    unit_price: number;
+    discount_pct?: number;
+    tax_rate_pct?: number;
+  }>;
+}) => invoke<import('./types').PurchaseDocDetail>('shop_create_purchase_order', { data });
+
+export const shopUpdatePurchaseOrder = (data: {
+  po_id: string;
+  vendor_id?: string | null;
+  warehouse_id?: string | null;
+  requested_date?: number | null;
+  ship_to?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+  lines: Array<{
+    item_id: string;
+    source_line_id?: string | null;
+    party_sku?: string | null;
+    description?: string | null;
+    qty: number;
+    unit_price: number;
+    discount_pct?: number;
+    tax_rate_pct?: number;
+  }>;
+}) => invoke<import('./types').PurchaseDocDetail>('shop_update_purchase_order', { data });
+
+export const shopSubmitPurchaseOrder = (poId: string) =>
+  invoke<import('./types').PurchaseDocHeader>('shop_submit_purchase_order', { poId });
+
+export const shopApprovePurchaseOrder = (poId: string) =>
+  invoke<import('./types').PurchaseDocHeader>('shop_approve_purchase_order', { poId });
+
+export const shopSendPurchaseOrder = (poId: string) =>
+  invoke<{ po_id: string; doc_number: string; vendor_email?: string | null; mailto_url: string; status: string }>(
+    'shop_send_purchase_order',
+    { poId },
+  );
+
+export const shopCancelPurchaseOrder = (poId: string, reason?: string) =>
+  invoke<import('./types').PurchaseDocHeader>('shop_cancel_purchase_order', { poId, reason: reason ?? null });
+
+export const shopReceiveAgainstPo = (data: {
+  po_id: string;
+  ref_number?: string | null;
+  vendor_bill_date?: number | null;
+  notes?: string | null;
+  lines: Array<{ source_line_id: string; qty: number; batch_no?: string | null; expiry_date?: number | null }>;
+}) => invoke<import('./types').PurchaseDocDetail>('shop_receive_against_po', { data });
+
+export const shopListVendorBills = (statusFilter?: string, limit = 50, offset = 0) =>
+  safeInvoke<import('./types').PurchaseDocHeader[]>(
+    'shop_list_vendor_bills',
+    { statusFilter: statusFilter ?? null, limit, offset },
+    [],
+    1500,
+  );
+
+export const shopGetVendorBill = (billId: string) =>
+  safeInvoke<import('./types').PurchaseDocDetail | null>('shop_get_vendor_bill', { billId }, null, 1500);
+
+export const shopCreateVendorBill = (data: {
+  vendor_id: string;
+  parent_id?: string | null;
+  ref_number: string;
+  vendor_bill_date?: number | null;
+  due_date?: number | null;
+  notes?: string | null;
+  source?: string | null;
+  lines: Array<{
+    item_id: string;
+    source_line_id?: string | null;
+    party_sku?: string | null;
+    description?: string | null;
+    qty: number;
+    unit_price: number;
+    discount_pct?: number;
+    tax_rate_pct?: number;
+  }>;
+  expense_lines?: Array<{
+    description: string;
+    gl_account_id?: string | null;
+    gl_source?: string | null;
+    amount: number;
+    tax_rate_id?: string | null;
+    tax_rate_pct?: number;
+  }>;
+}) => invoke<import('./types').PurchaseDocDetail>('shop_create_vendor_bill', { data });
+
+export const shopMatchVendorBill = (billId: string) =>
+  safeInvoke<import('./types').VendorBillMatchReport | null>('shop_match_vendor_bill', { billId }, null, 2000);
+
+export const shopPostVendorBill = (billId: string, exceptionApproved?: boolean, exceptionReason?: string) =>
+  invoke<import('./types').PurchaseDocDetail>('shop_post_vendor_bill', {
+    billId,
+    exceptionApproved: exceptionApproved ?? false,
+    exceptionReason: exceptionReason ?? null,
+  });
+
+export const shopGetApAging = () =>
+  safeInvoke<import('./types').ApAgingReport | null>('shop_get_ap_aging', {}, null, 2000);
+
+// ── PO Desk Sales Chain & Customer Part Numbers (Phase 3) ────────────────────
+
+export const shopCreateSalesOrder = (data: {
+  customer_id: string;
+  customer_po_number?: string | null;
+  requested_date?: number | null;
+  ship_to?: string | null;
+  notes?: string | null;
+  source?: string | null;
+  lines: Array<{
+    item_id: string;
+    party_sku?: string | null;
+    description?: string | null;
+    qty: number;
+    unit_price: number;
+    discount_pct?: number;
+    tax_rate_pct?: number;
+  }>;
+}) => invoke<import('./types').SalesOrderHeader>('shop_create_sales_order', { data });
+
+export const shopConfirmSalesOrder = (orderId: string) =>
+  invoke<import('./types').ConfirmSalesOrderResult>('shop_confirm_sales_order', { orderId });
+
+export const shopCancelSalesOrder = (orderId: string, reason?: string) =>
+  invoke<import('./types').SalesOrderHeader>('shop_cancel_sales_order', { orderId, reason: reason ?? null });
+
+export const shopListCustomerItems = (customerId: string) =>
+  safeInvoke<import('./types').CustomerItemMapping[]>('shop_list_customer_items', { customerId }, [], 1500);
+
+export const shopUpsertCustomerItem = (data: {
+  customer_id: string;
+  item_id: string;
+  customer_sku: string;
+  customer_desc?: string | null;
+  agreed_price?: number | null;
+}) => invoke<import('./types').CustomerItemMapping>('shop_upsert_customer_item', { data });
+
+export const shopDeleteCustomerItem = (id: string) =>
+  invoke<void>('shop_delete_customer_item', { id });
+
+// ── PO Desk Document Intake (Phase 4) ────────────────────────────────────────
+
+export const intakeFailStuckJobs = () =>
+  safeInvoke<number>('intake_fail_stuck_jobs', {}, 0, 1500);
+
+export const jobCancel = (jobId: string) =>
+  invoke<boolean>('job_cancel', { jobId });
+
+export const intakeUpload = (filePath: string, kind: 'customer_po' | 'vendor_invoice', forceDuplicate = false) =>
+  invoke<import('./types').IntakeJobStart>('intake_upload', { filePath, kind, forceDuplicate });
+
+export const intakeList = (statusFilter?: string, limit = 50, offset = 0) =>
+  safeInvoke<import('./types').IntakeRow[]>(
+    'intake_list',
+    { statusFilter: statusFilter ?? null, limit, offset },
+    [],
+    1500,
+  );
+
+export const intakeGet = (intakeId: string) =>
+  safeInvoke<import('./types').IntakeRow | null>('intake_get', { intakeId }, null, 1500);
+
+export const intakeUpdatePrepared = (intakeId: string, preparedJson: string) =>
+  invoke<import('./types').IntakeRow>('intake_update_prepared', { intakeId, preparedJson });
+
+export const intakeCorrectMatch = (intakeId: string, lineNo: number, itemId: string, saveMapping = true) =>
+  invoke<import('./types').IntakeRow>('intake_correct_match', { intakeId, lineNo, itemId, saveMapping });
+
+export const intakeApprove = (intakeId: string) =>
+  invoke<{ intake_id: string; document_id: string; doc_number: string; doc_type: string }>('intake_approve', { intakeId });
+
+export const intakeReject = (intakeId: string, reason: string) =>
+  invoke<import('./types').IntakeRow>('intake_reject', { intakeId, reason });
+
+export const intakePrepare = (intakeId: string) =>
+  invoke<import('./types').IntakeRow>('intake_prepare', { intakeId });
+
+export const intakeFromAttachment = (attachmentId: string, kind: 'customer_po' | 'vendor_invoice') =>
+  invoke<import('./types').IntakeRow>('intake_from_attachment', { attachmentId, kind });
+
+// ── PO Desk Bulk Import & Export (Phase 7) ──────────────────────────────────
+
+export const shopPreviewImportFile = (filePath: string) =>
+  invoke<import('./types').ImportPreview>('shop_preview_import_file', { filePath });
+
+export const shopImportDryRun = (kind: string, filePath: string, mappingJson: string) =>
+  invoke<import('./types').ImportBatchReport>('shop_import_dry_run', { kind, filePath, mappingJson });
+
+export const shopImportCommit = (
+  batchId: string,
+  filePath: string,
+  mappingJson: string,
+  skipBadRows: boolean,
+) => invoke<{ job_id: string; batch_id: string }>('shop_import_commit', {
+  batchId,
+  filePath,
+  mappingJson,
+  skipBadRows,
+});
+
+export const shopListImportBatches = (limit = 50, offset = 0) =>
+  safeInvoke<import('./types').ImportBatchReport[]>('shop_list_import_batches', { limit, offset }, [], 1500);
+
+export const shopGetImportErrorCsv = (batchId: string) =>
+  invoke<string>('shop_get_import_error_csv', { batchId });
+
+export const shopGetImportMappings = () =>
+  safeInvoke<Record<string, Record<string, Record<string, string>>>>('shop_get_import_mappings', {}, {}, 1500);
+
+export const shopSaveImportMapping = (kind: string, name: string, mappingJson: string) =>
+  invoke<Record<string, Record<string, Record<string, string>>>>('shop_save_import_mapping', {
+    kind,
+    name,
+    mappingJson,
+  });
+
+export const shopExportListCsv = (kind: string, destPath?: string) =>
+  invoke<import('./types').ExportResult>('shop_export_list_csv', { kind, destPath: destPath ?? null });
+
+

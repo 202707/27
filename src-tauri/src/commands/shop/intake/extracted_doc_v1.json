@@ -1,0 +1,44 @@
+{
+  "schema_version": "extracted_doc_v1",
+  "description": "Canonical extraction contract shared between desktop Rust (extract.rs) and Cloudflare Worker (Phase 5).",
+  "root": {
+    "documents": [
+      {
+        "kind": "customer_po | vendor_invoice",
+        "party": {
+          "name": "string",
+          "tax_id": "string | null",
+          "email": "string | null",
+          "phone": "string | null",
+          "address": "string | null"
+        },
+        "doc_number": "string | null",
+        "doc_date": "YYYY-MM-DD | null",
+        "due_date": "YYYY-MM-DD | null",
+        "customer_po_number": "string | null",
+        "currency": "string (default INR)",
+        "lines": [
+          {
+            "line_no": "integer (1-based)",
+            "kind": "item | expense",
+            "description": "string",
+            "party_sku": "string | null",
+            "qty": "number",
+            "uom": "string | null",
+            "unit_price": "number",
+            "discount_pct": "number (0-100)",
+            "tax_rate_pct": "number",
+            "line_total": "number",
+            "page": "integer (1-based)",
+            "bbox": "[x, y, w, h] | null",
+            "confidence": "number (0.0-1.0)"
+          }
+        ],
+        "subtotal": "number",
+        "tax_amount": "number",
+        "grand_total": "number",
+        "warnings": ["string"]
+      }
+    ]
+  }
+}

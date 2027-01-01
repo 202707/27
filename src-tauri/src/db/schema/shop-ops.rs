@@ -294,6 +294,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     notes             TEXT,
     agent_notes       TEXT,
     dl_no             TEXT,                                      -- Drug License No. (pharma/medical invoices)
+    b2b_url           TEXT,
     media_id          TEXT,
     image_url         TEXT,
     is_active         INTEGER NOT NULL DEFAULT 1,
@@ -425,6 +426,18 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     agent_notes   TEXT,
     terms         TEXT,
     meta          TEXT NOT NULL DEFAULT '{}',
+    parent_id     TEXT,                         -- PO for receipt/bill, SO for invoice
+    customer_po_number TEXT,                    -- Customer's PO reference on sales order / invoice
+    requested_date INTEGER,                     -- Requested delivery / expected receipt date
+    ship_to       TEXT,                         -- JSON shipping address snapshot
+    source        TEXT NOT NULL DEFAULT 'manual', -- manual | upload | email | agent | import
+    intake_id     TEXT,                         -- Originating shop_intake.id when created from intake
+    approval_status TEXT,                       -- NULL | pending | approved | rejected
+    approved_by   TEXT,
+    approved_at   INTEGER,
+    voided_at     INTEGER,
+    voided_by     TEXT,
+    void_reason   TEXT,
     is_modified   INTEGER NOT NULL DEFAULT 0,
     modified_at   INTEGER,
     modified_by   TEXT,
@@ -433,6 +446,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_profile
      ON shop_documents (profile_id, doc_type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_parent
+     ON shop_documents (profile_id, parent_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_modified
      ON shop_documents (profile_id, is_modified, modified_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_user
@@ -487,6 +502,10 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     line_meta     TEXT NOT NULL DEFAULT '{}',
     pricing_snapshot TEXT,                     -- Purchase pricing breakdown JSON: { rate, discount, discount2, tax, tax_code }
     line_total    REAL NOT NULL DEFAULT 0,
+    source_line_id TEXT,                        -- Originating PO / SO line id
+    qty_fulfilled REAL NOT NULL DEFAULT 0,      -- Received (PO) / shipped (SO)
+    qty_billed    REAL NOT NULL DEFAULT 0,      -- Billed qty against this line
+    party_sku     TEXT,                         -- Customer or vendor part no. as written on doc
     sort_order    INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
@@ -1312,7 +1331,144 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
      ON demo_bills (profile_id, created_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_demo_bills_original_inv
      ON demo_bills (original_invoice_id)"#,
+    // ── PO Desk foundation tables (Phase 1) ──────────────────────────────────
+    SHOP_DOC_SEQUENCES_CREATE_SQL,
+    SHOP_DOC_EVENTS_CREATE_SQL,
+    SHOP_DOC_EVENTS_IDX_SQL,
+    SHOP_CUSTOMER_ITEMS_CREATE_SQL,
+    SHOP_BILL_EXPENSE_LINES_CREATE_SQL,
+    SHOP_BILL_EXPENSE_LINES_IDX_SQL,
+    SHOP_VENDOR_GL_RULES_CREATE_SQL,
+    SHOP_INTAKE_CREATE_SQL,
+    SHOP_INTAKE_IDX_QUEUE_SQL,
+    SHOP_INTAKE_IDX_HASH_SQL,
+    SHOP_IMPORT_BATCHES_CREATE_SQL,
+    SHOP_IMPORT_BATCHES_IDX_SQL,
 ];
+
+pub const SHOP_DOCUMENTS_PARENT_IDX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_parent
+     ON shop_documents (profile_id, parent_id)"#;
+
+pub const SHOP_DOC_SEQUENCES_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_doc_sequences (
+    profile_id TEXT NOT NULL,
+    doc_type   TEXT NOT NULL,
+    prefix     TEXT NOT NULL,
+    next_no    INTEGER NOT NULL DEFAULT 1,
+    padding    INTEGER NOT NULL DEFAULT 4,
+    PRIMARY KEY (profile_id, doc_type)
+  )"#;
+
+pub const SHOP_DOC_EVENTS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_doc_events (
+    id          TEXT PRIMARY KEY,
+    profile_id  TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    event       TEXT NOT NULL,
+    actor_type  TEXT NOT NULL CHECK (actor_type IN ('user','agent','automation')),
+    actor_id    TEXT,
+    before_json TEXT,
+    after_json  TEXT,
+    note        TEXT,
+    created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const SHOP_DOC_EVENTS_IDX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_shop_doc_events_doc
+     ON shop_doc_events (profile_id, document_id, created_at)"#;
+
+pub const SHOP_CUSTOMER_ITEMS_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_customer_items (
+    id            TEXT PRIMARY KEY,
+    profile_id    TEXT NOT NULL,
+    customer_id   TEXT NOT NULL,
+    item_id       TEXT NOT NULL,
+    customer_sku  TEXT NOT NULL,
+    customer_desc TEXT,
+    agreed_price  REAL,
+    created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    UNIQUE (profile_id, customer_id, customer_sku)
+  )"#;
+
+pub const SHOP_BILL_EXPENSE_LINES_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_bill_expense_lines (
+    id            TEXT PRIMARY KEY,
+    profile_id    TEXT NOT NULL,
+    document_id   TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    gl_account_id TEXT,
+    gl_source     TEXT,
+    amount        REAL NOT NULL DEFAULT 0,
+    tax_rate_id   TEXT,
+    tax_rate_pct  REAL NOT NULL DEFAULT 0,
+    tax_amount    REAL NOT NULL DEFAULT 0,
+    line_total    REAL NOT NULL DEFAULT 0,
+    sort_order    INTEGER NOT NULL DEFAULT 0
+  )"#;
+
+pub const SHOP_BILL_EXPENSE_LINES_IDX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_shop_bill_expense_doc
+     ON shop_bill_expense_lines (document_id)"#;
+
+pub const SHOP_VENDOR_GL_RULES_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_vendor_gl_rules (
+    id            TEXT PRIMARY KEY,
+    profile_id    TEXT NOT NULL,
+    vendor_id     TEXT NOT NULL,
+    pattern       TEXT NOT NULL,
+    gl_account_id TEXT NOT NULL,
+    hits          INTEGER NOT NULL DEFAULT 1,
+    last_used     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    UNIQUE (profile_id, vendor_id, pattern)
+  )"#;
+
+pub const SHOP_INTAKE_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_intake (
+    id              TEXT PRIMARY KEY,
+    profile_id      TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('customer_po','vendor_invoice')),
+    source          TEXT NOT NULL CHECK (source IN ('upload','email','agent')),
+    media_id        TEXT,
+    attachment_id   TEXT,
+    source_ref      TEXT,
+    content_hash    TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'extracting'
+      CHECK (status IN ('extracting','extracted','review','approved','rejected','failed')),
+    extracted_json  TEXT,
+    prepared_json   TEXT,
+    warnings_json   TEXT NOT NULL DEFAULT '[]',
+    party_id        TEXT,
+    document_id     TEXT,
+    duplicate_of    TEXT,
+    policy_decision TEXT,
+    provider        TEXT,
+    model           TEXT,
+    tokens_in       INTEGER,
+    tokens_out      INTEGER,
+    cost            REAL NOT NULL DEFAULT 0,
+    error           TEXT,
+    created_by      TEXT,
+    reviewed_by     TEXT,
+    reviewed_at     INTEGER,
+    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const SHOP_INTAKE_IDX_QUEUE_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_shop_intake_queue
+     ON shop_intake (profile_id, status, created_at DESC)"#;
+
+pub const SHOP_INTAKE_IDX_HASH_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_shop_intake_hash
+     ON shop_intake (profile_id, content_hash)"#;
+
+pub const SHOP_IMPORT_BATCHES_CREATE_SQL: &str = r#"CREATE TABLE IF NOT EXISTS shop_import_batches (
+    id          TEXT PRIMARY KEY,
+    profile_id  TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    filename    TEXT,
+    status      TEXT NOT NULL DEFAULT 'dry_run'
+      CHECK (status IN ('dry_run','committed','failed')),
+    rows_total  INTEGER,
+    rows_ok     INTEGER,
+    rows_error  INTEGER,
+    report_json TEXT,
+    created_by  TEXT,
+    created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#;
+
+pub const SHOP_IMPORT_BATCHES_IDX_SQL: &str = r#"CREATE INDEX IF NOT EXISTS idx_shop_import_batches_profile
+     ON shop_import_batches (profile_id, created_at DESC)"#;
 
 use super::Migration;
 

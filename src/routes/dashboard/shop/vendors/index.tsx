@@ -9,12 +9,17 @@ import {
   useSignal,
   useVisibleTask$,
   useComputed$,
+  useStylesScoped$,
   $,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { LuImage, LuBuilding2 } from "@qwikest/icons/lucide";
+import { LuImage, LuBuilding2, LuShoppingBag, LuLink2 } from "@qwikest/icons/lucide";
+import { registerScrollUnpinListener } from "~/lib/table-sticky";
 import { SlideOver } from "~/components/SlideOver";
 import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
+import { VendorB2BPortalSlideOver, type PortalDocDetail } from "~/components/shop/VendorB2BPortalSlideOver";
+import { PurchaseInvoiceView, type PurchaseInvoiceData } from "~/components/shop/PurchaseInvoiceView";
+import { ReceiveStockSlideOver } from "~/components/shop/ReceiveStockSlideOver";
 
 interface Vendor {
   id: string;
@@ -26,6 +31,7 @@ interface Vendor {
   lead_time_days: number;
   credit_used: number;
   gst_compliance_rating?: number;
+  b2b_url?: string | null;
   is_active: number;
   created_at: number;
   media_id?: string | null;
@@ -61,8 +67,93 @@ const lbl = {
   marginBottom: "0.375rem",
 };
 
+const STYLES = `
+  .vnd-table-row {
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 120ms;
+  }
+  .vnd-table-row:hover {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .vnd-table-row:hover .vnd-sticky-actions {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .vnd-action-btn {
+    padding: 0.375rem 0.625rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
+  }
+  .vnd-action-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--accent, #3b82f6);
+  }
+  .vnd-action-btn.has-portal {
+    color: var(--text-primary);
+  }
+  .vnd-action-label {
+    display: inline;
+  }
+  .vnd-name-cell {
+    min-width: 15.5rem;
+  }
+  .vnd-name-text {
+    display: inline-block;
+    min-width: 11.5rem;
+    max-width: 16rem;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+    line-height: 1.3;
+  }
+  @media (max-width: 640px) {
+    .vnd-action-label {
+      display: none;
+    }
+    .vnd-action-btn {
+      padding: 0.375rem;
+    }
+    .vnd-sticky-actions {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: var(--surface-2);
+      box-shadow: inset 1px 0 0 var(--border);
+      padding-left: 0.5rem !important;
+      padding-right: 0.5rem !important;
+    }
+    thead .vnd-sticky-actions {
+      background: var(--surface-3);
+      z-index: 3;
+    }
+    [data-vnd-scroll="true"][data-scrolled="true"] .vnd-sticky-actions,
+    [data-vnd-scroll="true"][data-scrolled="true"] thead .vnd-sticky-actions {
+      position: static !important;
+      right: auto !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      padding-left: 0.5rem !important;
+      padding-right: 0.75rem !important;
+    }
+  }
+`;
+
 export default component$(() => {
+  useStylesScoped$(STYLES);
   const vendors = useSignal<Vendor[]>([]);
+  const vndScrolled = useSignal(false);
+  const vndTouchStartX = useSignal<number | null>(null);
   const loading = useSignal(true);
   const search = useSignal("");
 
@@ -74,6 +165,7 @@ export default component$(() => {
   const addGstin = useSignal("");
   const addTerms = useSignal("immediate");
   const addGstRating = useSignal("");
+  const addB2bUrl = useSignal("");
   const addMediaId = useSignal<string | null>(null);
   const addImageUrl = useSignal<string | null>(null);
   const showAddMediaPicker = useSignal(false);
@@ -94,11 +186,23 @@ export default component$(() => {
   const editGstin = useSignal("");
   const editTerms = useSignal("immediate");
   const editGstRating = useSignal("");
+  const editB2bUrl = useSignal("");
   const editMediaId = useSignal<string | null>(null);
   const editImageUrl = useSignal<string | null>(null);
   const showEditMediaPicker = useSignal(false);
   const editSaving = useSignal(false);
   const editError = useSignal<string | null>(null);
+
+  // In-app Supplier B2B Portal SlideOver + Print / Receive Stock actions
+  const showB2BPortal = useSignal(false);
+  const portalVendorId = useSignal("");
+  const portalVendorName = useSignal("");
+  const portalVendorPhone = useSignal("");
+  const portalVendorEmail = useSignal("");
+  const showPurchasePrint = useSignal(false);
+  const printReceiptData = useSignal<PurchaseInvoiceData | null>(null);
+  const showReceiveStock = useSignal(false);
+  const receiveDraftDoc = useSignal<any | null>(null);
 
   const load = $(async () => {
     loading.value = true;
@@ -112,7 +216,11 @@ export default component$(() => {
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ cleanup }) => {
+    const off = registerScrollUnpinListener("data-vnd-scroll", (scrolled) => {
+      if (vndScrolled.value !== scrolled) vndScrolled.value = scrolled;
+    });
+    cleanup(off);
     await load();
   });
 
@@ -142,6 +250,7 @@ export default component$(() => {
     editGstin.value = v.gstin || "";
     editTerms.value = v.payment_terms || "immediate";
     editGstRating.value = v.gst_compliance_rating != null ? String(v.gst_compliance_rating) : "";
+    editB2bUrl.value = v.b2b_url || "";
     editMediaId.value = v.media_id ?? null;
     editImageUrl.value = v.image_url ?? null;
 
@@ -174,6 +283,7 @@ export default component$(() => {
           gstin: addGstin.value.trim() || null,
           payment_terms: addTerms.value,
           gst_compliance_rating: addGstRating.value ? parseInt(addGstRating.value, 10) : null,
+          b2b_url: addB2bUrl.value.trim() || null,
           media_id: addMediaId.value || null,
           image_url: addImageUrl.value || null,
         },
@@ -185,6 +295,7 @@ export default component$(() => {
       addGstin.value = "";
       addTerms.value = "immediate";
       addGstRating.value = "";
+      addB2bUrl.value = "";
       addMediaId.value = null;
       addImageUrl.value = null;
       await load();
@@ -205,6 +316,7 @@ export default component$(() => {
     editError.value = null;
     try {
       const rating = editGstRating.value ? parseInt(editGstRating.value, 10) : null;
+      const cleanB2bUrl = editB2bUrl.value.trim() || null;
       await invoke("shop_update_vendor", {
         data: {
           id: detailBasic.value.id,
@@ -214,6 +326,7 @@ export default component$(() => {
           gstin: editGstin.value.trim() || null,
           payment_terms: editTerms.value,
           gst_compliance_rating: rating,
+          b2b_url: cleanB2bUrl,
           media_id: editMediaId.value || null,
           image_url: editImageUrl.value || null,
         },
@@ -227,6 +340,7 @@ export default component$(() => {
         gstin: editGstin.value.trim() || undefined,
         payment_terms: editTerms.value,
         gst_compliance_rating: rating ?? undefined,
+        b2b_url: cleanB2bUrl,
         media_id: editMediaId.value || null,
         image_url: editImageUrl.value || null,
       };
@@ -260,6 +374,103 @@ export default component$(() => {
 
   const fmtMoney = (n: number) =>
     `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const handlePrintB2BDoc = $((receipt: PurchaseInvoiceData) => {
+    printReceiptData.value = receipt;
+    showPurchasePrint.value = true;
+  });
+
+  const handleReceiveB2BDoc = $(async (doc: PortalDocDetail) => {
+    const stripNotes = (raw: string) =>
+      raw.replace(/\([^)]*(?:ignore|read\s*note|note)[^)]*\)/gi, "").trim();
+
+    const normName = (raw: string) => {
+      const cleaned = stripNotes(raw)
+        .toLowerCase()
+        .replace(/[.']/g, "")
+        .replace(/[^a-z0-9\s]/g, " ");
+      const units = new Set(["mg", "mcg", "gm", "g", "ml", "l", "iu", "kg", "pct"]);
+      const toks = cleaned.split(/\s+/).filter(Boolean);
+      const out: string[] = [];
+      for (let i = 0; i < toks.length; i += 1) {
+        if (/^\d+$/.test(toks[i]) && i + 1 < toks.length && units.has(toks[i + 1])) {
+          out.push(`${toks[i]}${toks[i + 1]}`);
+          i += 1;
+        } else {
+          out.push(toks[i]);
+        }
+      }
+      return out.join(" ");
+    };
+
+    const looseKey = (raw: string) =>
+      normName(raw.replace(/\([^)]*\)/g, " "))
+        .split(/\s+/)
+        .filter((t) => t && !/^\d+x\d+[a-z]*$/.test(t) && !/^\d+s$/.test(t))
+        .join(" ");
+
+    let localItems: Array<{ id: string; name: string; sku?: string }> = [];
+    try {
+      localItems = await invoke<Array<{ id: string; name: string; sku?: string }>>("shop_list_items", {
+        includeArchived: false,
+      });
+    } catch {
+      localItems = [];
+    }
+
+    const mappedLines = doc.lines.map((ln) => {
+      const desc = (ln.description || "Item").trim();
+      const qNorm = normName(desc);
+      const qLoose = looseKey(desc);
+
+      // Read-only matching (no DB writes): exact normalized name -> single exact loose key
+      const exactNormHits = qNorm ? localItems.filter((li) => normName(li.name) === qNorm) : [];
+      const exactLooseHits =
+        exactNormHits.length === 1
+          ? exactNormHits
+          : qLoose
+          ? localItems.filter((li) => looseKey(li.name) === qLoose)
+          : [];
+      const matched = exactNormHits.length === 1 ? exactNormHits[0] : exactLooseHits.length === 1 ? exactLooseHits[0] : undefined;
+
+      return {
+        item_id: matched?.id || "",
+        item_name: matched?.name || desc,
+        qty: Number(ln.qty || 1),
+        free_qty: Number(ln.free_qty || 0),
+        mrp: Number(ln.mrp || 0),
+        pack_size: ln.pack_size || "",
+        conversion_factor: Number(ln.conversion_factor || 1),
+        scheme_on: Number(ln.scheme_on || 0),
+        scheme_free: Number(ln.scheme_free || 0),
+        discount_pct: Number(ln.discount_pct || 0),
+        tax_rate_pct: Number(ln.tax_rate_pct || 0),
+        batch_no: ln.batch_no || "",
+        expiry_date: ln.expiry_date || "",
+        pricing_snapshot: JSON.stringify({
+          rate: Number(ln.unit_price || 0),
+          discount: Number(ln.discount_pct || 0),
+          discount2: 0,
+          tax: Number(ln.tax_rate_pct || 0),
+          tax_code: "",
+        }),
+      };
+    });
+
+    receiveDraftDoc.value = {
+      id: "",
+      vendor_id: portalVendorId.value,
+      vendor_name: portalVendorName.value,
+      ref_number: doc.doc_number,
+      doc_date: doc.doc_date || doc.created_at || Math.floor(Date.now() / 1000),
+      payment_method: doc.payment_mode || (doc.amount_due > 0 ? "credit" : "cash"),
+      amount_paid: Number(doc.amount_paid || 0),
+      notes: doc.notes || `Supplier ${doc.doc_number}`,
+      lines: mappedLines,
+    };
+    showB2BPortal.value = false;
+    showReceiveStock.value = true;
+  });
 
   return (
     <>
@@ -340,8 +551,37 @@ export default component$(() => {
         </div>
       ) : (
         <div
+          data-vnd-scroll="true"
+          data-scrolled={vndScrolled.value ? "true" : "false"}
+          onTouchStart$={(e) => {
+            vndTouchStartX.value = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchMove$={(e, el) => {
+            const x = e.touches[0]?.clientX;
+            const movedLeft = vndTouchStartX.value !== null && x !== undefined && vndTouchStartX.value - x > 2;
+            if (el.scrollLeft > 1 || movedLeft) {
+              el.setAttribute("data-scrolled", "true");
+              if (!vndScrolled.value) vndScrolled.value = true;
+            }
+          }}
+          onTouchEnd$={(_, el) => {
+            vndTouchStartX.value = null;
+            setTimeout(() => {
+              const scrolled = el.scrollLeft > 1;
+              el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+              vndScrolled.value = scrolled;
+            }, 120);
+          }}
+          onWheel$={(e, el) => {
+            if (Math.abs(e.deltaX) > 1 || el.scrollLeft > 1) {
+              const scrolled = el.scrollLeft + e.deltaX > 1;
+              el.setAttribute("data-scrolled", scrolled ? "true" : "false");
+              if (vndScrolled.value !== scrolled) vndScrolled.value = scrolled;
+            }
+          }}
           style={{
             overflowX: "auto",
+            WebkitOverflowScrolling: "touch",
             background: "var(--surface-2)",
             border: "1px solid var(--border)",
             borderRadius: "0.5rem",
@@ -361,25 +601,42 @@ export default component$(() => {
                       fontSize: "0.75rem",
                       textTransform: "uppercase",
                       letterSpacing: "0.04em",
+                      whiteSpace: "nowrap",
                     }}
                   >
                     {h}
                   </th>
                 ))}
+                <th
+                  class={!vndScrolled.value ? "vnd-sticky-actions" : undefined}
+                  style={{
+                    padding: "0.625rem 0.875rem",
+                    textAlign: "right",
+                    fontWeight: "600",
+                    color: "var(--text-secondary)",
+                    fontSize: "0.75rem",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span class="vnd-action-label">B2B Order</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {filtered.value.map((v) => (
                 <tr
                   key={v.id}
-                  onClick$={$(() => openDetail(v))}
-                  style={{
-                    borderBottom: "1px solid var(--border)",
-                    cursor: "pointer",
-                    transition: "background 120ms",
-                  }}
+                  class="vnd-table-row"
+                  onClick$={$((e: MouseEvent) => {
+                    if ((e.target as HTMLElement | null)?.closest?.("button, a, [data-stop-row-click]")) {
+                      return;
+                    }
+                    openDetail(v);
+                  })}
                 >
-                  <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
+                  <td class="vnd-name-cell" style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
                       <div style={{ width: "2rem", height: "2rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "600", fontSize: "0.75rem", color: "var(--text-primary)" }}>
                         {v.image_url ? (
@@ -388,7 +645,7 @@ export default component$(() => {
                           v.name.charAt(0).toUpperCase()
                         )}
                       </div>
-                      <span>{v.name}</span>
+                      <span class="vnd-name-text">{v.name}</span>
                     </div>
                   </td>
                   <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
@@ -438,6 +695,44 @@ export default component$(() => {
                       </span>
                     ) : (
                       "—"
+                    )}
+                  </td>
+                  <td
+                    class={!vndScrolled.value ? "vnd-sticky-actions" : undefined}
+                    style={{ padding: "0.625rem 0.875rem", textAlign: "right", whiteSpace: "nowrap" }}
+                    onClick$={(e) => e.stopPropagation()}
+                  >
+                    {v.b2b_url ? (
+                      <button
+                        type="button"
+                        class="vnd-action-btn has-portal"
+                        title="Order from supplier"
+                        aria-label="Order from supplier"
+                        onClick$={() => {
+                          portalVendorId.value = v.id;
+                          portalVendorName.value = v.name;
+                          portalVendorPhone.value = v.phone || "";
+                          portalVendorEmail.value = v.email || "";
+                          showB2BPortal.value = true;
+                        }}
+                      >
+                        <LuShoppingBag style={{ width: "0.95rem", height: "0.95rem" }} />
+                        <span class="vnd-action-label">Order</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        class="vnd-action-btn"
+                        title="Link B2B portal URL"
+                        aria-label="Link B2B portal URL"
+                        onClick$={() => {
+                          openDetail(v);
+                          isEditing.value = true;
+                        }}
+                      >
+                        <LuLink2 style={{ width: "0.95rem", height: "0.95rem" }} />
+                        <span class="vnd-action-label">Link B2B</span>
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -519,6 +814,19 @@ export default component$(() => {
                 addGstin.value = (e.target as HTMLInputElement).value;
               }}
               placeholder="22AAAAA0000A1Z5"
+              style={inp}
+            />
+          </div>
+
+          <div>
+            <label style={lbl}>Supplier B2B Portal URL</label>
+            <input
+              type="url"
+              value={addB2bUrl.value}
+              onInput$={(e) => {
+                addB2bUrl.value = (e.target as HTMLInputElement).value;
+              }}
+              placeholder="https://supplier.businesskit.in/b2b/?customers_id=...&phone=..."
               style={inp}
             />
           </div>
@@ -730,6 +1038,19 @@ export default component$(() => {
                 />
               </div>
 
+              <div>
+                <label style={lbl}>Supplier B2B Portal URL</label>
+                <input
+                  type="url"
+                  value={editB2bUrl.value}
+                  onInput$={(e) => {
+                    editB2bUrl.value = (e.target as HTMLInputElement).value;
+                  }}
+                  placeholder="https://supplier.businesskit.in/b2b/?customers_id=...&phone=..."
+                  style={inp}
+                />
+              </div>
+
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
                 <div>
                   <label style={lbl}>Payment Terms</label>
@@ -892,7 +1213,39 @@ export default component$(() => {
 
               {/* Basic stats cards */}
               {detailBasic.value && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
+                <>
+                  {detailBasic.value.b2b_url && (
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        if (!detailBasic.value) return;
+                        portalVendorId.value = detailBasic.value.id;
+                        portalVendorName.value = detailBasic.value.name;
+                        portalVendorPhone.value = detailBasic.value.phone || "";
+                        portalVendorEmail.value = detailBasic.value.email || "";
+                        showB2BPortal.value = true;
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "0.45rem",
+                        width: "100%",
+                        height: "2.375rem",
+                        borderRadius: "0.375rem",
+                        border: "none",
+                        background: "var(--button-primary-bg)",
+                        color: "var(--button-primary-text)",
+                        fontSize: "0.875rem",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <LuShoppingBag style={{ width: "0.95rem", height: "0.95rem" }} />
+                      Open Supplier B2B Portal &amp; Orders
+                    </button>
+                  )}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
                   {[
                     { label: "Payment Terms", value: detailBasic.value.payment_terms },
                     { label: "GSTIN", value: detailBasic.value.gstin ?? "—" },
@@ -928,6 +1281,7 @@ export default component$(() => {
                     </div>
                   ))}
                 </div>
+                </>
               )}
 
               {/* Items supplied and receipts */}
@@ -1027,6 +1381,31 @@ export default component$(() => {
           )}
         </div>
       </SlideOver>
+
+      {/* In-App Supplier B2B Portal SlideOver */}
+      <VendorB2BPortalSlideOver
+        open={showB2BPortal}
+        vendorId={portalVendorId}
+        vendorName={portalVendorName}
+        vendorPhone={portalVendorPhone}
+        vendorEmail={portalVendorEmail}
+        onPrintDoc$={handlePrintB2BDoc}
+        onReceiveStock$={handleReceiveB2BDoc}
+      />
+
+      {/* Supplier Order / Bill Print Modal (PurchaseInvoiceView) */}
+      <PurchaseInvoiceView
+        open={showPurchasePrint}
+        receipt={printReceiptData}
+        readOnly
+      />
+
+      {/* Receive into Stock from Supplier Order / Bill */}
+      <ReceiveStockSlideOver
+        open={showReceiveStock}
+        editingDocument={receiveDraftDoc}
+        onSaved$={load}
+      />
 
       {/* Media Picker for Adding Vendor Logo */}
       <MediaPickerModal

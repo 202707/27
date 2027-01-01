@@ -3549,3 +3549,367 @@ export interface ApprovalHistoryExport {
   row_count: number;
 }
 
+// ── PO Desk (Phase 1 & 2) ────────────────────────────────────────────────────
+
+export interface PoDeskFlags {
+  enabled: boolean;
+  purchase_accounting_enabled: boolean;
+}
+
+export interface ApprovalRule {
+  mode: "always" | "above_amount" | "never";
+  amount: number;
+}
+
+export interface DocPolicy {
+  approval: {
+    customer_po: ApprovalRule;
+    vendor_invoice: ApprovalRule;
+    purchase_order: ApprovalRule;
+    approver_roles: string[];
+    require_different_approver: boolean;
+  };
+  matching: {
+    mode: "none" | "two_way" | "three_way";
+    price_tol_pct: number;
+    qty_tol_pct: number;
+  };
+  credit_limit: "warn" | "block" | "off";
+  unknown_items: "review" | "allow";
+}
+
+export interface PurchaseDocHeader {
+  id: string;
+  doc_type: string;
+  doc_number: string;
+  ref_number?: string | null;
+  parent_id?: string | null;
+  parent_doc_number?: string | null;
+  vendor_id?: string | null;
+  vendor_name?: string | null;
+  vendor_email?: string | null;
+  warehouse_id?: string | null;
+  status: string;
+  approval_status?: string | null;
+  approved_by?: string | null;
+  approved_at?: number | null;
+  doc_date: number;
+  due_date?: number | null;
+  requested_date?: number | null;
+  vendor_bill_date?: number | null;
+  subtotal: number;
+  tax_amount: number;
+  grand_total: number;
+  amount_paid: number;
+  amount_due: number;
+  notes?: string | null;
+  terms?: string | null;
+  ship_to?: string | null;
+  source: string;
+  user_id?: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface PurchaseDocLine {
+  id: string;
+  item_id: string;
+  item_name?: string | null;
+  sku?: string | null;
+  source_line_id?: string | null;
+  party_sku?: string | null;
+  description?: string | null;
+  qty: number;
+  qty_fulfilled: number;
+  qty_billed: number;
+  unit_price: number;
+  unit_cost: number;
+  discount_pct: number;
+  tax_rate_pct: number;
+  tax_amount: number;
+  line_total: number;
+  sort_order: number;
+}
+
+export interface BillExpenseLine {
+  id: string;
+  description: string;
+  gl_account_id?: string | null;
+  gl_account_name?: string | null;
+  gl_source?: string | null;
+  amount: number;
+  tax_rate_id?: string | null;
+  tax_rate_pct: number;
+  tax_amount: number;
+  line_total: number;
+  sort_order: number;
+}
+
+export interface PurchaseDocDetail {
+  header: PurchaseDocHeader;
+  lines: PurchaseDocLine[];
+  expense_lines: BillExpenseLine[];
+}
+
+export interface MatchLineReport {
+  bill_line_id: string;
+  item_id: string;
+  item_name?: string | null;
+  source_line_id?: string | null;
+  ordered_qty: number;
+  received_qty: number;
+  billed_qty_prior: number;
+  bill_qty: number;
+  po_unit_price: number;
+  bill_unit_price: number;
+  price_variance_pct: number;
+  qty_ok: boolean;
+  price_ok: boolean;
+  status: "pass" | "exception";
+  reason?: string | null;
+}
+
+export interface VendorBillMatchReport {
+  bill_id: string;
+  bill_number: string;
+  po_id?: string | null;
+  match_mode: string;
+  price_tol_pct: number;
+  qty_tol_pct: number;
+  overall_status: "pass" | "exception";
+  lines: MatchLineReport[];
+  expense_total: number;
+  missing_gl_count: number;
+  blocking_qty_exceeded: boolean;
+}
+
+export interface ApAgingVendorRow {
+  vendor_id: string;
+  vendor_name: string;
+  bucket_0_30: number;
+  bucket_31_60: number;
+  bucket_61_90: number;
+  bucket_90_plus: number;
+  total_due: number;
+  bill_count: number;
+}
+
+export interface ApAgingReport {
+  as_of: number;
+  total_0_30: number;
+  total_31_60: number;
+  total_61_90: number;
+  total_90_plus: number;
+  grand_total_due: number;
+  vendors: ApAgingVendorRow[];
+}
+
+export interface DocEvent {
+  id: string;
+  document_id: string;
+  event: string;
+  actor_type: string;
+  actor_id?: string | null;
+  before_json?: string | null;
+  after_json?: string | null;
+  note?: string | null;
+  created_at: number;
+}
+
+export interface BackfillResult {
+  posted: number;
+  failed: number;
+  remaining: number;
+  errors: string[];
+}
+
+// ── PO Desk Sales Chain & Customer Part Numbers (Phase 3) ────────────────────
+
+export interface SalesOrderHeader {
+  id: string;
+  doc_number: string;
+  customer_id?: string | null;
+  customer_po_number?: string | null;
+  requested_date?: number | null;
+  ship_to?: string | null;
+  status: string;
+  subtotal: number;
+  tax_amount: number;
+  grand_total: number;
+  notes?: string | null;
+  source: string;
+  doc_date: number;
+}
+
+export interface ConfirmSalesOrderResult {
+  order: SalesOrderHeader;
+  warnings: string[];
+}
+
+export interface CustomerItemMapping {
+  id: string;
+  customer_id: string;
+  item_id: string;
+  item_name?: string | null;
+  item_sku?: string | null;
+  customer_sku: string;
+  customer_desc?: string | null;
+  agreed_price?: number | null;
+  created_at: number;
+}
+
+// ── PO Desk Document Intake (Phase 4) ────────────────────────────────────────
+
+export interface IntakeRow {
+  id: string;
+  kind: "customer_po" | "vendor_invoice";
+  source: "upload" | "email" | "agent";
+  media_id?: string | null;
+  attachment_id?: string | null;
+  source_ref?: string | null;
+  content_hash: string;
+  status: "extracting" | "extracted" | "review" | "approved" | "rejected" | "failed";
+  extracted_json?: string | null;
+  prepared_json?: string | null;
+  warnings_json: string;
+  party_id?: string | null;
+  document_id?: string | null;
+  duplicate_of?: string | null;
+  policy_decision?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  cost: number;
+  error?: string | null;
+  created_by?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface IntakeJobStart {
+  job_id: string;
+  intake_id: string;
+  duplicate_warning?: string | null;
+}
+
+export interface IntakeWarning {
+  code: string;
+  message: string;
+  blocking: boolean;
+  line_no?: number | null;
+}
+
+export interface PreparedDraft {
+  kind: "customer_po" | "vendor_invoice";
+  party_id?: string | null;
+  party_name: string;
+  party_match_type: string;
+  party_candidates: Array<{ id: string; name: string; sku?: string | null; price: number; score: number }>;
+  doc_number?: string | null;
+  doc_date?: string | null;
+  due_date?: string | null;
+  customer_po_number?: string | null;
+  currency: string;
+  lines: Array<{
+    line_no: number;
+    item_id?: string | null;
+    item_name?: string | null;
+    description: string;
+    party_sku?: string | null;
+    qty: number;
+    unit_price: number;
+    discount_pct: number;
+    tax_rate_pct: number;
+    line_total: number;
+    match_type: string;
+    confidence: number;
+    candidates: Array<{ id: string; name: string; sku?: string | null; price: number; score: number }>;
+    page: number;
+  }>;
+  expense_lines: Array<{
+    line_no: number;
+    description: string;
+    gl_account_id?: string | null;
+    gl_account_name?: string | null;
+    gl_source: string;
+    auto_accepted: boolean;
+    amount: number;
+    tax_rate_pct: number;
+    line_total: number;
+  }>;
+  grand_total: number;
+}
+
+// ── PO Desk Bulk Import & Export (Phase 7) ──────────────────────────────────
+
+export type ImportKind =
+  | "items"
+  | "customers"
+  | "vendors"
+  | "vendor_items"
+  | "customer_items"
+  | "open_sales_orders"
+  | "open_purchase_orders"
+  | "open_ap"
+  | "open_ar"
+  | "coa_mapping";
+
+export type ExportKind =
+  | "items"
+  | "customers"
+  | "vendors"
+  | "vendor_items"
+  | "customer_items"
+  | "purchase_orders"
+  | "sales_orders"
+  | "vendor_bills"
+  | "goods_receipts"
+  | "invoices"
+  | "accounts";
+
+export interface ImportPreview {
+  filename: string;
+  file_size_bytes: number;
+  headers: string[];
+  sample_rows: string[][];
+  total_rows: number;
+  format: string;
+}
+
+export interface ImportRowError {
+  row: number;
+  field: string;
+  message: string;
+  raw: string;
+}
+
+export interface ImportBatchReport {
+  id: string;
+  profile_id: string;
+  kind: ImportKind | string;
+  filename?: string | null;
+  status: "dry_run" | "committed" | "failed" | string;
+  rows_total: number;
+  rows_ok: number;
+  rows_error: number;
+  errors_truncated: boolean;
+  errors: ImportRowError[];
+  created: number;
+  updated: number;
+  skipped: number;
+  created_by?: string | null;
+  created_at: number;
+}
+
+export interface ExportResult {
+  kind: string;
+  filename: string;
+  row_count: number;
+  path?: string | null;
+  csv?: string | null;
+}
+
+

@@ -133,6 +133,7 @@ pub async fn resolve_account_id(
         "1320" => "SGST Input Credit",
         "1330" => "IGST Input Credit",
         "2001" => "Accounts Payable",
+        "2050" => "GR/IR Clearing",
         "2100" => "Tax / VAT / GST Output Payable",
         "2110" => "CGST Output Payable",
         "2120" => "SGST Output Payable",
@@ -141,6 +142,7 @@ pub async fn resolve_account_id(
         "4001" => "Sales Revenue",
         "4100" => "Other Income",
         "5001" => "Cost of Goods Sold",
+        "5050" => "Purchase Price Variance",
         "5300" => "Utilities",
         "5350" => "Aggregator Commission Expense",
         "5400" => "Marketing & Ads",
@@ -292,7 +294,7 @@ pub async fn post_document_to_journal(
             "SELECT id, doc_type, doc_number, status, subtotal, discount_amt,
                     taxable_amt, tax_amount, round_off, grand_total, amount_paid,
                     state, customer_id, vendor_id, payment_method, ref_number,
-                    currency, exchange_rate, doc_date, created_at
+                    currency, exchange_rate, doc_date, created_at, vendor_bill_date, parent_id
              FROM shop_documents WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
         )
         .await
@@ -328,17 +330,24 @@ pub async fn post_document_to_journal(
 
     let doc_date_raw: i64 = doc_row.get::<i64>(18).unwrap_or(0);
     let created_at_raw: i64 = doc_row.get::<i64>(19).unwrap_or(0);
-    let entry_date = if doc_date_raw > 20000000000 {
-        doc_date_raw / 1000
+    let vendor_bill_date_raw: i64 = doc_row.get::<i64>(20).unwrap_or(0);
+    let parent_id: Option<String> = doc_row
+        .get::<String>(21)
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let norm_ts = |ts: i64| -> i64 {
+        if ts > 20_000_000_000 { ts / 1000 } else { ts }
+    };
+    let preferred_date = if matches!(doc_type.as_str(), "goods_receipt" | "vendor_bill") && vendor_bill_date_raw > 0 {
+        norm_ts(vendor_bill_date_raw)
     } else if doc_date_raw > 0 {
-        doc_date_raw
-    } else if created_at_raw > 20000000000 {
-        created_at_raw / 1000
+        norm_ts(doc_date_raw)
     } else if created_at_raw > 0 {
-        created_at_raw
+        norm_ts(created_at_raw)
     } else {
         Utc::now().timestamp()
     };
+    let entry_date = preferred_date;
 
     // 2. Fetch business tax configuration to determine regime, currency, intra vs inter state, and LUT status
     let mut biz_regime: Option<String> = None;
@@ -598,13 +607,139 @@ pub async fn post_document_to_journal(
             }
         }
 
-        "purchase_order" | "goods_receipt" | "vendor_bill" => {
-            narration = format!("Vendor bill confirmed: {}{}", doc_number, fx_tag);
+        "purchase_order" => {
+            return Err("Purchase orders are commitments and do not post to the journal".to_string());
+        }
+
+        "goods_receipt" => {
+            let net_purchase_base = to_base((grand_total - tax_amount - round_off).max(0.0));
             let inv_acc = resolve_account_id(conn, profile_id, "1200", "asset").await?;
+
+            if parent_id.is_some() {
+                // 3-way match receipt against a PO: DR Inventory (1200) / CR GR/IR Clearing (2050)
+                narration = format!("Goods receipt posted (GR/IR): {}{}", doc_number, fx_tag);
+                let gr_ir_acc = resolve_account_id(conn, profile_id, "2050", "liability").await?;
+                let receipt_val = if net_purchase_base > 0.0001 { net_purchase_base } else { taxable_amt_base };
+                lines.push((inv_acc, receipt_val, 0.0, Some("Inventory Received (PO)".to_string())));
+                lines.push((gr_ir_acc, 0.0, receipt_val, Some(format!("GR/IR - {}", doc_number))));
+            } else {
+                // Direct purchase (quick Receive Stock): DR Inventory + ITC / CR AP
+                narration = format!("Purchase receipt confirmed: {}{}", doc_number, fx_tag);
+                let ap_acc = resolve_account_id(conn, profile_id, "2001", "liability").await?;
+                lines.push((inv_acc, net_purchase_base, 0.0, Some("Inventory / Stock Purchase".to_string())));
+
+                if general_tax_base > 0.0001 {
+                    let tax_in_acc = resolve_account_id(conn, profile_id, "1300", "asset").await?;
+                    lines.push((tax_in_acc, general_tax_base, 0.0, Some("Tax / VAT Input Credit".to_string())));
+                }
+                if cgst_base > 0.0001 {
+                    let cgst_in_acc = resolve_account_id(conn, profile_id, "1310", "asset").await?;
+                    lines.push((cgst_in_acc, cgst_base, 0.0, Some("CGST Input Credit".to_string())));
+                }
+                if sgst_base > 0.0001 {
+                    let sgst_in_acc = resolve_account_id(conn, profile_id, "1320", "asset").await?;
+                    lines.push((sgst_in_acc, sgst_base, 0.0, Some("SGST Input Credit".to_string())));
+                }
+                if igst_base > 0.0001 {
+                    let igst_in_acc = resolve_account_id(conn, profile_id, "1330", "asset").await?;
+                    lines.push((igst_in_acc, igst_base, 0.0, Some("IGST Input Credit".to_string())));
+                }
+
+                lines.push((ap_acc, 0.0, grand_total_base, Some(format!("AP - {}", doc_number))));
+
+                if round_off_base.abs() > 0.0001 {
+                    let ro_acc = resolve_account_id(conn, profile_id, "5950", "expense").await?;
+                    if round_off_base > 0.0 {
+                        lines.push((ro_acc, round_off_base, 0.0, Some("Round Off Adjustment".to_string())));
+                    } else {
+                        lines.push((ro_acc, 0.0, round_off_base.abs(), Some("Round Off Adjustment".to_string())));
+                    }
+                }
+            }
+        }
+
+        "vendor_bill" => {
+            narration = format!("Vendor bill confirmed: {}{}", doc_number, fx_tag);
             let ap_acc = resolve_account_id(conn, profile_id, "2001", "liability").await?;
 
-            // DR: Inventory Asset (1200) — Stock Inward
-            lines.push((inv_acc, taxable_amt_base, 0.0, Some("Inventory / Stock Purchase".to_string())));
+            // Load non-stock expense lines (freight, utilities, services)
+            let mut exp_lines: Vec<(Option<String>, String, f64)> = Vec::new();
+            let mut exp_total = 0.0_f64;
+            if let Ok(stmt) = conn
+                .prepare(
+                    "SELECT gl_account_id, description, amount FROM shop_bill_expense_lines \
+                     WHERE profile_id = ?1 AND document_id = ?2 ORDER BY sort_order ASC",
+                )
+                .await
+            {
+                if let Ok(mut rows) = stmt.query(crate::turso_params![profile_id, document_id]).await {
+                    while let Ok(Some(r)) = rows.next().await {
+                        let gl: Option<String> = r.get::<String>(0).ok().filter(|s| !s.trim().is_empty());
+                        let desc: String = r.get::<String>(1).unwrap_or_else(|_| "Expense line".to_string());
+                        let amt: f64 = r.get::<f64>(2).unwrap_or(0.0);
+                        if amt.abs() > 0.0001 {
+                            exp_total += amt;
+                            exp_lines.push((gl, desc, amt));
+                        }
+                    }
+                }
+            }
+
+            let exp_total_base = to_base(exp_total);
+            let item_net_base = (taxable_amt_base - exp_total_base).max(0.0);
+
+            if item_net_base > 0.0001 {
+                if let Some(ref pid) = parent_id {
+                    // 3-way bill linked to PO/GR: clear GR/IR (2050) and post price variance to PPV (5050)
+                    let gr_ir_acc = resolve_account_id(conn, profile_id, "2050", "liability").await?;
+                    let mut po_expected_base: Option<f64> = None;
+                    if let Ok(stmt) = conn
+                        .prepare(
+                            "SELECT COALESCE(SUM(l.qty_billed * COALESCE(pl.unit_price, pl.unit_cost, 0.0)), 0.0) \
+                             FROM shop_document_lines l \
+                             JOIN shop_document_lines pl ON pl.id = l.source_line_id AND pl.profile_id = l.profile_id \
+                             WHERE l.profile_id = ?1 AND l.document_id = ?2",
+                        )
+                        .await
+                    {
+                        if let Ok(mut rows) = stmt.query(crate::turso_params![profile_id, document_id]).await {
+                            if let Ok(Some(r)) = rows.next().await {
+                                let v = r.get::<f64>(0).unwrap_or(0.0);
+                                if v > 0.0001 {
+                                    po_expected_base = Some(to_base(v));
+                                }
+                            }
+                        }
+                    }
+
+                    if let Some(expected) = po_expected_base {
+                        let variance = item_net_base - expected;
+                        lines.push((gr_ir_acc, expected, 0.0, Some(format!("GR/IR Clear ({})", pid))));
+                        if variance.abs() > 0.005 {
+                            let ppv_acc = resolve_account_id(conn, profile_id, "5050", "expense").await?;
+                            if variance > 0.0 {
+                                lines.push((ppv_acc, variance, 0.0, Some("Purchase Price Variance".to_string())));
+                            } else {
+                                lines.push((ppv_acc, 0.0, variance.abs(), Some("Purchase Price Variance".to_string())));
+                            }
+                        }
+                    } else {
+                        lines.push((gr_ir_acc, item_net_base, 0.0, Some("GR/IR Clearing".to_string())));
+                    }
+                } else {
+                    let inv_acc = resolve_account_id(conn, profile_id, "1200", "asset").await?;
+                    lines.push((inv_acc, item_net_base, 0.0, Some("Inventory / Stock Purchase".to_string())));
+                }
+            }
+
+            // DR expense lines to their GL accounts
+            for (gl_opt, desc, amt) in exp_lines {
+                let acc_id = match gl_opt {
+                    Some(id) => id,
+                    None => resolve_account_id(conn, profile_id, "5900", "expense").await?,
+                };
+                lines.push((acc_id, to_base(amt), 0.0, Some(desc)));
+            }
 
             // DR: Input Tax Credit
             if general_tax_base > 0.0001 {
@@ -835,19 +970,20 @@ pub async fn sync_shop_documents_to_journal(
     let sql = if force_all {
         "SELECT id FROM shop_documents
          WHERE profile_id = ?1
-           AND doc_type IN ('invoice', 'pos', 'sales_order')
-           AND status IN ('confirmed', 'paid', 'partial')"
+           AND doc_type IN ('invoice', 'pos', 'sales_order', 'goods_receipt', 'vendor_bill')
+           AND status IN ('confirmed', 'paid', 'partial', 'posted', 'matched')"
     } else {
         "SELECT d.id FROM shop_documents d
          WHERE d.profile_id = ?1
-           AND d.doc_type IN ('invoice', 'pos', 'sales_order')
-           AND d.status IN ('confirmed', 'paid', 'partial')
+           AND d.doc_type IN ('invoice', 'pos', 'sales_order', 'goods_receipt', 'vendor_bill')
+           AND d.status IN ('confirmed', 'paid', 'partial', 'posted', 'matched')
            AND (
              d.id NOT IN (
                SELECT document_id FROM fin_journal_entries
                WHERE profile_id = ?1 AND document_id IS NOT NULL
                  AND narration NOT LIKE 'Payment received:%'
                  AND narration NOT LIKE 'Refund issued:%'
+                 AND narration NOT LIKE 'Reversal:%'
              )
              OR d.id IN (
                SELECT DISTINCT l.document_id
@@ -889,6 +1025,113 @@ pub async fn sync_shop_documents_to_journal(
     }
 
     Ok(synced_count)
+}
+
+/// Posts balanced reversing journal entries (debit/credit swapped) for every
+/// non-reversal journal entry attached to `document_id`. Original entries are kept intact.
+pub async fn post_reversal_journal_entry(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    document_id: &str,
+    reason: &str,
+    entry_date: i64,
+) -> Result<usize, String> {
+    let now = Utc::now().timestamp();
+    let mut entry_rows = conn
+        .query(
+            "SELECT id, narration FROM fin_journal_entries \
+             WHERE profile_id = ?1 AND document_id = ?2 \
+               AND narration NOT LIKE 'Reversal:%'",
+            crate::turso_params![profile_id.to_string(), document_id.to_string()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut orig_entries = Vec::new();
+    while let Ok(Some(row)) = entry_rows.next().await {
+        orig_entries.push((
+            row.get::<String>(0).unwrap_or_default(),
+            row.get::<String>(1).unwrap_or_default(),
+        ));
+    }
+
+    let mut count = 0usize;
+    for (orig_id, orig_narration) in orig_entries {
+        let mut line_rows = conn
+            .query(
+                "SELECT account_id, debit, credit, description FROM fin_journal_lines \
+                 WHERE profile_id = ?1 AND entry_id = ?2",
+                crate::turso_params![profile_id.to_string(), orig_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mut rev_lines: Vec<(String, f64, f64, Option<String>)> = Vec::new();
+        while let Ok(Some(r)) = line_rows.next().await {
+            let acc: String = r.get(0).unwrap_or_default();
+            let debit: f64 = r.get(1).unwrap_or(0.0);
+            let credit: f64 = r.get(2).unwrap_or(0.0);
+            let desc: Option<String> = r.get(3).ok();
+            // Swap debit and credit to reverse the entry cleanly.
+            rev_lines.push((
+                acc,
+                credit,
+                debit,
+                Some(format!("Reversal: {}", desc.unwrap_or_default())),
+            ));
+        }
+
+        if rev_lines.is_empty() {
+            continue;
+        }
+
+        let rev_id = format!(
+            "je-rev-{}-{}",
+            &uuid::Uuid::new_v4().to_string().replace('-', "")[..10],
+            &profile_id[..4.min(profile_id.len())]
+        );
+        let rev_narration = format!("Reversal: {} ({})", orig_narration, reason);
+
+        conn.execute(
+            "INSERT INTO fin_journal_entries (id, profile_id, entry_date, narration, document_id, entry_type, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, 'reversal', ?6)",
+            crate::turso_params![
+                rev_id.clone(),
+                profile_id.to_string(),
+                entry_date,
+                rev_narration,
+                document_id.to_string(),
+                now
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let placeholders = rev_lines
+            .iter()
+            .map(|_| "(?, ?, ?, ?, ?, ?, ?, ?)")
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "INSERT INTO fin_journal_lines (id, profile_id, entry_id, account_id, debit, credit, description, created_at) VALUES {}",
+            placeholders
+        );
+        let mut params = Vec::with_capacity(rev_lines.len() * 8);
+        for (i, (acc_id, debit, credit, desc)) in rev_lines.into_iter().enumerate() {
+            params.push(TursoParam::from(format!("{}-{}", rev_id, i)));
+            params.push(TursoParam::from(profile_id.to_string()));
+            params.push(TursoParam::from(rev_id.clone()));
+            params.push(TursoParam::from(acc_id));
+            params.push(TursoParam::from(debit));
+            params.push(TursoParam::from(credit));
+            params.push(TursoParam::from(desc));
+            params.push(TursoParam::from(entry_date));
+        }
+        conn.execute(&sql, params).await.map_err(|e| e.to_string())?;
+        count += 1;
+    }
+
+    Ok(count)
 }
 
 #[tauri::command]

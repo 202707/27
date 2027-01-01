@@ -1173,17 +1173,17 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                             justifyContent: "space-between",
                             cursor: "pointer",
                             textAlign: "left",
-                            borderColor: line.item_id ? "var(--accent)" : "var(--border)",
+                            borderColor: line.item_id ? "var(--accent)" : line.item_name ? "#f59e0b" : "var(--border)",
                             background: line.item_id ? "var(--surface-3)" : "var(--field-fill)",
-                            color: line.item_id ? "var(--text-primary)" : "var(--text-secondary)",
+                            color: line.item_id ? "var(--text-primary)" : line.item_name ? "#f59e0b" : "var(--text-secondary)",
                             padding: "0 0.5rem",
                           }}
                         >
                           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {line.item_name || "— Pick Item —"}
+                            {line.item_id ? line.item_name : line.item_name ? `Match: ${line.item_name}` : "— Pick Item —"}
                           </span>
-                          <span style={{ fontSize: "0.7rem", color: "var(--accent)", fontWeight: "600", flexShrink: 0, marginLeft: "0.25rem" }}>
-                            {line.item_id ? "Change" : "🔍 Pick"}
+                          <span style={{ fontSize: "0.7rem", color: line.item_id ? "var(--accent)" : line.item_name ? "#f59e0b" : "var(--accent)", fontWeight: "600", flexShrink: 0, marginLeft: "0.25rem" }}>
+                            {line.item_id ? "Change" : line.item_name ? "Pick Local" : "🔍 Pick"}
                           </span>
                         </button>
                       </div>

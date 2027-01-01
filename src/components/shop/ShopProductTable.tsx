@@ -120,10 +120,17 @@ export interface ShopCategory {
   is_default?: number;
 }
 
+export interface ShopStockEntry {
+  item_id: string;
+  qty_on_hand: number;
+  is_low?: boolean;
+}
+
 export interface ShopProductTableProps {
   items: Signal<ShopItem[]>;
   units: Signal<ShopUnit[]>;
   categories: Signal<ShopCategory[]>;
+  positions?: Signal<ShopStockEntry[]>;
   search?: Signal<string>;
   pageSize?: number;
   showLoadMore?: boolean;
@@ -210,7 +217,7 @@ const TABLE_STYLES = `
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const ShopProductTable = component$<ShopProductTableProps>((
-  { items, units, categories, search, pageSize = 30, showLoadMore = false, onEdit$, onDelete$, onRestore$, onInsight$, onTogglePublished$ },
+  { items, units, categories, positions, search, pageSize = 30, showLoadMore = false, onEdit$, onDelete$, onRestore$, onInsight$, onTogglePublished$ },
 ) => {
   const query        = useSignal("");
   const currentPage  = useSignal(1);
@@ -272,6 +279,26 @@ export const ShopProductTable = component$<ShopProductTableProps>((
   const catName = (catId: string) =>
     categories.value.find(c => c.id === catId)?.name ?? "—";
 
+  const stockByItem = useComputed$(() => {
+    const map: Record<string, { qty: number; isLow: boolean; hasEntry: boolean }> = {};
+    if (!positions) return map;
+    for (const p of positions.value) {
+      const prev = map[p.item_id];
+      if (prev) {
+        prev.qty += Number(p.qty_on_hand || 0);
+        prev.isLow = prev.isLow || Boolean(p.is_low);
+      } else {
+        map[p.item_id] = {
+          qty: Number(p.qty_on_hand || 0),
+          isLow: Boolean(p.is_low),
+          hasEntry: true,
+        };
+      }
+    }
+    return map;
+  });
+
+  const fmtStock = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(2));
   const fmt = (n: number, cur?: string) => fmtMoney(n, cur);
 
   return (
@@ -355,6 +382,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
             <tr key="spt-head-row" style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
               {[
                 { label: "Product",   align: "left"  },
+                { label: "Stock",     align: "right" },
                 { label: "Category",  align: "left"  },
                 { label: "Price",     align: "right" },
                 { label: "Cost",      align: "right" },
@@ -384,7 +412,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
             {page.value.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   style={{
                     padding: "3rem",
                     textAlign: "center",
@@ -399,6 +427,16 @@ export const ShopProductTable = component$<ShopProductTableProps>((
               page.value.map(item => {
                 const sym = unitSymbol(item.unit_id);
                 const isPublished = item.published === 1;
+                const stockInfo = stockByItem.value[item.id];
+                const isTracked = item.track_inventory === 1 || (item.track_inventory !== 0 && Boolean(stockInfo?.hasEntry));
+                const stockQty = stockInfo?.qty ?? 0;
+                const stockColor = !isTracked
+                  ? "var(--text-secondary)"
+                  : stockQty <= 0
+                  ? "var(--error, #ef4444)"
+                  : stockInfo?.isLow
+                  ? "#f59e0b"
+                  : "var(--text-primary)";
 
                 return (
                   <tr
@@ -519,6 +557,20 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                           )}
                         </div>
                       </div>
+                    </td>
+
+                    {/* Stock */}
+                    <td
+                      style={{
+                        padding: "0.75rem 0.875rem",
+                        textAlign: "right",
+                        fontVariantNumeric: "tabular-nums",
+                        fontWeight: isTracked ? "700" : "400",
+                        color: stockColor,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {isTracked ? fmtStock(stockQty) : "—"}
                     </td>
 
                     {/* Category */}

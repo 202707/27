@@ -200,6 +200,7 @@ export default component$(() => {
   const categoriesSignal  = useComputed$(() => store.categories);
   const collectionsSignal = useComputed$(() => store.collections);
   const unitsSignal       = useComputed$(() => store.units);
+  const positionsSignal   = useComputed$(() => store.positions);
 
   const openAdd = $(() => {
     editing.value   = null;
@@ -464,6 +465,7 @@ export default component$(() => {
           items={tabFilteredItems}
           units={unitsSignal}
           categories={categoriesSignal}
+          positions={positionsSignal}
           search={search}
           pageSize={30}
           showLoadMore={true}

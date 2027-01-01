@@ -39,6 +39,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { CustomerBasic } from "./CustomerLookupSlideOver";
 import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 import { MediaModal } from "~/components/media/MediaModal";
+import { CustomerPartNumbersPanel } from "~/components/shop/CustomerPartNumbersPanel";
 import {
   InvoiceQuickDetailHost,
   OutstandingInvoicesList,
@@ -1772,6 +1773,8 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                 />
               </div>
             </div>
+
+            {c.id && <CustomerPartNumbersPanel customerId={c.id} />}
 
           </div>
         )}

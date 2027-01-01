@@ -38,6 +38,7 @@ pub struct Vendor {
     pub lead_time_days: i64,
     pub credit_used: f64,
     pub gst_compliance_rating: Option<i64>,
+    pub b2b_url: Option<String>,
     pub media_id: Option<String>,
     pub image_url: Option<String>,
     pub is_active: i64,
@@ -76,6 +77,7 @@ pub struct CreateVendorData {
     pub gstin: Option<String>,
     pub payment_terms: Option<String>,
     pub gst_compliance_rating: Option<i64>,
+    pub b2b_url: Option<String>,
     pub media_id: Option<String>,
     pub image_url: Option<String>,
 }
@@ -89,6 +91,7 @@ pub struct UpdateVendorData {
     pub gstin: Option<String>,
     pub payment_terms: Option<String>,
     pub gst_compliance_rating: Option<i64>,
+    pub b2b_url: Option<String>,
     pub media_id: Option<String>,
     pub image_url: Option<String>,
 }
@@ -141,11 +144,17 @@ pub async fn shop_create_vendor(
         )
         .await;
 
+    let b2b_url = data
+        .b2b_url
+        .as_deref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
     // 2. shop_vendors
     conn.execute(
         "INSERT INTO shop_vendors \
-         (id, profile_id, contact_id, name, phone, email, gstin, payment_terms, gst_compliance_rating, media_id, image_url, is_active) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+         (id, profile_id, contact_id, name, phone, email, gstin, payment_terms, gst_compliance_rating, b2b_url, media_id, image_url, is_active) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         crate::turso_params![
             vendor_id.clone(),
             profile_id.clone(),
@@ -156,6 +165,7 @@ pub async fn shop_create_vendor(
             data.gstin.clone().unwrap_or_default(),
             terms.clone(),
             data.gst_compliance_rating,
+            b2b_url.clone(),
             data.media_id.clone(),
             data.image_url.clone()
         ],
@@ -174,6 +184,7 @@ pub async fn shop_create_vendor(
         lead_time_days: 3,
         credit_used: 0.0,
         gst_compliance_rating: data.gst_compliance_rating,
+        b2b_url,
         media_id: data.media_id,
         image_url: data.image_url,
         is_active: 1,
@@ -195,7 +206,7 @@ pub async fn shop_list_vendors(window: tauri::WebviewWindow,state: State<'_, Arc
         .query(
             "SELECT id, contact_id, name, phone, email, gstin, \
                 payment_terms, lead_time_days, credit_used, gst_compliance_rating, is_active, created_at, \
-                media_id, image_url \
+                media_id, image_url, b2b_url \
          FROM shop_vendors \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
@@ -217,6 +228,7 @@ pub async fn shop_list_vendors(window: tauri::WebviewWindow,state: State<'_, Arc
             lead_time_days: row.get(7).unwrap_or(3),
             credit_used: row.get(8).unwrap_or(0.0),
             gst_compliance_rating: row.get(9).ok(),
+            b2b_url: row.get::<Option<String>>(14).ok().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             media_id: row.get::<Option<String>>(12).ok().flatten().filter(|s| !s.is_empty()),
             image_url: row.get::<Option<String>>(13).ok().flatten().filter(|s| !s.is_empty()),
             is_active: row.get(10).unwrap_or(1),
@@ -241,7 +253,7 @@ pub async fn shop_get_vendor_detail(
         .query(
             "SELECT id, contact_id, name, phone, email, gstin, \
                 payment_terms, lead_time_days, credit_used, gst_compliance_rating, is_active, created_at, \
-                media_id, image_url \
+                media_id, image_url, b2b_url \
          FROM shop_vendors WHERE id = ? AND profile_id = ? LIMIT 1",
             crate::turso_params![vendor_id.clone(), profile_id.clone()],
         )
@@ -260,6 +272,7 @@ pub async fn shop_get_vendor_detail(
             lead_time_days: row.get(7).unwrap_or(3),
             credit_used: row.get(8).unwrap_or(0.0),
             gst_compliance_rating: row.get(9).ok(),
+            b2b_url: row.get::<Option<String>>(14).ok().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             media_id: row.get::<Option<String>>(12).ok().flatten().filter(|s| !s.is_empty()),
             image_url: row.get::<Option<String>>(13).ok().flatten().filter(|s| !s.is_empty()),
             is_active: row.get(10).unwrap_or(1),
@@ -292,15 +305,14 @@ pub async fn shop_get_vendor_detail(
         });
     }
 
-    // Recent goods receipts mentioning this vendor (stored in notes as "Vendor: NAME")
-    let vendor_note = format!("Vendor: {}%", vendor.name);
+    // Recent goods receipts linked to this vendor via vendor_id (no fragile notes LIKE)
     let mut rec_rows = conn
         .query(
             "SELECT id, doc_number, doc_date, notes \
          FROM shop_documents \
-         WHERE profile_id = ? AND doc_type = 'goods_receipt' AND notes LIKE ? \
-         ORDER BY doc_date DESC LIMIT 10",
-            crate::turso_params![profile_id, vendor_note],
+         WHERE profile_id = ?1 AND doc_type = 'goods_receipt' AND vendor_id = ?2 \
+         ORDER BY COALESCE(vendor_bill_date, doc_date) DESC LIMIT 10",
+            crate::turso_params![profile_id, vendor_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -336,10 +348,16 @@ pub async fn shop_update_vendor(
     let db = state.require_user_db_for_window(window.label()).await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let b2b_url = data
+        .b2b_url
+        .as_deref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
     conn.execute(
         "UPDATE shop_vendors \
          SET name = ?, phone = ?, email = ?, gstin = ?, payment_terms = ?, gst_compliance_rating = ?, \
-             media_id = COALESCE(?, media_id), image_url = COALESCE(?, image_url), \
+             b2b_url = ?, media_id = COALESCE(?, media_id), image_url = COALESCE(?, image_url), \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
@@ -349,6 +367,7 @@ pub async fn shop_update_vendor(
             data.gstin.unwrap_or_default(),
             data.payment_terms.unwrap_or_else(|| "immediate".into()),
             data.gst_compliance_rating,
+            b2b_url,
             data.media_id,
             data.image_url,
             data.id,
@@ -428,4 +447,321 @@ pub async fn shop_list_vendors_for_item(
         });
     }
     Ok(out)
+}
+
+// ── Vendor B2B Portal Proxy (in-app, no browser needed) ───────────────────────
+
+struct ParsedB2BTarget {
+    origin: String,
+    customers_id: String,
+    phone: Option<String>,
+    email: Option<String>,
+    u_slug: Option<String>,
+}
+
+fn is_disallowed_private_ip(host: &str) -> bool {
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        match ip {
+            std::net::IpAddr::V4(v4) => {
+                let o = v4.octets();
+                if v4.is_loopback() {
+                    return false; // handled separately for http localhost
+                }
+                v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || (o[0] == 100 && (o[1] & 0b1100_0000) == 64)
+            }
+            std::net::IpAddr::V6(v6) => {
+                !v6.is_loopback() && (v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00)
+            }
+        }
+    } else {
+        false
+    }
+}
+
+fn parse_vendor_b2b_target(raw_url: &str) -> Result<ParsedB2BTarget, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("Vendor B2B Portal URL is empty".into());
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|_| "Invalid B2B URL. Paste the full https:// link shared by the vendor.".to_string())?;
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "B2B URL is missing a hostname.".to_string())?
+        .to_ascii_lowercase();
+
+    let is_local_dev = host == "localhost" || host == "127.0.0.1";
+    match parsed.scheme() {
+        "https" => {}
+        "http" if is_local_dev => {}
+        _ => return Err("Vendor B2B URL must start with https://".into()),
+    }
+
+    if !is_local_dev && is_disallowed_private_ip(&host) {
+        return Err("Private network hosts are not allowed for vendor B2B URLs.".into());
+    }
+
+    let origin = match parsed.port() {
+        Some(p) => format!("{}://{}:{}", parsed.scheme(), host, p),
+        None => format!("{}://{}", parsed.scheme(), host),
+    };
+
+    let mut customers_id = String::new();
+    let mut phone: Option<String> = None;
+    let mut email: Option<String> = None;
+    let mut u_slug: Option<String> = None;
+
+    for (k, v) in parsed.query_pairs() {
+        let val = v.trim().to_string();
+        if val.is_empty() {
+            continue;
+        }
+        match k.as_ref() {
+            "customers_id" | "customer_id" | "customers.id" | "id" => {
+                if customers_id.is_empty() {
+                    customers_id = val;
+                }
+            }
+            "phone" => phone = Some(val),
+            "email" => email = Some(val),
+            "u" | "profile" => u_slug = Some(val),
+            _ => {}
+        }
+    }
+
+    if u_slug.is_none() {
+        let segs: Vec<&str> = parsed
+            .path_segments()
+            .map(|it| it.filter(|s| !s.is_empty()).collect())
+            .unwrap_or_default();
+        if segs.len() >= 2 && segs[1].eq_ignore_ascii_case("b2b") && !segs[0].eq_ignore_ascii_case("b2b") {
+            u_slug = Some(segs[0].to_string());
+        }
+    }
+
+    if customers_id.is_empty() || (phone.is_none() && email.is_none()) {
+        return Err(
+            "Vendor B2B URL must include customers_id and either phone or email (copy the link directly from the supplier's Customers page)."
+                .into(),
+        );
+    }
+
+    Ok(ParsedB2BTarget {
+        origin,
+        customers_id,
+        phone,
+        email,
+        u_slug,
+    })
+}
+
+fn build_b2b_endpoint_url(
+    target: &ParsedB2BTarget,
+    api_path: &str,
+    extra: &[(&str, &str)],
+) -> Result<reqwest::Url, String> {
+    let base = format!("{}{}", target.origin, api_path);
+    let mut url = reqwest::Url::parse(&base).map_err(|e| e.to_string())?;
+    {
+        let mut qp = url.query_pairs_mut();
+        qp.append_pair("customers_id", &target.customers_id);
+        if let Some(ref p) = target.phone {
+            qp.append_pair("phone", p);
+        }
+        if let Some(ref e) = target.email {
+            qp.append_pair("email", e);
+        }
+        if let Some(ref u) = target.u_slug {
+            qp.append_pair("u", u);
+        }
+        for (k, v) in extra {
+            qp.append_pair(k, v);
+        }
+    }
+    Ok(url)
+}
+
+async fn load_vendor_b2b_target(
+    vendor_id: &str,
+    window: &tauri::WebviewWindow,
+    state: &State<'_, Arc<AppState>>,
+) -> Result<ParsedB2BTarget, String> {
+    let profile_id = state.require_profile_for_window(window.label()).await?;
+    let db = state.require_user_db_for_window(window.label()).await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT b2b_url FROM shop_vendors WHERE id = ? AND profile_id = ? LIMIT 1",
+            crate::turso_params![vendor_id.to_string(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let raw_url = match rows.next().await {
+        Ok(Some(row)) => row
+            .get::<Option<String>>(0)
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
+        _ => return Err("Vendor not found".into()),
+    };
+
+    parse_vendor_b2b_target(&raw_url)
+}
+
+fn build_b2b_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn decode_b2b_json_response(resp: reqwest::Response) -> Result<serde_json::Value, String> {
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    let val: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+        format!(
+            "Vendor portal did not return valid JSON (HTTP {}). Make sure the supplier site is running and updated.",
+            status.as_u16()
+        )
+    })?;
+
+    if !status.is_success() || val.get("ok").and_then(|v| v.as_bool()) == Some(false) {
+        let msg = val
+            .get("error")
+            .and_then(|e| e.as_str())
+            .unwrap_or("Vendor portal request failed");
+        return Err(msg.to_string());
+    }
+    Ok(val)
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SubmitB2BItemInput {
+    #[serde(rename = "itemId")]
+    pub item_id: String,
+    pub qty: f64,
+}
+
+/// Fetch catalog, customer info, past B2B orders, and invoices from a vendor's saved `b2b_url`.
+#[tauri::command]
+pub async fn shop_fetch_vendor_b2b_portal(
+    vendor_id: String,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let target = load_vendor_b2b_target(&vendor_id, &window, &state).await?;
+    let url = build_b2b_endpoint_url(&target, "/api/b2b/portal", &[])?;
+    let client = build_b2b_http_client()?;
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach vendor portal: {}", e))?;
+    decode_b2b_json_response(resp).await
+}
+
+/// Fetch itemized document detail + payment dates from a vendor's B2B portal.
+#[tauri::command]
+pub async fn shop_fetch_vendor_b2b_doc_detail(
+    vendor_id: String,
+    doc_id: String,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let target = load_vendor_b2b_target(&vendor_id, &window, &state).await?;
+    let url = build_b2b_endpoint_url(&target, "/api/b2b/order-detail", &[("docId", doc_id.trim())])?;
+    let client = build_b2b_http_client()?;
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch vendor document: {}", e))?;
+    decode_b2b_json_response(resp).await
+}
+
+/// Submit a new wholesale B2B order directly to the vendor's B2B portal endpoint.
+#[tauri::command]
+pub async fn shop_submit_vendor_b2b_order(
+    vendor_id: String,
+    items: Vec<SubmitB2BItemInput>,
+    notes: Option<String>,
+    service_mode: Option<String>,
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    if items.is_empty() {
+        return Err("Select at least one item to order.".into());
+    }
+    let target = load_vendor_b2b_target(&vendor_id, &window, &state).await?;
+    let url = build_b2b_endpoint_url(&target, "/api/b2b/orders", &[])?;
+    let body = serde_json::json!({
+        "customers_id": target.customers_id,
+        "phone": target.phone,
+        "email": target.email,
+        "u": target.u_slug,
+        "items": items,
+        "notes": notes,
+        "serviceMode": service_mode.unwrap_or_else(|| "delivery".into()),
+    });
+    let client = build_b2b_http_client()?;
+    let resp = client
+        .post(url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to place order on vendor portal: {}", e))?;
+    decode_b2b_json_response(resp).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_subdomain_and_custom_domain_b2b_urls() {
+        let sub = parse_vendor_b2b_target(
+            "https://ajeetbiharsharif.businesskit.in/b2b/?customers_id=cust-123&phone=9386508093",
+        )
+        .expect("subdomain url should parse");
+        assert_eq!(sub.origin, "https://ajeetbiharsharif.businesskit.in");
+        assert_eq!(sub.customers_id, "cust-123");
+        assert_eq!(sub.phone.as_deref(), Some("9386508093"));
+        assert_eq!(sub.u_slug, None);
+
+        let ep = build_b2b_endpoint_url(&sub, "/api/b2b/portal", &[]).unwrap();
+        assert_eq!(
+            ep.as_str(),
+            "https://ajeetbiharsharif.businesskit.in/api/b2b/portal?customers_id=cust-123&phone=9386508093"
+        );
+
+        let custom = parse_vendor_b2b_target(
+            "https://orders.vendorerp.com/b2b/products?customers.id=c_9&email=ap@buyer.com",
+        )
+        .expect("custom domain url should parse");
+        assert_eq!(custom.origin, "https://orders.vendorerp.com");
+        assert_eq!(custom.customers_id, "c_9");
+        assert_eq!(custom.email.as_deref(), Some("ap@buyer.com"));
+
+        let local = parse_vendor_b2b_target(
+            "http://localhost:3001/alexhormozi/b2b/order?customers_id=c_1&phone=9999988888",
+        )
+        .expect("localhost dev url should parse");
+        assert_eq!(local.origin, "http://localhost:3001");
+        assert_eq!(local.u_slug.as_deref(), Some("alexhormozi"));
+    }
+
+    #[test]
+    fn rejects_invalid_missing_params_and_ssrf_hosts() {
+        assert!(parse_vendor_b2b_target("http://vendor.com/b2b/?customers_id=c1&phone=12345").is_err());
+        assert!(parse_vendor_b2b_target("https://169.254.169.254/b2b/?customers_id=c1&phone=12345").is_err());
+        assert!(parse_vendor_b2b_target("https://192.168.1.50/b2b/?customers_id=c1&phone=12345").is_err());
+        assert!(parse_vendor_b2b_target("https://vendor.com/b2b/?customers_id=c1").is_err());
+        assert!(parse_vendor_b2b_target("https://vendor.com/b2b/?phone=9386508093").is_err());
+    }
 }

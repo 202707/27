@@ -2360,10 +2360,10 @@ mod tests {
         let old_mcp_input = serde_json::json!({ "tool": "page_publish", "args": { "page_id_or_slug": "pg32", "published": true } }).to_string();
         conn.execute("INSERT INTO agent_tasks (id, agent_id, profile_id, title, input, status, task_type, is_read, created_at, updated_at) VALUES ('mcp32_old', 'mcp', ?1, 'Old publish', ?2, 'awaiting_approval', 'worker_mcp_approval', 0, ?3, ?3)", crate::turso_params![pid, old_mcp_input.clone(), now]).await.unwrap();
 
-        // Upgrade from 0.0.32 -> 0.0.34
+        // Upgrade from 0.0.32 -> SCHEMA_VERSION (0.0.37)
         let (added, _) = crate::db::provision::run_versioned_migrations(&user_db, Some("0.0.32")).await.unwrap();
-        // 0.0.33 (36 migrations: 5 table/idx + 8 inbox + 7 social_posts + 8 social_messages + 8 social_broadcasts) + 0.0.34 (9 migrations) = 45
-        assert_eq!(added, 45, "Expected all 45 migrations (0.0.33 + 0.0.34) to apply, got {added}");
+        // 0.0.33 (36) + 0.0.34 (9) + 13 PO Desk table/index CREATEs (0.0.35-0.0.37) = 58
+        assert_eq!(added, 58, "Expected all 58 applicable migrations (0.0.33-0.0.37) to apply, got {added}");
 
         // Verify ALL existing rows intact and defaulted cleanly
         let mut qm = conn.query("SELECT body_text, content_version, approval_required FROM inbox_messages WHERE id = 'msg32_old'", crate::turso_params![]).await.unwrap();

@@ -561,6 +561,142 @@ async fn resolve_provider(
     )
 }
 
+pub(crate) struct MultimodalExtractResponse {
+    pub text: String,
+    pub provider: String,
+    pub model: String,
+    pub tokens_in: Option<i64>,
+    pub tokens_out: Option<i64>,
+}
+
+/// Non-streaming multimodal extraction call (PDF/image base64 + optional text) using the
+/// profile's active AI provider. Returns raw text + provider/model/token usage.
+pub(crate) async fn extract_multimodal_with_profile_ai(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    mime_type: Option<&str>,
+    data_base64: Option<&str>,
+) -> Result<MultimodalExtractResponse, String> {
+    let provider = resolve_provider(conn, profile_id, None, None).await?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+
+    match provider {
+        ResolvedProvider::Anthropic { api_key, model } => {
+            let mut content = Vec::new();
+            if let (Some(mime), Some(b64)) = (mime_type, data_base64) {
+                if mime.contains("pdf") {
+                    content.push(json!({
+                        "type": "document",
+                        "source": { "type": "base64", "media_type": "application/pdf", "data": b64 }
+                    }));
+                } else {
+                    content.push(json!({
+                        "type": "image",
+                        "source": { "type": "base64", "media_type": mime, "data": b64 }
+                    }));
+                }
+            }
+            content.push(json!({ "type": "text", "text": user_prompt }));
+            let body = json!({
+                "model": model,
+                "max_tokens": 4096,
+                "system": system_prompt,
+                "messages": [{ "role": "user", "content": content }]
+            });
+            let resp = client
+                .post("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", &api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("Content-Type", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Anthropic request failed: {e}"))?;
+            if !resp.status().is_success() {
+                let err = resp.text().await.unwrap_or_default();
+                return Err(format!("Anthropic error: {err}"));
+            }
+            let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let text = val["content"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|b| b["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            Ok(MultimodalExtractResponse {
+                text,
+                provider: "anthropic".to_string(),
+                model,
+                tokens_in: val["usage"]["input_tokens"].as_i64(),
+                tokens_out: val["usage"]["output_tokens"].as_i64(),
+            })
+        }
+        ResolvedProvider::OpenAICompatible {
+            api_key,
+            base_url,
+            model,
+            is_openrouter,
+        } => {
+            let mut content = vec![json!({ "type": "text", "text": user_prompt })];
+            if let (Some(mime), Some(b64)) = (mime_type, data_base64) {
+                content.push(json!({
+                    "type": "image_url",
+                    "image_url": { "url": format!("data:{mime};base64,{b64}") }
+                }));
+            }
+            let body = json!({
+                "model": model,
+                "messages": [
+                    { "role": "system", "content": system_prompt },
+                    { "role": "user", "content": content }
+                ],
+                "stream": false
+            });
+            let mut req = client
+                .post(&base_url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Content-Type", "application/json");
+            if base_url.contains("generativelanguage.googleapis.com") {
+                req = req.header("x-goog-api-key", &api_key);
+            }
+            if is_openrouter {
+                req = req
+                    .header("HTTP-Referer", "https://businesskit.ai")
+                    .header("X-Title", "BusinessKit");
+            }
+            let resp = req
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("AI request failed: {e}"))?;
+            if !resp.status().is_success() {
+                let err = resp.text().await.unwrap_or_default();
+                return Err(format!("AI provider error: {err}"));
+            }
+            let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+            let text = val["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            Ok(MultimodalExtractResponse {
+                text,
+                provider: if is_openrouter { "openrouter".to_string() } else { "openai_compat".to_string() },
+                model,
+                tokens_in: val["usage"]["prompt_tokens"].as_i64(),
+                tokens_out: val["usage"]["completion_tokens"].as_i64(),
+            })
+        }
+    }
+}
+
 /// Non-streaming single-turn text completion using the profile's active AI provider.
 pub(crate) async fn complete_text_with_profile_ai(
     conn: &crate::db::turso::TursoConn,

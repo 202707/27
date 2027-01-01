@@ -1,6 +1,6 @@
 [package]
 name = "businesskit"
-version = "0.0.33"
+version = "0.0.36"
 description = "BusinessKit Desktop App"
 authors = ["BusinessKit"]
 license = ""
@@ -40,6 +40,9 @@ hmac = "0.12"
 
 # Unique IDs
 uuid = { version = "1", features = ["v4"] }
+
+# Excel (.xlsx/.xls/.ods) import reader (PO Desk Phase 7)
+calamine = "0.30"
 
 # Image processing — AVIF auto-conversion
 image = { version = "0.25", default-features = false, features = ["avif", "webp", "png", "jpeg"] }

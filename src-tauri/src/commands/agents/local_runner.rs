@@ -105,6 +105,11 @@ pub fn is_send_class_action(action: &str) -> bool {
     matches!(
         canonical.as_str(),
         "invoice_send"
+            | "invoice_create"
+            | "shop_create_new_bill"
+            | "inventory_receive_purchase_invoice"
+            | "inventory_add_stock"
+            | "po_send"
             | "inbox_tool_propose_send"
             | "inbox_tool_schedule_send"
             | "inbox_tool_compose_draft"
@@ -3491,7 +3496,7 @@ mod tests {
             &json!({}),
             false
         ));
-        assert!(!requires_approval_before_action(
+        assert!(requires_approval_before_action(
             "shop_create_new_bill",
             &json!({ "line_items": [] }),
             "ask",

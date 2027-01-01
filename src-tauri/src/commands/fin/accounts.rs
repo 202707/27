@@ -101,6 +101,15 @@ pub const DEFAULT_ACCOUNTS: &[(&str, &str, &str, &str, Option<&str>, &str, i64)]
         50,
     ),
     (
+        "gr_ir",
+        "2050",
+        "GR/IR Clearing",
+        "liability",
+        Some("payable"),
+        "Goods received not yet invoiced clearing account (3-way match)",
+        55,
+    ),
+    (
         "tax_in",
         "1300",
         "Tax / VAT Input Credit",
@@ -234,6 +243,15 @@ pub const DEFAULT_ACCOUNTS: &[(&str, &str, &str, &str, Option<&str>, &str, i64)]
         Some("cogs"),
         "Direct cost of items sold",
         120,
+    ),
+    (
+        "ppv",
+        "5050",
+        "Purchase Price Variance",
+        "expense",
+        Some("cogs"),
+        "Difference between PO price and vendor bill price",
+        125,
     ),
     (
         "rent",
@@ -381,6 +399,65 @@ pub async fn ensure_default_accounts(
     }
 
     seed_default_accounts_batch(conn, profile_id).await
+}
+
+/// Ensures GR/IR Clearing (`2050`) and Purchase Price Variance (`5050`) exist on
+/// already-seeded profiles without modifying any existing custom accounts.
+pub async fn ensure_purchase_accounts(
+    conn: &TursoConn,
+    profile_id: &str,
+) -> Result<(), String> {
+    let now = Utc::now().timestamp();
+    let extras = [
+        (
+            "gr_ir",
+            "2050",
+            "GR/IR Clearing",
+            "liability",
+            "payable",
+            "Goods received not yet invoiced clearing account (3-way match)",
+            55,
+        ),
+        (
+            "ppv",
+            "5050",
+            "Purchase Price Variance",
+            "expense",
+            "cogs",
+            "Difference between PO price and vendor bill price",
+            125,
+        ),
+    ];
+    let mut requests = Vec::with_capacity(extras.len() + 1);
+    for (suffix, code, name, acc_type, subtype, desc, sort) in extras {
+        let id = format!("{}_{}", profile_id, suffix);
+        requests.push(json!({
+            "type": "execute",
+            "stmt": {
+                "sql": "INSERT OR IGNORE INTO fin_accounts \
+                        (id, profile_id, name, account_code, account_type, account_subtype, \
+                         description, is_system, is_active, sort_order, created_at) \
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, 1, ?8, ?9)",
+                "args": [
+                    { "type": "text", "value": id },
+                    { "type": "text", "value": profile_id },
+                    { "type": "text", "value": name },
+                    { "type": "text", "value": code },
+                    { "type": "text", "value": acc_type },
+                    { "type": "text", "value": subtype },
+                    { "type": "text", "value": desc },
+                    { "type": "integer", "value": sort.to_string() },
+                    { "type": "integer", "value": now.to_string() },
+                ]
+            }
+        }));
+    }
+    requests.push(json!({ "type": "close" }));
+    let body = json!({ "requests": requests });
+    conn.send_pipeline_request(&body)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]

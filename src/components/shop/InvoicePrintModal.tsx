@@ -1438,7 +1438,13 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       </div>
                     )}
                     <div style={{ fontWeight: "bold", fontSize: "12px", letterSpacing: "1.5px" }}>
-                      {inv.status === "draft" ? "[ DRAFT ESTIMATE / BILL ]" : (storeInfo.value.invoiceTitleText || "[ GST INVOICE ]")}
+                      {inv.doc_type === "purchase_order"
+                        ? "[ PURCHASE ORDER ]"
+                        : inv.doc_type === "vendor_bill"
+                          ? "[ VENDOR BILL ]"
+                          : inv.status === "draft"
+                            ? "[ DRAFT ESTIMATE / BILL ]"
+                            : (storeInfo.value.invoiceTitleText || "[ GST INVOICE ]")}
                     </div>
                   </div>
 
@@ -1947,10 +1953,19 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontSize: "20px", fontWeight: "900", color: inv.status === "draft" ? "#2563eb" : "#111827", letterSpacing: "-0.02em", textTransform: "uppercase" }}>
-                      {inv.status === "draft" ? "DRAFT INVOICE" : (storeInfo.value.invoiceTitleText || "TAX INVOICE")}
+                      {inv.doc_type === "purchase_order"
+                        ? (inv.status === "draft" ? "DRAFT PURCHASE ORDER" : "PURCHASE ORDER")
+                        : inv.doc_type === "vendor_bill"
+                          ? (inv.status === "draft" ? "DRAFT VENDOR BILL" : "VENDOR BILL")
+                          : inv.status === "draft"
+                            ? "DRAFT INVOICE"
+                            : (storeInfo.value.invoiceTitleText || "TAX INVOICE")}
                     </div>
                     <div style={{ marginTop: "6px", fontSize: "11px", color: "#4b5563" }}>
-                      <div>Invoice No: <strong style={{ color: "#111827" }}>{inv.doc_number}</strong></div>
+                      <div>
+                        {inv.doc_type === "purchase_order" ? "PO No" : inv.doc_type === "vendor_bill" ? "Bill No" : "Invoice No"}:{" "}
+                        <strong style={{ color: "#111827" }}>{inv.doc_number}</strong>
+                      </div>
                       <div>Date: <strong style={{ color: "#111827" }}>{dateStr}</strong></div>
                       <div>Status: <span style={{ textTransform: "uppercase", fontWeight: "700", color: inv.status === "confirmed" ? "#10b981" : (inv.status === "draft" ? "#2563eb" : "#4b5563"), background: inv.status === "draft" ? "rgba(59,130,246,0.12)" : "transparent", padding: inv.status === "draft" ? "1px 6px" : "0", borderRadius: "3px" }}>{inv.status}</span></div>
                     </div>
@@ -1958,17 +1973,17 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                 </div>
 
                 {/* Draft Banner for Standard A4 */}
-                {inv.status === "draft" && (
+                {inv.status === "draft" && inv.doc_type !== "purchase_order" && inv.doc_type !== "vendor_bill" && (
                   <div style={{ margin: "10px 0 0 0", padding: "6px 12px", background: "#eff6ff", border: "1px dashed #3b82f6", borderRadius: "4px", fontSize: "11px", color: "#1d4ed8", fontWeight: "600", textAlign: "center" }}>
                     ⚠️ DRAFT COPY — FOR REVIEW ONLY (NOT A VALID GST TAX INVOICE)
                   </div>
                 )}
 
-                {/* Billed To */}
+                {/* Billed To / Vendor */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", padding: "16px 0", borderBottom: "1px solid #e5e7eb" }}>
                   <div>
                     <div style={{ fontSize: "10px", fontWeight: "700", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "4px" }}>
-                      Billed To
+                      {inv.doc_type === "purchase_order" || inv.doc_type === "vendor_bill" ? "Vendor" : "Billed To"}
                     </div>
                     <div style={{ fontSize: "13px", fontWeight: "700", color: "#111827" }}>
                       {inv.customer_name || "Walk-in Customer"}

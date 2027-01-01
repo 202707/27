@@ -139,6 +139,7 @@ export interface InvoiceDetail {
   is_modified?: boolean | null;
   modified_at?: number | null;
   modified_by?: string | null;
+  doc_type?: string;
   doc_number: string;
   doc_date: number;
   status: string;

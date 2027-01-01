@@ -367,6 +367,7 @@ pub struct AppState {
     /// Cached auth session in RAM to avoid expensive disk/keychain reads on every call
     pub auth_session: Arc<RwLock<Option<crate::commands::auth::AuthInfo>>>,
     pub chat_cancels: Arc<crate::commands::agents::ChatCancelState>,
+    pub job_manager: Arc<crate::commands::shop::intake::jobs::JobManager>,
 }
 
 impl AppState {
@@ -392,6 +393,7 @@ impl AppState {
             setup_error: Arc::new(RwLock::new(None)),
             auth_session: Arc::new(RwLock::new(None)),
             chat_cancels: Arc::new(crate::commands::agents::ChatCancelState::default()),
+            job_manager: Arc::new(crate::commands::shop::intake::jobs::JobManager::default()),
         }
     }
 
@@ -1732,6 +1734,59 @@ pub fn run() {
             commands::shop::customers::shop_update_loyalty_config,
             commands::shop::customers::shop_get_config,
             commands::shop::customers::shop_set_config,
+            // Shop — PO Desk Foundation (Phase 1)
+            commands::shop::doc_core::shop_get_doc_policy,
+            commands::shop::doc_core::shop_set_doc_policy,
+            commands::shop::doc_core::shop_get_po_desk_flags,
+            commands::shop::doc_core::shop_set_po_desk_flags,
+            commands::shop::doc_core::shop_void_document,
+            commands::shop::doc_core::shop_backfill_purchase_journals,
+            commands::shop::doc_core::shop_list_doc_events,
+            // Shop — PO Desk Purchase Chain (Phase 2)
+            commands::shop::purchasing::shop_create_purchase_order,
+            commands::shop::purchasing::shop_update_purchase_order,
+            commands::shop::purchasing::shop_list_purchase_orders,
+            commands::shop::purchasing::shop_get_purchase_order,
+            commands::shop::purchasing::shop_submit_purchase_order,
+            commands::shop::purchasing::shop_approve_purchase_order,
+            commands::shop::purchasing::shop_send_purchase_order,
+            commands::shop::purchasing::shop_cancel_purchase_order,
+            commands::shop::purchasing::shop_receive_against_po,
+            commands::shop::purchasing::shop_create_vendor_bill,
+            commands::shop::purchasing::shop_match_vendor_bill,
+            commands::shop::purchasing::shop_post_vendor_bill,
+            commands::shop::purchasing::shop_list_vendor_bills,
+            commands::shop::purchasing::shop_get_vendor_bill,
+            commands::shop::purchasing::shop_get_ap_aging,
+            // Shop — PO Desk Sales Chain & Customer Part Numbers (Phase 3)
+            commands::shop::sales_orders::shop_create_sales_order,
+            commands::shop::sales_orders::shop_confirm_sales_order,
+            commands::shop::sales_orders::shop_cancel_sales_order,
+            commands::shop::sales_orders::shop_list_customer_items,
+            commands::shop::sales_orders::shop_upsert_customer_item,
+            commands::shop::sales_orders::shop_delete_customer_item,
+            // Shop — PO Desk Document Intake (Phase 4)
+            commands::shop::intake::intake_fail_stuck_jobs,
+            commands::shop::intake::job_cancel,
+            commands::shop::intake::intake_upload_chunk,
+            commands::shop::intake::intake_upload,
+            commands::shop::intake::intake_list,
+            commands::shop::intake::intake_get,
+            commands::shop::intake::intake_update_prepared,
+            commands::shop::intake::intake_correct_match,
+            commands::shop::intake::intake_approve,
+            commands::shop::intake::intake_reject,
+            commands::shop::intake::intake_prepare,
+            commands::shop::intake::intake_from_attachment,
+            // Shop — PO Desk Phase 7: Bulk Import & Export
+            commands::shop::import_export::shop_preview_import_file,
+            commands::shop::import_export::shop_import_dry_run,
+            commands::shop::import_export::shop_import_commit,
+            commands::shop::import_export::shop_list_import_batches,
+            commands::shop::import_export::shop_get_import_error_csv,
+            commands::shop::import_export::shop_get_import_mappings,
+            commands::shop::import_export::shop_save_import_mapping,
+            commands::shop::import_export::shop_export_list_csv,
             commands::shop::customers::shop_list_tags,
             commands::shop::customers::shop_create_tag,
             // Shop — Phase 3: Vendors
@@ -1741,6 +1796,9 @@ pub fn run() {
             commands::shop::vendors::shop_update_vendor,
             commands::shop::vendors::shop_link_vendor_item,
             commands::shop::vendors::shop_list_vendors_for_item,
+            commands::shop::vendors::shop_fetch_vendor_b2b_portal,
+            commands::shop::vendors::shop_fetch_vendor_b2b_doc_detail,
+            commands::shop::vendors::shop_submit_vendor_b2b_order,
             // Shop — Phase 3: Price Lists
             commands::shop::price_lists::shop_create_price_list,
             commands::shop::price_lists::shop_list_price_lists,

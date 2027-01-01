@@ -1797,6 +1797,11 @@ export default component$(() => {
                       <div class="auto-tpl-name">{tpl.name}</div>
                     </div>
                     <div class="auto-tpl-desc">{tpl.description}</div>
+                    {tpl.unavailableReason && (
+                      <div style="margin-top:0.35rem;font-size:0.72rem;color:#f59e0b;line-height:1.35;">
+                        {tpl.unavailableReason}
+                      </div>
+                    )}
                   </div>
                   <div class="auto-tpl-foot">
                     <div style="display:flex;gap:0.3rem;flex-wrap:wrap;align-items:center;">
@@ -1818,8 +1823,14 @@ export default component$(() => {
                         </span>
                       )}
                     </div>
-                    <button class="auto-sm-btn" type="button" onClick$={() => openTemplate$(tpl)}>
-                      Use
+                    <button
+                      class="auto-sm-btn"
+                      type="button"
+                      disabled={Boolean(tpl.unavailableReason)}
+                      title={tpl.unavailableReason || undefined}
+                      onClick$={() => { if (!tpl.unavailableReason) openTemplate$(tpl); }}
+                    >
+                      {tpl.unavailableReason ? "Unavailable" : "Use"}
                     </button>
                   </div>
                 </div>

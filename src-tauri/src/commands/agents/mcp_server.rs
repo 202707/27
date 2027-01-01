@@ -214,7 +214,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         },
                         "serverInfo": {
                             "name": "businesskit",
-                            "version": "0.0.33"
+                            "version": "0.0.36"
                         }
                     }
                 });
@@ -647,7 +647,7 @@ mod tests {
     fn test_mcp_tools_list_format() {
         // Unlocked mode: exposes profile_id on every tool + profile_switch
         let unlocked = build_mcp_tools_list(false, false);
-        assert_eq!(unlocked.len(), 142); // 140 registry + profile_list + profile_switch
+        assert_eq!(unlocked.len(), 149); // 147 registry + profile_list + profile_switch
         assert!(unlocked.iter().any(|t| t["name"] == "profile_switch"));
         assert!(unlocked.iter().any(|t| t["name"] == "profile_list"));
         for t in &unlocked {
@@ -661,7 +661,7 @@ mod tests {
 
         // Locked mode (--profile <id>): omits profile_id from all tools and omits profile_switch
         let locked = build_mcp_tools_list(true, false);
-        assert_eq!(locked.len(), 141); // 140 registry + profile_list (no profile_switch)
+        assert_eq!(locked.len(), 148); // 147 registry + profile_list (no profile_switch)
         assert!(!locked.iter().any(|t| t["name"] == "profile_switch"));
         assert!(locked.iter().any(|t| t["name"] == "profile_list"));
         for t in &locked {

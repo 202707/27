@@ -170,6 +170,7 @@ export interface PurchaseInvoiceViewProps {
   open: Signal<boolean>;
   receipt?: Signal<PurchaseInvoiceData | null> | PurchaseInvoiceData | null;
   docId?: Signal<string | null> | string | null;
+  readOnly?: boolean;
   onClose$?: PropFunction<() => void>;
   onPaymentRecorded$?: PropFunction<() => void>;
   storeName?: string;
@@ -1041,7 +1042,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
     const direct = props.receipt && "value" in props.receipt ? props.receipt.value : props.receipt;
     let curr = direct || fetchedReceipt.value;
     const docIdVal = (typeof props.docId === "string" ? props.docId : props.docId?.value) || curr?.id;
-    if ((!curr || !curr.lines || curr.lines.length === 0 || !curr.vendor_phone) && docIdVal && docIdVal !== "preview-id") {
+    if (!props.readOnly && (!curr || !curr.lines || curr.lines.length === 0 || !curr.vendor_phone) && docIdVal && docIdVal !== "preview-id") {
       try {
         const detail = await invoke<PurchaseInvoiceData>("shop_get_goods_receipt", { docId: docIdVal });
         if (detail) {
@@ -1435,7 +1436,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
         </div>
 
         {/* ── Interactive Vendor Installment Payment Bar (Not included in Print Canvas) ── */}
-        {receipt.id && (
+        {receipt.id && !props.readOnly && (
           <div
             class={[
               "vendor-pay-bar",

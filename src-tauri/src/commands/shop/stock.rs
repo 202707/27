@@ -670,21 +670,17 @@ pub async fn shop_receive_stock(
             })?,
     };
 
-    // Step 2: generate GR doc number (scoped)
-    let seq: i64 = {
-        let mut seq_rows = conn.query(
-            "SELECT COUNT(*) FROM shop_documents WHERE profile_id = ? AND doc_type = 'goods_receipt'",
-            crate::turso_params![profile_id.clone()],
-        ).await.map_err(|e| format!("seq query: {}", e))?;
-        let n = if let Ok(Some(row)) = seq_rows.next().await {
-            row.get::<i64>(0).unwrap_or(0)
-        } else {
-            0
-        };
-        while seq_rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
-        n + 1
-    }; // seq_rows dropped here
-    let doc_number = format!("GR-{:04}", seq);
+    // Step 2: Duplicate vendor invoice check + atomic GR sequence number
+    super::doc_core::check_duplicate_vendor_invoice(
+        &conn,
+        &profile_id,
+        data.vendor_id.as_deref(),
+        data.ref_number.as_deref(),
+        None,
+    )
+    .await?;
+    let doc_number =
+        super::doc_core::next_doc_number(&conn, &profile_id, "goods_receipt").await?;
 
     let doc_id = new_id("gr");
     let notes = data
@@ -736,8 +732,8 @@ pub async fn shop_receive_stock(
             active_uid.clone(),
             active_uid.clone(),
             staff_id,
-            doc_number,
-            data.ref_number,
+            doc_number.clone(),
+            data.ref_number.clone(),
             data.vendor_bill_date,
             data.transaction_id.clone(),
             data.payment_method.clone(),
@@ -1035,6 +1031,33 @@ pub async fn shop_receive_stock(
         let body = serde_json::json!({ "requests": pipeline_reqs });
         let _ = conn.send_pipeline_request(&body).await;
     }
+
+    // Step 6: Auto-post purchase journal entry (enabled for all profiles unless flag turned off)
+    if super::doc_core::is_purchase_accounting_enabled(&conn, &profile_id).await {
+        let _ = crate::commands::fin::journal::post_document_to_journal(
+            &conn,
+            &profile_id,
+            &doc_id,
+        )
+        .await;
+    }
+    let _ = super::doc_core::log_doc_event(
+        &conn,
+        &profile_id,
+        &doc_id,
+        "received",
+        "user",
+        Some(&active_uid),
+        None,
+        Some(&serde_json::json!({
+            "doc_number": doc_number,
+            "ref_number": data.ref_number,
+            "grand_total": grand_total,
+            "lines": data.lines.len(),
+        }).to_string()),
+        None,
+    )
+    .await;
 
     Ok(doc_id)
 }
@@ -1977,6 +2000,16 @@ pub async fn shop_update_receive_stock(
 
     let (_existing_id, existing_wh) = existing_doc_opt.ok_or_else(|| "Goods receipt not found".to_string())?;
 
+    // Duplicate vendor invoice check (excluding self)
+    super::doc_core::check_duplicate_vendor_invoice(
+        &conn,
+        &profile_id,
+        data.vendor_id.as_deref(),
+        data.ref_number.as_deref(),
+        Some(&doc_id),
+    )
+    .await?;
+
     let warehouse_id = match data.warehouse_id {
         Some(w) if !w.is_empty() => w,
         _ => existing_wh.unwrap_or_else(|| "".to_string()),
@@ -2176,7 +2209,7 @@ pub async fn shop_update_receive_stock(
             data.lr_number,
             data.vehicle_number,
             notes.unwrap_or_default(),
-            updated_by,
+            updated_by.clone(),
             staff_id,
             is_mod_val,
             is_mod_val,
@@ -2385,6 +2418,30 @@ pub async fn shop_update_receive_stock(
             }
         }
     }
+
+    if super::doc_core::is_purchase_accounting_enabled(&conn, &profile_id).await {
+        let _ = crate::commands::fin::journal::post_document_to_journal(
+            &conn,
+            &profile_id,
+            &doc_id,
+        )
+        .await;
+    }
+    let _ = super::doc_core::log_doc_event(
+        &conn,
+        &profile_id,
+        &doc_id,
+        "edited",
+        "user",
+        Some(&updated_by),
+        None,
+        Some(&serde_json::json!({
+            "grand_total": grand_total,
+            "lines": data.lines.len(),
+        }).to_string()),
+        None,
+    )
+    .await;
 
     Ok(doc_id)
 }

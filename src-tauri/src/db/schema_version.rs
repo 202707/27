@@ -10,11 +10,19 @@ use crate::db::schema::inbox::{
     INBOX_RULE_EXECUTIONS_CREATE_SQL, INBOX_RULE_EXECUTIONS_INDEX_SQL,
     INBOX_RULE_EXECUTIONS_RULE_INDEX_SQL, INBOX_RULE_EXECUTIONS_THREAD_INDEX_SQL,
 };
+use crate::db::schema::shop_ops::{
+    SHOP_BILL_EXPENSE_LINES_CREATE_SQL, SHOP_BILL_EXPENSE_LINES_IDX_SQL,
+    SHOP_CUSTOMER_ITEMS_CREATE_SQL, SHOP_DOCUMENTS_PARENT_IDX_SQL,
+    SHOP_DOC_EVENTS_CREATE_SQL, SHOP_DOC_EVENTS_IDX_SQL, SHOP_DOC_SEQUENCES_CREATE_SQL,
+    SHOP_INTAKE_CREATE_SQL, SHOP_INTAKE_IDX_HASH_SQL, SHOP_INTAKE_IDX_QUEUE_SQL,
+    SHOP_IMPORT_BATCHES_CREATE_SQL, SHOP_IMPORT_BATCHES_IDX_SQL,
+    SHOP_VENDOR_GL_RULES_CREATE_SQL,
+};
 use crate::db::schema::Migration;
 
 /// Current schema version maintained independently of the app binary version (`Cargo.toml`).
 /// Bump this only when adding a new `VersionMigrations` bucket below.
-pub const SCHEMA_VERSION: &str = "0.0.34";
+pub const SCHEMA_VERSION: &str = "0.0.38";
 
 #[derive(Clone, Copy)]
 pub struct VersionMigrations {
@@ -284,6 +292,69 @@ pub const VERSIONED_MIGRATIONS: &[VersionMigrations] = &[
             Migration { id: "crm_activities_approved_history_id_v1", table: "crm_activities", sql: "ALTER TABLE crm_activities ADD COLUMN approved_history_id TEXT" },
         ],
     },
+    VersionMigrations {
+        version: "0.0.35",
+        migrations: &[
+            // PO Desk Phase 1: shop_documents linking, source, approval & void columns
+            Migration { id: "shop_documents_parent_id_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN parent_id TEXT" },
+            Migration { id: "shop_documents_customer_po_number_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN customer_po_number TEXT" },
+            Migration { id: "shop_documents_requested_date_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN requested_date INTEGER" },
+            Migration { id: "shop_documents_ship_to_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN ship_to TEXT" },
+            Migration { id: "shop_documents_source_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'" },
+            Migration { id: "shop_documents_intake_id_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN intake_id TEXT" },
+            Migration { id: "shop_documents_approval_status_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN approval_status TEXT" },
+            Migration { id: "shop_documents_approved_by_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN approved_by TEXT" },
+            Migration { id: "shop_documents_approved_at_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN approved_at INTEGER" },
+            Migration { id: "shop_documents_voided_at_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN voided_at INTEGER" },
+            Migration { id: "shop_documents_voided_by_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN voided_by TEXT" },
+            Migration { id: "shop_documents_void_reason_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN void_reason TEXT" },
+            Migration { id: "shop_documents_idx_parent_v1", table: "shop_documents", sql: SHOP_DOCUMENTS_PARENT_IDX_SQL },
+            // PO Desk Phase 1: shop_document_lines fulfillment/billing/party SKU columns
+            Migration { id: "shop_document_lines_source_line_id_v1", table: "shop_document_lines", sql: "ALTER TABLE shop_document_lines ADD COLUMN source_line_id TEXT" },
+            Migration { id: "shop_document_lines_qty_fulfilled_v1", table: "shop_document_lines", sql: "ALTER TABLE shop_document_lines ADD COLUMN qty_fulfilled REAL NOT NULL DEFAULT 0" },
+            Migration { id: "shop_document_lines_qty_billed_v1", table: "shop_document_lines", sql: "ALTER TABLE shop_document_lines ADD COLUMN qty_billed REAL NOT NULL DEFAULT 0" },
+            Migration { id: "shop_document_lines_party_sku_v1", table: "shop_document_lines", sql: "ALTER TABLE shop_document_lines ADD COLUMN party_sku TEXT" },
+            // PO Desk Phase 1: new tables
+            Migration { id: "shop_doc_sequences_create_v1", table: "shop_doc_sequences", sql: SHOP_DOC_SEQUENCES_CREATE_SQL },
+            Migration { id: "shop_doc_events_create_v1", table: "shop_doc_events", sql: SHOP_DOC_EVENTS_CREATE_SQL },
+            Migration { id: "shop_doc_events_idx_v1", table: "shop_doc_events", sql: SHOP_DOC_EVENTS_IDX_SQL },
+            Migration { id: "shop_customer_items_create_v1", table: "shop_customer_items", sql: SHOP_CUSTOMER_ITEMS_CREATE_SQL },
+            Migration { id: "shop_bill_expense_lines_create_v1", table: "shop_bill_expense_lines", sql: SHOP_BILL_EXPENSE_LINES_CREATE_SQL },
+            Migration { id: "shop_bill_expense_lines_idx_v1", table: "shop_bill_expense_lines", sql: SHOP_BILL_EXPENSE_LINES_IDX_SQL },
+            Migration { id: "shop_vendor_gl_rules_create_v1", table: "shop_vendor_gl_rules", sql: SHOP_VENDOR_GL_RULES_CREATE_SQL },
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.36",
+        migrations: &[
+            Migration { id: "shop_intake_create_v1", table: "shop_intake", sql: SHOP_INTAKE_CREATE_SQL },
+            Migration { id: "shop_intake_idx_queue_v1", table: "shop_intake", sql: SHOP_INTAKE_IDX_QUEUE_SQL },
+            Migration { id: "shop_intake_idx_hash_v1", table: "shop_intake", sql: SHOP_INTAKE_IDX_HASH_SQL },
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.37",
+        migrations: &[
+            // PO Desk Phase 7: import batches + idempotent source_ref columns + journal source
+            Migration { id: "shop_import_batches_create_v1", table: "shop_import_batches", sql: SHOP_IMPORT_BATCHES_CREATE_SQL },
+            Migration { id: "shop_import_batches_idx_v1", table: "shop_import_batches", sql: SHOP_IMPORT_BATCHES_IDX_SQL },
+            Migration { id: "shop_items_source_ref_v1", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN source_ref TEXT" },
+            Migration { id: "shop_customers_source_ref_v1", table: "shop_customers", sql: "ALTER TABLE shop_customers ADD COLUMN source_ref TEXT" },
+            Migration { id: "shop_vendors_source_ref_v1", table: "shop_vendors", sql: "ALTER TABLE shop_vendors ADD COLUMN source_ref TEXT" },
+            Migration { id: "shop_vendor_items_source_ref_v1", table: "shop_vendor_items", sql: "ALTER TABLE shop_vendor_items ADD COLUMN source_ref TEXT" },
+            Migration { id: "shop_customer_items_source_ref_v1", table: "shop_customer_items", sql: "ALTER TABLE shop_customer_items ADD COLUMN source_ref TEXT" },
+            Migration { id: "shop_documents_source_ref_v1", table: "shop_documents", sql: "ALTER TABLE shop_documents ADD COLUMN source_ref TEXT" },
+            Migration { id: "fin_journal_entries_source_v1", table: "fin_journal_entries", sql: "ALTER TABLE fin_journal_entries ADD COLUMN source TEXT" },
+        ],
+    },
+    VersionMigrations {
+        version: "0.0.38",
+        migrations: &[Migration {
+            id: "shop_vendors_b2b_url_v1",
+            table: "shop_vendors",
+            sql: "ALTER TABLE shop_vendors ADD COLUMN b2b_url TEXT",
+        }],
+    },
 ];
 
 /// Parses `"0.0.25"` / `"v0.0.25"` / `"0.0.25-rc1"` into `(major, minor, patch)`.
@@ -498,8 +569,8 @@ mod tests {
 
     #[test]
     fn test_0_0_24_keeps_single_migration_and_0_0_27_has_clean_tables() {
-        assert_eq!(SCHEMA_VERSION, "0.0.34");
-        assert_eq!(VERSIONED_MIGRATIONS.len(), 9);
+        assert_eq!(SCHEMA_VERSION, "0.0.38");
+        assert_eq!(VERSIONED_MIGRATIONS.len(), 13);
         assert_eq!(VERSIONED_MIGRATIONS[0].version, "0.0.24");
         assert_eq!(VERSIONED_MIGRATIONS[0].migrations.len(), 1);
         assert_eq!(
@@ -513,6 +584,10 @@ mod tests {
         assert_eq!(VERSIONED_MIGRATIONS[6].version, "0.0.32");
         assert_eq!(VERSIONED_MIGRATIONS[7].version, "0.0.33");
         assert_eq!(VERSIONED_MIGRATIONS[8].version, "0.0.34");
+        assert_eq!(VERSIONED_MIGRATIONS[9].version, "0.0.35");
+        assert_eq!(VERSIONED_MIGRATIONS[10].version, "0.0.36");
+        assert_eq!(VERSIONED_MIGRATIONS[11].version, "0.0.37");
+        assert_eq!(VERSIONED_MIGRATIONS[12].version, "0.0.38");
 
         let ids: Vec<&str> = migrations_for_upgrade(Some("0.0.24"), "0.0.27")
             .into_iter()

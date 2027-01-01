@@ -1302,6 +1302,7 @@ async fn post_bot_approval_followup(
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn resolve_worker_mcp_approval_internal(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
@@ -1511,6 +1512,7 @@ pub(crate) async fn resolve_worker_mcp_approval_internal_with_actor(
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn resolve_bot_approval_internal(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,

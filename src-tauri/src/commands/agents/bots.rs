@@ -5525,7 +5525,7 @@ mod tests {
         ).await.unwrap();
 
         let (added, _) = run_versioned_migrations(&user_db, Some("0.0.29")).await.unwrap();
-        assert_eq!(added, 13, "Expected 8 0.0.30 migrations + 5 0.0.33 approval_history table/index migrations to apply");
+        assert_eq!(added, 26, "Expected 8 0.0.30 + 5 0.0.33 approval_history + 13 PO Desk table/index migrations (0.0.35-0.0.37) to apply");
 
         conn.execute(
             "INSERT INTO agent_chat_sessions (id, profile_id, agent_id, group_id, title, summary, message_count) \

@@ -64,9 +64,25 @@ export const AUTOMATION_ACTIONS: ReadonlyArray<AutomationActionDef> = [
   {
     id: "shop.add_stock",
     label: "Shop: Add Stock",
-    description: "Record incoming inventory adjustment.",
+    description: "Record incoming inventory adjustment (send-class action).",
+    sendClass: true,
     defaultArgs: { item_id: "{{trigger.data.item_id}}", qty: 10 },
     hint: "Args: item_id, qty, reason?",
+  },
+  {
+    id: "doc.intake",
+    label: "Shop: Document Intake (Extract Only)",
+    description: "Extract a customer PO or vendor invoice attachment/body into the Desk review queue (never posts or approves).",
+    usesAi: true,
+    defaultArgs: {
+      kind: "vendor_invoice",
+      r2_key: "{{trigger.data.attachments.0.r2_key}}",
+      attachment_id: "{{trigger.data.attachments.0.id}}",
+      content_type: "{{trigger.data.attachments.0.content_type}}",
+      body_text: "{{trigger.data.snippet}}",
+      source_ref: "{{trigger.data.message_id}}",
+    },
+    hint: "Args: kind (customer_po|vendor_invoice), r2_key?, attachment_id?, content_type?, body_text?, source_ref?",
   },
   {
     id: "invoice.send",
@@ -205,6 +221,8 @@ export interface AutomationTemplate {
   domain: string;
   usesAi?: boolean;
   localOnly?: boolean;
+  unavailableReason?: string;
+  allowedTools?: string[];
   triggerType: AutomationTriggerType;
   scheduleCron?: string;
   eventName?: string;
@@ -454,6 +472,62 @@ export const STARTER_TEMPLATES: ReadonlyArray<AutomationTemplate> = [
     approvalMode: "ask",
     steps: [
       { id: "s1", type: "action", label: "Run Social triage & daily brief", action: "social.run_triage", args: { daily_brief: true } },
+    ],
+  },
+  {
+    id: "customer-po-email-to-so",
+    name: "Customer PO email -> draft sales order",
+    description: "When an inbound email looks like a customer PO, extract it into Desk review to prepare a draft sales order (never approves or posts).",
+    domain: "shop",
+    usesAi: true,
+    unavailableReason: "Unavailable until postal-mime is installed in the email Worker (email event emits attachments: []).",
+    allowedTools: ["doc.intake"],
+    triggerType: "event",
+    eventName: "inbox_message_received",
+    approvalMode: "ask",
+    steps: [
+      {
+        id: "s1",
+        type: "action",
+        label: "Extract customer PO into Desk",
+        action: "doc.intake",
+        args: {
+          kind: "customer_po",
+          r2_key: "{{trigger.data.attachments.0.r2_key}}",
+          attachment_id: "{{trigger.data.attachments.0.id}}",
+          content_type: "{{trigger.data.attachments.0.content_type}}",
+          body_text: "{{trigger.data.snippet}}",
+          source_ref: "{{trigger.data.message_id}}",
+        },
+      },
+    ],
+  },
+  {
+    id: "vendor-invoice-email-to-bill",
+    name: "Vendor invoice email -> draft vendor bill",
+    description: "When an inbound email contains a vendor invoice, extract it into Desk review to prepare a draft vendor bill (never approves or posts).",
+    domain: "shop",
+    usesAi: true,
+    unavailableReason: "Unavailable until postal-mime is installed in the email Worker (email event emits attachments: []).",
+    allowedTools: ["doc.intake"],
+    triggerType: "event",
+    eventName: "inbox_message_received",
+    approvalMode: "ask",
+    steps: [
+      {
+        id: "s1",
+        type: "action",
+        label: "Extract vendor invoice into Desk",
+        action: "doc.intake",
+        args: {
+          kind: "vendor_invoice",
+          r2_key: "{{trigger.data.attachments.0.r2_key}}",
+          attachment_id: "{{trigger.data.attachments.0.id}}",
+          content_type: "{{trigger.data.attachments.0.content_type}}",
+          body_text: "{{trigger.data.snippet}}",
+          source_ref: "{{trigger.data.message_id}}",
+        },
+      },
     ],
   },
 ];

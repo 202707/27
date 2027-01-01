@@ -18,6 +18,11 @@ import {
   LuGlobe,
   LuScale,
   LuWarehouse,
+  LuClipboardList,
+  LuInbox,
+  LuUpload,
+  LuPackage,
+  LuWarehouse as LuInv,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -73,16 +78,29 @@ export const ShopMoreMenu = component$(() => {
   const isActive = (href: string) =>
     path === href || path.startsWith(href + "/");
 
+  const isPoDesk =
+    isActive("/dashboard/shop/purchasing") ||
+    isActive("/dashboard/shop/intake") ||
+    isActive("/dashboard/shop/import") ||
+    isActive("/dashboard/shop/settings/po-desk");
+
   const anyActive =
     isActive("/dashboard/shop/staff") ||
     isActive("/dashboard/shop/customers") ||
     isActive("/dashboard/shop/vendors") ||
     isActive("/dashboard/shop/warehouses") ||
+    (!isPoDesk && (
+      isActive("/dashboard/shop/purchasing") ||
+      isActive("/dashboard/shop/intake") ||
+      isActive("/dashboard/shop/import") ||
+      isActive("/dashboard/shop/settings/po-desk")
+    )) ||
     isActive("/dashboard/shop/collections") ||
     isActive("/dashboard/shop/categories") ||
     isActive("/dashboard/shop/brands") ||
     isActive("/dashboard/shop/units") ||
-    isActive("/dashboard/shop/settings") ||
+    isActive("/dashboard/shop/settings/price-lists") ||
+    isActive("/dashboard/shop/settings/discounts") ||
     isActive("/dashboard/shop/settings/currency");
 
   return (
@@ -117,6 +135,23 @@ export const ShopMoreMenu = component$(() => {
         class="shop-more-menu-panel"
         onClick$={closeMenu}
       >
+        {/* ── Products (shown when on PO Desk routes where ProductTabs is replaced) ── */}
+        {isPoDesk && (
+          <>
+            <Link href="/dashboard/shop/products" style={itemStyle(path === "/dashboard/shop/products")}>
+              <LuPackage style="width:1rem;height:1rem;flex-shrink:0;" />
+              Products
+            </Link>
+
+            <Link href="/dashboard/shop/products/inventory" style={itemStyle(isActive("/dashboard/shop/products/inventory"))}>
+              <LuInv style="width:1rem;height:1rem;flex-shrink:0;" />
+              Inventory
+            </Link>
+
+            <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem -0.375rem" }} />
+          </>
+        )}
+
         {/* ── Operations ─────────────────────── */}
         <Link href="/dashboard/shop/staff" style={itemStyle(isActive("/dashboard/shop/staff"))}>
           <LuUsers style="width:1rem;height:1rem;flex-shrink:0;" />
@@ -138,7 +173,33 @@ export const ShopMoreMenu = component$(() => {
           Warehouses
         </Link>
 
-        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />
+        {!isPoDesk && (
+          <>
+            <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem -0.375rem" }} />
+
+            <Link href="/dashboard/shop/purchasing" style={itemStyle(isActive("/dashboard/shop/purchasing"))}>
+              <LuClipboardList style="width:1rem;height:1rem;flex-shrink:0;" />
+              Purchasing
+            </Link>
+
+            <Link href="/dashboard/shop/intake" style={itemStyle(isActive("/dashboard/shop/intake"))}>
+              <LuInbox style="width:1rem;height:1rem;flex-shrink:0;" />
+              Intake Desk
+            </Link>
+
+            <Link href="/dashboard/shop/import" style={itemStyle(isActive("/dashboard/shop/import"))}>
+              <LuUpload style="width:1rem;height:1rem;flex-shrink:0;" />
+              Import & Export
+            </Link>
+
+            <Link href="/dashboard/shop/settings/po-desk" style={itemStyle(isActive("/dashboard/shop/settings/po-desk"))}>
+              <LuSettings style="width:1rem;height:1rem;flex-shrink:0;" />
+              PO Desk Settings
+            </Link>
+          </>
+        )}
+
+        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem -0.375rem" }} />
 
         {/* ── Finance ────────────────────────── */}
         <div style={{ padding: "0.25rem 0.75rem 0.1rem", fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
@@ -150,7 +211,7 @@ export const ShopMoreMenu = component$(() => {
           Currency & Rates
         </Link>
 
-        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />
+        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem -0.375rem" }} />
 
         {/* ── Catalogue ──────────────────────── */}
         <div style={{ padding: "0.25rem 0.75rem 0.1rem", fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
@@ -177,7 +238,7 @@ export const ShopMoreMenu = component$(() => {
           Units of Measure
         </Link>
 
-        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />
+        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem -0.375rem" }} />
 
         <Link href="/dashboard/shop/settings/price-lists" style={itemStyle(isActive("/dashboard/shop/settings/price-lists"))}>
           <LuListChecks style="width:1rem;height:1rem;flex-shrink:0;" />
@@ -188,12 +249,6 @@ export const ShopMoreMenu = component$(() => {
           <LuTag style="width:1rem;height:1rem;flex-shrink:0;" />
           Discounts
         </Link>
-
-        <div style={{ ...itemStyle(false), opacity: 0.45, cursor: "not-allowed" }}>
-          <LuSettings style="width:1rem;height:1rem;flex-shrink:0;" />
-          <span style="flex:1;">Settings</span>
-          <span style={{ fontSize: "0.6rem", fontWeight: "700", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.2rem", padding: "0.05rem 0.3rem", color: "var(--text-secondary)" }}>soon</span>
-        </div>
       </div>
     </details>
   );

@@ -252,6 +252,119 @@ pub fn registry() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: "po_list",
+            domain: "shop",
+            description: "List purchase orders for the active profile, optionally filtered by status.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "description": "Optional status filter (draft, pending_approval, open, partial, received, closed, cancelled)." },
+                    "limit": { "type": "integer", "description": "Max rows (default 50)." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "po_get",
+            domain: "shop",
+            description: "Get a purchase order header and line items by ID or PO number.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "po_id": { "type": "string", "description": "PO ID or doc_number (e.g. PO-0001)." }
+                },
+                "required": ["po_id"]
+            }),
+        },
+        ToolSpec {
+            name: "po_create_draft",
+            domain: "shop",
+            description: "Create a draft purchase order (never approves, sends, or posts).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "vendor_id": { "type": "string", "description": "Vendor ID in shop_vendors." },
+                    "notes": { "type": "string", "description": "Optional notes." },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "item_id": { "type": "string" },
+                                "qty": { "type": "number" },
+                                "unit_price": { "type": "number" },
+                                "tax_rate_pct": { "type": "number" }
+                            },
+                            "required": ["item_id", "qty", "unit_price"]
+                        }
+                    }
+                },
+                "required": ["vendor_id", "lines"]
+            }),
+        },
+        ToolSpec {
+            name: "sales_order_create_draft",
+            domain: "shop",
+            description: "Create a draft sales order (never confirms or invoices).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "customer_id": { "type": "string", "description": "Customer ID in shop_customers." },
+                    "customer_po_number": { "type": "string", "description": "Customer's PO reference number." },
+                    "notes": { "type": "string", "description": "Optional notes." },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "item_id": { "type": "string" },
+                                "qty": { "type": "number" },
+                                "unit_price": { "type": "number" },
+                                "tax_rate_pct": { "type": "number" }
+                            },
+                            "required": ["item_id", "qty", "unit_price"]
+                        }
+                    }
+                },
+                "required": ["customer_id", "lines"]
+            }),
+        },
+        ToolSpec {
+            name: "intake_list",
+            domain: "shop",
+            description: "List PO Desk document intake queue items.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "description": "Optional status filter (extracting, extracted, review, approved, rejected, failed)." },
+                    "limit": { "type": "integer", "description": "Max rows (default 50)." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "intake_get",
+            domain: "shop",
+            description: "Get a single PO Desk document intake row with extracted/prepared JSON and warnings.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "intake_id": { "type": "string" }
+                },
+                "required": ["intake_id"]
+            }),
+        },
+        ToolSpec {
+            name: "doc_match_check",
+            domain: "shop",
+            description: "Run a read-only 2-way/3-way match check on a vendor bill against its PO and receipts.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bill_id": { "type": "string", "description": "Vendor bill document ID." }
+                },
+                "required": ["bill_id"]
+            }),
+        },
+        ToolSpec {
             name: "contact_create",
             domain: "crm",
             description: "Create a new contact or lead in the CRM.",
@@ -2799,6 +2912,13 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "invoice_create" => shop::invoice_create(args, ctx).await,
         "invoice_send" => shop::invoice_send(args, ctx).await,
         "shop_create_new_bill" => shop::shop_create_new_bill(args, ctx).await,
+        "po_list" => shop::po_list(args, ctx).await,
+        "po_get" => shop::po_get(args, ctx).await,
+        "po_create_draft" => shop::po_create_draft(args, ctx).await,
+        "sales_order_create_draft" => shop::sales_order_create_draft(args, ctx).await,
+        "intake_list" => shop::intake_list(args, ctx).await,
+        "intake_get" => shop::intake_get(args, ctx).await,
+        "doc_match_check" => shop::doc_match_check(args, ctx).await,
         "contact_create" => crm::contact_create(args, ctx).await,
         "contact_update" => crm::contact_update(args, ctx).await,
         "crm_search_contacts" => crm::crm_search_contacts(args, ctx).await,
@@ -3004,7 +3124,7 @@ mod tests {
     #[test]
     fn test_registry_contains_all_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 140);
+        assert_eq!(tools.len(), 147);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"agent_bot_list"));
         assert!(names.contains(&"agent_bot_create"));
@@ -3145,7 +3265,7 @@ mod tests {
     #[test]
     fn test_domain_filtering() {
         let shop_tools = registry_for_domain(Some("shop"));
-        assert_eq!(shop_tools.len(), 12); // 7 shop + 5 system
+        assert_eq!(shop_tools.len(), 19); // 14 shop + 5 system
         assert!(shop_tools.iter().any(|t| t.name == "inventory_receive_purchase_invoice"));
         assert!(shop_tools.iter().any(|t| t.name == "product_update_pricing"));
         assert!(shop_tools.iter().any(|t| t.name == "shop_create_new_bill"));
@@ -3191,7 +3311,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 140);
+        assert_eq!(summary["total_tools"], 147);
         assert!(summary["domains"].is_array());
     }
 

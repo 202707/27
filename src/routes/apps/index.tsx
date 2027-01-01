@@ -63,6 +63,36 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     liveCaption: "Open Products workspace",
   },
   {
+    name: "Purchasing",
+    description: "POs, receipts, vendor bills & AP aging",
+    tagline: "Purchase orders & 3-way match",
+    iconId: "shop",
+    href: "/dashboard/shop/purchasing/",
+    color: "#F97316",
+    category: "Business & POS",
+    liveCaption: "Open Purchasing workspace",
+  },
+  {
+    name: "Desk",
+    description: "Review AI-read POs & vendor invoices",
+    tagline: "Document intake & approval queue",
+    iconId: "shop",
+    href: "/dashboard/shop/intake/",
+    color: "#F97316",
+    category: "Business & POS",
+    liveCaption: "Open Intake Desk",
+  },
+  {
+    name: "Import & Export",
+    description: "Bulk CSV/Excel migration & exports",
+    tagline: "Items, parties, open orders & AP/AR",
+    iconId: "shop",
+    href: "/dashboard/shop/import/",
+    color: "#F97316",
+    category: "Business & POS",
+    liveCaption: "Open Import & Export",
+  },
+  {
     id: "tax",
     name: "Tax",
     description: "GST/VAT, e-invoices, TDS & returns",
@@ -670,10 +700,19 @@ export default component$(() => {
 
   const searchQuery = useComputed$(() => (ctx.appsSearchQuery.value || "").toLowerCase().trim());
 
+  const poDeskEnabled = useSignal<boolean>(false);
+
   const filteredApps = useComputed$(() => {
+    const base = poDeskEnabled.value
+      ? ALL_APPS
+      : ALL_APPS.filter(
+          (a) =>
+            a.href !== "/dashboard/shop/purchasing/" &&
+            a.href !== "/dashboard/shop/intake/"
+        );
     const q = searchQuery.value;
-    if (!q) return ALL_APPS;
-    return ALL_APPS.filter((a) =>
+    if (!q) return base;
+    return base.filter((a) =>
       a.name.toLowerCase().includes(q) ||
       a.description.toLowerCase().includes(q) ||
       a.category.toLowerCase().includes(q) ||
@@ -822,6 +861,18 @@ export default component$(() => {
     if (hasHiddenCache) {
       hiddenAppsList.value = hiddenAppsSessionCache.current!;
     }
+
+    // Check PO Desk feature flag (non-blocking 1500ms cap)
+    Promise.race([
+      invoke<{ enabled?: boolean }>("shop_get_po_desk_flags"),
+      new Promise<{ enabled?: boolean } | null>((resolve) => setTimeout(() => resolve(null), 1500)),
+    ])
+      .then((res) => {
+        if (res && typeof res.enabled === "boolean") {
+          poDeskEnabled.value = res.enabled;
+        }
+      })
+      .catch(() => {});
 
     if (hasInstalledCache && hasHiddenCache && ctx.routeRefreshNonce.value === 0) {
       return;

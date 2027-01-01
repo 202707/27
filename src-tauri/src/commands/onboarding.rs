@@ -1630,7 +1630,17 @@ pub async fn sync_profile_seed_to_userdb(
                 ).await;
             }
 
-            // 3. Upsert Profile
+            // 3. Upsert Profile (track whether brand-new to seed PO Desk purchase accounting default)
+            let is_new_profile = match conn
+                .query(
+                    "SELECT 1 FROM profiles WHERE id = ?1 LIMIT 1",
+                    crate::turso_params![p.id.clone()],
+                )
+                .await
+            {
+                Ok(mut rows) => rows.next().await.ok().flatten().is_none(),
+                Err(_) => false,
+            };
             let _ = conn
                 .execute(
                     "INSERT INTO profiles (id, user_id, slug, title, bio, avatar_url, allocated_plan, plan_allocated_at, home_page, enabled_categories)
@@ -1657,6 +1667,19 @@ pub async fn sync_profile_seed_to_userdb(
                     ],
                 )
                 .await;
+
+            // Enable purchase auto-accounting by default ONLY for newly created profiles;
+            // existing profiles default to false (absent) until owner enables in PO Desk Settings.
+            if is_new_profile {
+                let flag_id = format!("cfg_po_desk_flags_{}", &p.id.chars().take(12).collect::<String>());
+                let _ = conn
+                    .execute(
+                        "INSERT OR IGNORE INTO shop_configs (id, profile_id, config_key, config_val, updated_at)
+                         VALUES (?1, ?2, 'po_desk_flags', '{\"enabled\":false,\"purchase_accounting_enabled\":true}', strftime('%s','now'))",
+                        crate::turso_params![flag_id, p.id.clone()],
+                    )
+                    .await;
+            }
 
             // 4. Preseed Home Page
             let _ = conn

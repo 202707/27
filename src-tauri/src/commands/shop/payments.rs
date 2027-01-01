@@ -481,7 +481,7 @@ pub(crate) async fn record_vendor_payment_inner(
     let mut rows = conn
         .query(
             "SELECT grand_total, COALESCE(amount_paid, 0.0), COALESCE(amount_due, grand_total), doc_number, status \
-             FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type = 'goods_receipt'",
+             FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type IN ('goods_receipt', 'vendor_bill')",
             crate::turso_params![data.doc_id.clone(), profile_id.to_string()],
         )
         .await
@@ -499,8 +499,8 @@ pub(crate) async fn record_vendor_payment_inner(
             return Err("Purchase receipt not found".to_string());
         };
 
-    if cur_status == "cancelled" {
-        return Err("Cannot record payment on a cancelled purchase receipt".to_string());
+    if cur_status == "cancelled" || cur_status == "void" {
+        return Err(format!("Cannot record payment on a {} purchase document", cur_status));
     }
     if prev_due < 0.005 {
         return Err("Purchase invoice is already fully paid".to_string());

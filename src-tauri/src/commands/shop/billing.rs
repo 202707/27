@@ -360,35 +360,8 @@ pub async fn shop_create_invoice(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let doc_type = data.doc_type.clone().unwrap_or_else(|| "invoice".to_string());
-    let prefix = match doc_type.as_str() {
-        "job_order" => "JOB",
-        "estimate" => "EST",
-        "proforma" => "PRO",
-        "sales_order" => "SO",
-        _ => "INV",
-    };
-    let pattern = format!("{}-%", prefix);
-    let substr_idx = (prefix.len() + 2) as i64;
-
-    let mut seq_rows = conn
-        .query(
-            &format!(
-                "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number,{}) AS INTEGER)),0) \
-                 FROM shop_documents \
-                 WHERE profile_id = ? AND doc_type = ? AND doc_number LIKE ?",
-                substr_idx
-            ),
-            crate::turso_params![profile_id.clone(), doc_type.clone(), pattern],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let seq: i64 = if let Ok(Some(row)) = seq_rows.next().await {
-        row.get::<i64>(0).unwrap_or(0) + 1
-    } else {
-        1
-    };
-    let doc_number = format!("{}-{:04}", prefix, seq);
+    let doc_number =
+        super::doc_core::next_doc_number(&conn, &profile_id, &doc_type).await?;
 
     // 2. Pre-fetch catalog metadata & tax configurations in batch
     let item_ids: Vec<String> = data.lines.iter().map(|l| l.item_id.clone()).collect();
@@ -731,13 +704,18 @@ pub async fn shop_create_invoice(
     let user_id = data.user_id.unwrap_or(active_uid.clone());
     let updated_by = data.updated_by.unwrap_or(active_uid);
 
+    let parent_id_val = data
+        .sales_order_id
+        .clone()
+        .filter(|s| !s.trim().is_empty());
+
     // 6. Insert document header in 1 execute
     conn.execute(
         "INSERT INTO shop_documents \
          (id, profile_id, user_id, updated_by, doc_type, doc_number, channel, service_mode, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
-          amount_paid, amount_due, profit, notes, customer_id, vendor_id, staff_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          amount_paid, amount_due, profit, notes, customer_id, vendor_id, staff_id, parent_id) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
@@ -759,7 +737,8 @@ pub async fn shop_create_invoice(
             data.notes.clone(),
             data.customer_id.clone(),
             data.vendor_id.clone(),
-            data.staff_id.clone()
+            data.staff_id.clone(),
+            parent_id_val
         ],
     )
     .await
@@ -1629,8 +1608,33 @@ pub async fn shop_update_invoice(
             return Err("Invoice not found".to_string());
         };
 
-    if current_status == "cancelled" {
-        return Err("Cancelled invoices cannot be edited".to_string());
+    if current_status == "cancelled" || current_status == "void" {
+        return Err(format!("{} invoices cannot be edited", current_status));
+    }
+
+    // Immutable void rule: moving a posted document to cancelled/draft posts a reversal
+    // (journal + stock ledger) instead of hard-deleting journal entries.
+    if matches!(current_status.as_str(), "confirmed" | "paid" | "partial" | "posted") {
+        if let Some(ref req_status) = data.status {
+            if matches!(req_status.as_str(), "cancelled" | "draft" | "void") {
+                let actor_id = state.get_current_user_id().await;
+                let reason = data
+                    .notes
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("Voided via invoice update");
+                super::doc_core::void_document_inner(
+                    &conn,
+                    &profile_id,
+                    &data.invoice_id,
+                    reason,
+                    "user",
+                    &actor_id,
+                )
+                .await?;
+                return shop_get_invoice(data.invoice_id, window, state).await;
+            }
+        }
     }
 
     // 2. Pre-fetch catalog metadata & tax configurations in batch
@@ -2235,8 +2239,8 @@ pub async fn shop_update_invoice(
     // Auto-post to double-entry ledger if confirmed/paid
     if new_status == "confirmed" || new_status == "paid" || new_status == "partial" {
         let _ = post_document_to_journal(&conn, &profile_id, &data.invoice_id).await;
-    } else {
-        // If invoice is changed to draft or cancelled, delete any auto journal entries that were previously posted
+    } else if current_status == "draft" {
+        // Drafts have never been posted — safe to clear any stale draft journal rows.
         let _ = conn.execute(
             "DELETE FROM fin_journal_lines WHERE entry_id IN (SELECT id FROM fin_journal_entries WHERE profile_id = ?1 AND document_id = ?2)",
             crate::turso_params![profile_id.clone(), data.invoice_id.clone()],
@@ -3237,10 +3241,55 @@ pub async fn shop_convert_sales_order_to_invoice(
 
     let invoice_res = shop_create_invoice(create_inv_data, window.clone(), state.clone()).await?;
 
-    // Mark sales order as invoiced
+    // Track partial billing (qty_billed) against SO lines; flip SO to 'partial' until fully billed.
+    let mut so_lines_rows = conn
+        .query(
+            "SELECT id, item_id, qty, COALESCE(qty_billed, 0.0) \
+             FROM shop_document_lines WHERE profile_id = ?1 AND document_id = ?2",
+            crate::turso_params![profile_id.clone(), data.order_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut so_lines: Vec<(String, String, f64, f64)> = Vec::new();
+    while let Ok(Some(r)) = so_lines_rows.next().await {
+        so_lines.push((
+            r.get(0).unwrap_or_default(),
+            r.get(1).unwrap_or_default(),
+            r.get(2).unwrap_or(0.0),
+            r.get(3).unwrap_or(0.0),
+        ));
+    }
+
+    for inv_line in &invoice_res.lines {
+        if let Some(entry) = so_lines.iter_mut().find(|(_, item_id, qty, billed)| {
+            *item_id == inv_line.item_id && *billed + 0.005 < *qty
+        }) {
+            let add_qty = inv_line.qty.min((entry.2 - entry.3).max(0.0));
+            entry.3 += add_qty;
+            let _ = conn
+                .execute(
+                    "UPDATE shop_document_lines SET qty_billed = COALESCE(qty_billed, 0) + ?1 \
+                     WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![add_qty, entry.0.clone(), profile_id.clone()],
+                )
+                .await;
+            let _ = conn
+                .execute(
+                    "UPDATE shop_document_lines SET source_line_id = ?1, qty_billed = ?2 \
+                     WHERE id = ?3 AND profile_id = ?4",
+                    crate::turso_params![entry.0.clone(), add_qty, inv_line.id.clone(), profile_id.clone()],
+                )
+                .await;
+        }
+    }
+
+    let all_billed = !so_lines.is_empty()
+        && so_lines.iter().all(|(_, _, qty, billed)| *billed + 0.005 >= *qty);
+    let next_so_status = if all_billed { "invoiced" } else { "partial" };
+
     let _ = conn.execute(
-        "UPDATE shop_documents SET status = 'invoiced', updated_at = (strftime('%s','now')) WHERE id = ? AND profile_id = ?",
-        crate::turso_params![data.order_id.clone(), profile_id.clone()],
+        "UPDATE shop_documents SET status = ?1, updated_at = (strftime('%s','now')) WHERE id = ?2 AND profile_id = ?3",
+        crate::turso_params![next_so_status.to_string(), data.order_id.clone(), profile_id.clone()],
     ).await;
 
     Ok(invoice_res)
